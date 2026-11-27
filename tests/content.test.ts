@@ -71,3 +71,26 @@ describe("the open graph card", () => {
     expect(og).not.toMatch(/Product engineer|Full-stack and AI engineer/);
   });
 });
+
+describe("llms.txt", () => {
+  const llms = readFileSync(new URL("../public/llms.txt", import.meta.url), "utf8");
+
+  it("follows the llms.txt shape: one H1, then a blockquote summary", () => {
+    const lines = llms.split("\n").filter((l) => l.trim());
+    expect(lines[0]).toBe("# Huy Tran");
+    expect(lines[1].startsWith("> ")).toBe(true);
+  });
+
+  it("states the same job title as the JSON-LD", () => {
+    const site = readFileSync(new URL("../src/lib/site.ts", import.meta.url), "utf8");
+    const jobTitle = site.match(/jobTitle:\s*"([^"]+)"/)?.[1];
+    expect(jobTitle).toBeTruthy();
+    expect(llms.toLowerCase()).toContain(jobTitle!.toLowerCase());
+  });
+
+  it("never carries a street address, postal code or phone number", () => {
+    // Town-level location only. A Dutch postcode is four digits and two letters.
+    expect(llms).not.toMatch(/\b\d{4}\s?[A-Z]{2}\b/);
+    expect(llms).not.toMatch(/\+31|straat|laan|weg\s+\d/i);
+  });
+});

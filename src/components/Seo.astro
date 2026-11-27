@@ -27,7 +27,7 @@ const graph = {
       "@type": "Person",
       "@id": `${home}#person`,
       name: site.name,
-      jobTitle: site.role,
+      jobTitle: site.jobTitle,
       url: home,
       image: ogImage.toString(),
       email: `mailto:${site.email}`,
@@ -35,6 +35,7 @@ const graph = {
       worksFor: [
         { "@type": "Organization", name: "Studio WIP" },
         { "@type": "Organization", name: "In The Zone" },
+        { "@type": "Organization", name: "The Next Beacon", url: "https://thenextbeacon.com" },
       ],
       knowsAbout: [
         "Full-stack development",
@@ -47,6 +48,11 @@ const graph = {
         "Cloudflare Workers",
         "Offline first sync",
         "Multi tenant SaaS",
+        "Python",
+        "Large language models",
+        "Model Context Protocol",
+        "LLM evaluation",
+        "Docker",
       ],
       sameAs: [site.cta.github, site.cta.linkedin],
     },
