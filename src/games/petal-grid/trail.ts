@@ -95,22 +95,22 @@ export interface Ctx {
 export const FEATS: readonly Feat<Ctx>[] = [
   { id: "double", name: "Double bloom", text: "Clear two lines with one shape.", test: (c) => c.burst >= 2 },
   { id: "quad", name: "Full bouquet", text: "Clear four lines with one shape.", test: (c) => c.burst >= 4 },
-  { id: "streak8", name: "In the flow", text: "Reach a streak of 8.", test: (c) => c.streak >= 8 },
-  { id: "streak15", name: "Endless spring", text: "Reach a streak of 15.", test: (c) => c.streak >= 15 },
-  { id: "clean3", name: "Tidy gardener", text: "Empty the whole garden three times in one game.", test: (c) => c.cleans >= 3 },
+  { id: "streak8", name: "In the flow", text: "Reach a x8 combo streak.", test: (c) => c.streak >= 8 },
+  { id: "streak15", name: "Endless spring", text: "Reach a x15 combo streak.", test: (c) => c.streak >= 15 },
+  { id: "clean3", name: "Tidy gardener", text: "Get three board clears in one game.", test: (c) => c.cleans >= 3 },
   { id: "lines150", name: "Long border", text: "Clear 150 lines in one game.", test: (c) => c.lines >= 150 },
   { id: "score25k", name: "Prize garden", text: "Score 25,000 in Classic.", test: (c) => c.mode === "classic" && c.score >= 25000 },
-  { id: "daily5k", name: "Daily bloom", text: "Score 5,000 on a daily garden.", test: (c) => c.mode === "daily" && c.score >= 5000 },
-  { id: "trail10", name: "First steps", text: "Finish garden 10 on the trail.", test: (c) => c.trailDone >= 10 },
-  { id: "trail30", name: "Halfway", text: "Finish garden 30 on the trail.", test: (c) => c.trailDone >= 30 },
-  { id: "trail60", name: "Trail's end", text: "Finish all 60 gardens.", test: (c) => c.trailDone >= GARDENS },
-  { id: "stars", name: "Golden trail", text: "Earn three stars on every garden.", test: (c) => c.threes >= GARDENS },
+  { id: "daily5k", name: "Daily bloom", text: "Score 5,000 in a Daily.", test: (c) => c.mode === "daily" && c.score >= 5000 },
+  { id: "trail10", name: "First steps", text: "Beat level 10.", test: (c) => c.trailDone >= 10 },
+  { id: "trail30", name: "Halfway", text: "Beat level 30.", test: (c) => c.trailDone >= 30 },
+  { id: "trail60", name: "Trail's end", text: "Beat all 60 levels.", test: (c) => c.trailDone >= GARDENS },
+  { id: "stars", name: "Golden trail", text: "Get three stars on every level.", test: (c) => c.threes >= GARDENS },
 ];
 
 export const RECORDS: readonly Rec[] = [
-  { key: "streak", label: "Longest streak" },
+  { key: "streak", label: "Best combo streak" },
   { key: "burst", label: "Most lines at once" },
   { key: "lines", label: "Lines cleared" },
-  { key: "stars", label: "Trail stars", show: (n) => `${n} of ${GARDENS * 3}` },
-  { key: "games", label: "Games" },
+  { key: "stars", label: "Level stars", show: (n) => `${n} of ${GARDENS * 3}` },
+  { key: "games", label: "Games played" },
 ];

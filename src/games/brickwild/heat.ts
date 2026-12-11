@@ -13,17 +13,17 @@ export const MAX_HEAT = 10;
 export const HEAT_GATE = 10;
 
 export const HEAT_RULES: readonly string[] = [
-  "The plain game",
-  "Balls fly faster",
-  "Bosses are tougher",
-  "Steel bricks spread through the walls",
-  "Fewer drops fall",
-  "You start with two hearts",
-  "Bosses throw orbs faster",
-  "Bricks need one more hit",
-  "Balls fly faster again",
-  "Bosses are much tougher",
-  "Drops are rare",
+  "Base difficulty",
+  "+Ball speed",
+  "Bosses +HP",
+  "More steel bricks",
+  "-Power-up drop rate",
+  "Start with 2 lives",
+  "Bosses +attack speed",
+  "Bricks +1 HP",
+  "+Ball speed again",
+  "Bosses ++HP",
+  "Power-ups rare",
 ];
 
 export function heatSpeed(heat: number): number {
@@ -81,23 +81,23 @@ export interface Ctx {
 
 export const FEATS: readonly Feat<Ctx>[] = [
   { id: "boss", name: "Boss breaker", text: "Beat your first boss.", test: (c) => c.bosses >= 1 },
-  { id: "s10", name: "Into the heat", text: "Clear stage 10 outside the daily.", opens: "Heat 1", test: (c) => !c.daily && c.cleared >= 10 },
+  { id: "s10", name: "Level up", text: "Clear stage 10 outside the Daily.", opens: "Difficulty 1", test: (c) => !c.daily && c.cleared >= 10 },
   { id: "s20", name: "Twenty walls", text: "Clear stage 20 in one run.", test: (c) => c.cleared >= 20 },
   { id: "s30", name: "Wall eater", text: "Clear stage 30 in one run.", test: (c) => c.cleared >= 30 },
-  { id: "combo40", name: "Chain reaction", text: "Break 40 bricks without touching the paddle.", test: (c) => c.bestCombo >= 40 },
-  { id: "clean", name: "Untouched", text: "Beat a boss without losing a heart on its stage.", test: (c) => c.cleanBoss },
+  { id: "combo40", name: "Chain reaction", text: "Get a 40x combo.", test: (c) => c.bestCombo >= 40 },
+  { id: "clean", name: "No Hit", text: "Beat a boss without losing a life on its stage.", test: (c) => c.cleanBoss },
   { id: "build", name: "Full kit", text: "Hold 8 different upgrades in one run.", test: (c) => c.upgrades >= 8 },
   { id: "score100", name: "Six figures", text: "Score 100,000 in one run.", test: (c) => c.score >= 100000 },
-  { id: "daily", name: "Daily regular", text: "Clear stage 5 on a daily run.", test: (c) => c.daily && c.cleared >= 5 },
+  { id: "daily", name: "Daily regular", text: "Clear stage 5 in a Daily.", test: (c) => c.daily && c.cleared >= 5 },
   { id: "bricks", name: "Ten thousand bricks", text: "Break 10,000 bricks in all.", test: (c) => c.lifetimeBricks >= 10000 },
-  { id: "heat5", name: "White hot", text: "Clear stage 10 at heat 5.", test: (c) => c.heat >= 5 && c.cleared >= HEAT_GATE },
-  { id: "heat10", name: "Meltdown", text: "Clear stage 10 at heat 10.", test: (c) => c.heat >= 10 && c.cleared >= HEAT_GATE },
+  { id: "heat5", name: "White hot", text: "Clear stage 10 on Difficulty 5.", test: (c) => c.heat >= 5 && c.cleared >= HEAT_GATE },
+  { id: "heat10", name: "Meltdown", text: "Clear stage 10 on Difficulty 10.", test: (c) => c.heat >= 10 && c.cleared >= HEAT_GATE },
 ];
 
 export const RECORDS: readonly Rec[] = [
   { key: "stage", label: "Furthest stage" },
-  { key: "heat", label: "Heat open" },
+  { key: "heat", label: "Difficulty unlocked" },
   { key: "bricks", label: "Bricks broken" },
-  { key: "bosses", label: "Bosses beaten" },
-  { key: "runs", label: "Runs" },
+  { key: "bosses", label: "Bosses defeated" },
+  { key: "runs", label: "Runs played" },
 ];

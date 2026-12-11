@@ -19,6 +19,11 @@ import {
   MeshBasicMaterial,
   MeshLambertMaterial,
   OctahedronGeometry,
+  PlaneGeometry,
+  SphereGeometry,
+  SRGBColorSpace,
+  type Texture,
+  TextureLoader,
   PerspectiveCamera,
   Points,
   PointsMaterial,
@@ -92,6 +97,12 @@ export class OrbitScene {
   private bg = new Color(0x0f2537);
   private bgTarget = new Color(0x0f2537);
   private body = new IcosahedronGeometry(1, 2);
+  /** A UV sphere for painted planets; the faceted icosahedron stays as the stand-in. */
+  private round = new SphereGeometry(1, 28, 18);
+  private paintMats: MeshLambertMaterial[] = [];
+  private nebula: Mesh;
+  private nebMats: MeshBasicMaterial[] = [];
+  private nebWant = 0;
   private ringGeo = new TorusGeometry(1.55, 0.06, 6, 40);
   private circle = unitCircle(72);
   private starGeo = new OctahedronGeometry(0.17, 0);
@@ -172,11 +183,66 @@ export class OrbitScene {
       this.scene.add(pts);
     }
 
+    // A painted nebula far behind the play plane, slow to follow the camera so it feels distant.
+    this.nebula = new Mesh(new PlaneGeometry(1, 1), new MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, blending: AdditiveBlending }));
+    this.nebula.position.z = -16;
+    this.nebula.visible = false;
+    this.scene.add(this.nebula);
+    this.loadArt();
+
     this.sparks = new InstancedMesh(new OctahedronGeometry(0.06, 0), new MeshBasicMaterial({ color: 0xffffff }), SPARKS);
     this.sparks.instanceMatrix.setUsage(DynamicDrawUsage);
     this.sparks.frustumCulled = false;
     for (let i = 0; i < SPARKS; i++) this.sparks.setMatrixAt(i, this.m4.makeScale(0, 0, 0));
     this.scene.add(this.sparks);
+  }
+
+  /** Loads the painted planet and nebula textures; planets swap to them as they arrive. */
+  private loadArt(): void {
+    const loader = new TextureLoader();
+    const tex = (name: string, done: (t: Texture) => void) =>
+      loader.load(`/games/orbit-leap/${name}.webp`, (t) => {
+        t.colorSpace = SRGBColorSpace;
+        done(t);
+      });
+    PLANET_COLORS.forEach((c, i) => {
+      // Each planet colour tints one of six painted surfaces, lightened so the paint shows.
+      const m = new MeshLambertMaterial({ color: new Color(c).lerp(new Color(0xffffff), 0.55) });
+      this.paintMats[i] = m;
+      tex(`p${(i % 6) + 1}`, (t) => {
+        m.map = t;
+        m.needsUpdate = true;
+        for (const v of this.views.values()) if (v.body.userData.color === i) this.paint(v.body, i);
+      });
+    });
+    for (const name of ["neb1", "neb2"]) {
+      const m = new MeshBasicMaterial({ transparent: true, opacity: 0, depthWrite: false, blending: AdditiveBlending });
+      this.nebMats.push(m);
+      tex(name, (t) => {
+        m.map = t;
+        m.needsUpdate = true;
+        if (this.nebMats[this.nebWant] === m) {
+          this.nebula.material = m;
+          this.nebula.visible = true;
+        }
+      });
+    }
+  }
+
+  private paint(body: Mesh, color: number): void {
+    const m = this.paintMats[color];
+    if (!m?.map) return;
+    body.geometry = this.round;
+    body.material = m;
+  }
+
+  /** Renders at a lower pixel ratio from now on. False when already at the floor. */
+  lower(): boolean {
+    const now = this.renderer.getPixelRatio();
+    if (now <= 1.01) return false;
+    this.renderer.setPixelRatio(Math.max(1, now * 0.8));
+    this.renderer.setSize(this.w, this.h, false);
+    return true;
   }
 
   resize(w: number, h: number): void {
@@ -206,8 +272,9 @@ export class OrbitScene {
     (this.glow.material as SpriteMaterial).color.setHex(t.b);
   }
 
-  setZone(bg: number): void {
+  setZone(bg: number, zone = 0): void {
     this.bgTarget.setHex(bg);
+    this.nebWant = zone % 2;
   }
 
   resetTrail(x: number, y: number): void {
@@ -243,6 +310,8 @@ export class OrbitScene {
     const group = new Group();
     const body = new Mesh(this.body, this.bodyMats[p.color % this.bodyMats.length]!);
     body.scale.setScalar(p.r);
+    body.userData.color = p.color % this.bodyMats.length;
+    this.paint(body, body.userData.color as number);
     body.rotation.set(Math.random() * 3, Math.random() * 3, 0);
     group.add(body);
     if (p.ringed) {
@@ -334,6 +403,25 @@ export class OrbitScene {
     this.camera.position.y = this.camY - 2.2 + sy;
     this.camera.lookAt(sx * 0.5, this.camY, 0);
 
+    // The nebula cross-fades on a zone change. It stays with the camera and sways a little as the
+    // climb goes on: the plane is 15% larger than the view, so the bounded sway never shows an edge.
+    const neb = this.nebMats[this.nebWant];
+    if (neb?.map) {
+      if (this.nebula.material !== neb) {
+        (this.nebula.material as MeshBasicMaterial).opacity = Math.max(0, (this.nebula.material as MeshBasicMaterial).opacity - dt * 1.5);
+        if ((this.nebula.material as MeshBasicMaterial).opacity <= 0.01 || !(this.nebula.material as MeshBasicMaterial).map) this.nebula.material = neb;
+      } else neb.opacity = Math.min(0.55, neb.opacity + dt * 0.6);
+      this.nebula.visible = true;
+      const vh = 2 * Math.tan((this.camera.fov * Math.PI) / 360) * (this.camera.position.z + 16);
+      const vw = vh * this.camera.aspect;
+      const img = neb.map.image as { width?: number; height?: number } | undefined;
+      const ar = img?.width && img.height ? img.width / img.height : 1.5;
+      const sc = Math.max(vw * 1.15, vh * 1.15 * ar);
+      const margin = (sc / ar - vh) / 2;
+      this.nebula.scale.set(sc, sc / ar, 1);
+      this.nebula.position.set(0, this.camera.position.y + Math.sin(this.camera.position.y * 0.02 + o.t * 0.05) * margin * 0.8, -16);
+    }
+
     for (const f of this.fields) if (f.position.y + 40 < this.camY - 14) f.position.y += 80;
 
     for (const p of o.planets) {
@@ -397,6 +485,11 @@ export class OrbitScene {
 
   dispose(): void {
     this.renderer.dispose();
+    for (const m of [...this.paintMats, ...this.nebMats]) {
+      m.map?.dispose();
+      m.dispose();
+    }
+    this.round.dispose();
     for (const m of [...this.bodyMats, this.ringMat, this.orbitMat, this.nextMat, this.starMat] as Material[]) m.dispose();
   }
 }

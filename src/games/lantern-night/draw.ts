@@ -1,12 +1,14 @@
-import { sprite, roundRect, shortNum } from "../core/canvas";
-import { ENEMIES, KEEPERS, WEAPONS, CHARMS, DAWN, xpNeed, lv, weaponFinal, type EnemyKind } from "./content";
-import { lightRadius, statsOf, bossAlive, type World } from "./sim";
+import { sprite, roundRect, shortNum, compact } from "../core/canvas";
+import { ENEMIES, WEAPONS, CHARMS, DAWN, xpNeed, lv, weaponFinal, type EnemyKind } from "./content";
+import { lightRadius, statsOf, bossAlive, watch, type World } from "./sim";
+import { art, glow, rgb, darkness, DARK, groundPattern, keeperArt, enemyArt, weaponIcon, charmIcon, url } from "./art";
 
 /**
  * Lantern Night on a canvas. The camera follows the keeper; the night is a
  * dark wash with a hole of lantern light, and shadows outside it show only
- * their eyes. Every body is a pre-rendered sprite, so a crowd of three hundred
- * costs three hundred drawImage calls and nothing more.
+ * their eyes. Bodies are painted sprites scaled once into small canvases, and
+ * light effects are soft glow sprites added on top, so a crowd of three hundred
+ * costs a few hundred drawImage calls and no gradients per frame.
  */
 
 export interface Screen {
@@ -25,137 +27,188 @@ export interface Stick {
   y: number;
 }
 
-const bodies = new Map<string, HTMLCanvasElement>();
-let groundPat: CanvasPattern | null = null;
-let patFor: CanvasRenderingContext2D | null = null;
-
-function body(kind: EnemyKind, r: number, flash: boolean, elite: boolean): HTMLCanvasElement {
-  const key = `${kind}:${Math.round(r)}:${flash ? 1 : 0}:${elite ? 1 : 0}`;
-  let sp = bodies.get(key);
-  if (sp) return sp;
-  const d = ENEMIES[kind];
-  const size = r * 2 + 8;
-  sp = sprite(size, (c, s) => {
-    const m = s / 2;
-    if (elite) {
-      c.fillStyle = "rgba(255,211,107,0.55)";
-      c.beginPath();
-      c.arc(m, m, r + 3.5, 0, Math.PI * 2);
-      c.fill();
-    }
-    c.fillStyle = flash ? "#ffffff" : d.color;
-    c.beginPath();
-    if (kind === "bat") {
-      c.moveTo(m - r, m);
-      c.quadraticCurveTo(m - r * 0.5, m - r * 0.9, m, m - r * 0.2);
-      c.quadraticCurveTo(m + r * 0.5, m - r * 0.9, m + r, m);
-      c.quadraticCurveTo(m, m + r * 0.7, m - r, m);
-    } else if (kind === "wisp") {
-      c.arc(m, m, r * 0.8, 0, Math.PI * 2);
-    } else if (kind === "brute" || kind === "warden") {
-      roundRect(c, m - r, m - r * 0.9, r * 2, r * 1.9, r * 0.5);
-    } else if (kind === "moth") {
-      c.ellipse(m - r * 0.45, m, r * 0.6, r, -0.4, 0, Math.PI * 2);
-      c.ellipse(m + r * 0.45, m, r * 0.6, r, 0.4, 0, Math.PI * 2);
-    } else {
-      // A hooded blob with a ragged hem.
-      c.arc(m, m - r * 0.15, r * 0.85, Math.PI, 0);
-      const n = 5;
-      for (let i = 0; i <= n; i++) {
-        const x = m + r * 0.85 - (i / n) * r * 1.7;
-        c.lineTo(x, m + r * (i % 2 ? 0.65 : 0.9));
-      }
-    }
-    c.closePath();
-    c.fill();
-    if (kind === "eclipse") {
-      c.strokeStyle = "#ffb36b";
-      c.lineWidth = 2.5;
-      c.beginPath();
-      c.arc(m, m, r - 1, 0, Math.PI * 2);
-      c.stroke();
-    }
-  });
-  bodies.set(key, sp);
-  return sp;
-}
-
-function ground(c: CanvasRenderingContext2D): CanvasPattern | null {
-  if (groundPat && patFor === c) return groundPat;
-  const t = sprite(288, (g, s) => {
-    g.fillStyle = "#2b3a2c";
-    g.fillRect(0, 0, s, s);
-    let seed = 7;
-    const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
-    for (let i = 0; i < 60; i++) {
-      g.fillStyle = rnd() < 0.5 ? "#33452f" : "#243324";
-      g.beginPath();
-      g.arc(rnd() * s, rnd() * s, 3 + rnd() * 9, 0, Math.PI * 2);
-      g.fill();
-    }
-    g.strokeStyle = "#4b6a3e";
-    g.lineWidth = 1.2;
-    for (let i = 0; i < 70; i++) {
-      const x = rnd() * s;
-      const y = rnd() * s;
-      g.beginPath();
-      g.moveTo(x, y);
-      g.lineTo(x - 2, y - 5);
-      g.moveTo(x, y);
-      g.lineTo(x + 2, y - 4);
-      g.stroke();
-    }
-    for (let i = 0; i < 9; i++) {
-      g.fillStyle = "#5a5a62";
-      g.beginPath();
-      g.ellipse(rnd() * s, rnd() * s, 4 + rnd() * 3, 2.5 + rnd() * 2, 0, 0, Math.PI * 2);
-      g.fill();
-    }
-    for (let i = 0; i < 9; i++) {
-      g.fillStyle = ["#e2b6ff", "#ffe08a", "#ffffff"][i % 3]!;
-      g.beginPath();
-      g.arc(rnd() * s, rnd() * s, 1.4, 0, Math.PI * 2);
-      g.fill();
-    }
-  }, 1);
-  groundPat = c.createPattern(t, "repeat");
-  patFor = c;
-  return groundPat;
-}
+/** Drawn height of each shadow's picture, as a multiple of its radius. */
+const SIZE: Record<EnemyKind, number> = {
+  wisp: 2.9,
+  shade: 2.7,
+  bat: 1.8,
+  brute: 2.4,
+  spitter: 2.2,
+  splitter: 2.6,
+  wraith: 3.2,
+  moth: 1.9,
+  warden: 2.5,
+  eclipse: 2.5,
+};
+const FLIES: Partial<Record<EnemyKind, true>> = { wisp: true, bat: true, wraith: true, moth: true, eclipse: true };
+const KEEPER_H = 40;
 
 const GEM_COL = ["#8fe3ff", "#9cff9a", "#ffcf5a"];
+const gemSprites = GEM_COL.map((col, tier) =>
+  sprite(12 + tier * 4, (c, s) => {
+    const m = s / 2;
+    const r = m - 1;
+    c.fillStyle = col;
+    c.beginPath();
+    c.moveTo(m, m - r);
+    c.lineTo(m + r * 0.72, m);
+    c.lineTo(m, m + r);
+    c.lineTo(m - r * 0.72, m);
+    c.closePath();
+    c.fill();
+    c.fillStyle = "rgba(255,255,255,0.8)";
+    c.beginPath();
+    c.moveTo(m, m - r);
+    c.lineTo(m + r * 0.36, m - r * 0.1);
+    c.lineTo(m, m);
+    c.closePath();
+    c.fill();
+    c.strokeStyle = "rgba(20,12,40,0.7)";
+    c.lineWidth = 1;
+    c.stroke();
+  }, 3),
+);
+const shadowBlob = sprite(32, (c) => {
+  c.fillStyle = "rgba(0,0,0,0.38)";
+  c.beginPath();
+  c.ellipse(16, 16, 15, 6, 0, 0, Math.PI * 2);
+  c.fill();
+}, 1);
+
+// ---------- Effects that live only on screen ----------
+
+interface Num {
+  x: number;
+  y: number;
+  v: number;
+  t: number;
+  big: boolean;
+}
+interface Pop {
+  x: number;
+  y: number;
+  k: EnemyKind;
+  r: number;
+  t: number;
+  elite: boolean;
+}
+interface Burst {
+  x: number;
+  y: number;
+  t: number;
+  max: number;
+  color: string;
+}
+const nums: Num[] = [];
+const pops: Pop[] = [];
+const bursts: Burst[] = [];
+let shake = 0;
+let lastNow = 0;
+let numGap = 0;
+
+watch.hit = (x, y, dmg, big) => {
+  // Small ticks come in floods; show every big hit and a sample of the rest.
+  if (nums.length >= 24 || (!big && numGap > 0)) return;
+  numGap = 0.035;
+  nums.push({ x: x + (Math.random() - 0.5) * 10, y, v: Math.max(1, Math.round(dmg)), t: 0, big });
+};
+watch.kill = (x, y, k, r, elite) => {
+  if (pops.length < 36) pops.push({ x, y, k, r, t: 0, elite });
+};
+
+/** Shakes the camera. Bigger numbers shake harder; it settles on its own. */
+export function kick(n: number): void {
+  shake = Math.min(16, shake + n);
+}
+
+/** A ring of light that grows and fades: level-ups, boss arrivals, chests. */
+export function burst(x: number, y: number, color: string, max = 140): void {
+  if (bursts.length < 8) bursts.push({ x, y, t: 0, max, color });
+}
+
+/** Forgets every effect, for a new night. */
+export function clearFx(): void {
+  nums.length = 0;
+  pops.length = 0;
+  bursts.length = 0;
+  shake = 0;
+}
+
+const numAlive = (n: Num) => n.t < 0.75;
+const popAlive = (p: Pop) => p.t < 0.32;
+const burstAlive = (b: Burst) => b.t < 0.7;
+
+function age(dt: number): void {
+  numGap -= dt;
+  for (const n of nums) n.t += dt;
+  for (const p of pops) p.t += dt;
+  for (const b of bursts) b.t += dt;
+  compact(nums, numAlive);
+  compact(pops, popAlive);
+  compact(bursts, burstAlive);
+  shake *= Math.exp(-dt * 9);
+  if (shake < 0.2) shake = 0;
+}
+
+/** Fills the screen outside a square with the night colour, skipping empty strips. */
+function frame(c: CanvasRenderingContext2D, W: number, H: number, x0: number, y0: number, x1: number, y1: number): void {
+  c.fillStyle = DARK;
+  if (y0 > 0) c.fillRect(0, 0, W, y0);
+  if (y1 < H) c.fillRect(0, y1, W, H - y1);
+  const top = Math.max(0, y0);
+  const bot = Math.min(H, y1);
+  if (bot <= top) return;
+  if (x0 > 0) c.fillRect(0, top, x0, bot - top);
+  if (x1 < W) c.fillRect(x1, top, W - x1, bot - top);
+}
+
+function glowAt(c: CanvasRenderingContext2D, color: string, x: number, y: number, r: number): void {
+  c.drawImage(glow(color), x - r, y - r, r * 2, r * 2);
+}
+
+const AMBER = rgb("#ffcf7a");
+const EMBER = rgb("#ff7a45");
+const FLY = rgb("#f4ff7a");
+const ORB = rgb("#c44dff");
+const GOLD = rgb("#ffd36b");
+const GEM_GLOW = GEM_COL.map(rgb);
 
 export function draw(c: CanvasRenderingContext2D, w: World, S: Screen, stick: Stick, alpha: number): void {
   void alpha;
+  const now = performance.now() / 1000;
+  const dt = lastNow ? Math.min(0.05, now - lastNow) : 0;
+  lastNow = now;
+  age(dt);
+
   const { s } = S;
+  const k = s * S.dpr;
   const hw = S.w / 2 / s;
   const hh = S.h / 2 / s;
-  const camX = w.x;
-  const camY = w.y;
+  const sx = shake ? (Math.random() - 0.5) * shake : 0;
+  const sy = shake ? (Math.random() - 0.5) * shake : 0;
+  const camX = w.x + sx / s;
+  const camY = w.y + sy / s;
   const inView = (x: number, y: number, pad: number) => Math.abs(x - camX) < hw + pad && Math.abs(y - camY) < hh + pad;
+  const world = () => c.setTransform(k, 0, 0, k, S.dpr * (S.w / 2 - camX * s), S.dpr * (S.h / 2 - camY * s));
 
-  c.setTransform(S.dpr * s, 0, 0, S.dpr * s, S.dpr * (S.w / 2 - camX * s), S.dpr * (S.h / 2 - camY * s));
-  const pat = ground(c);
-  c.fillStyle = pat ?? "#2b3a2c";
+  world();
+  c.fillStyle = groundPattern(c) ?? "#25301f";
   c.fillRect(camX - hw - 2, camY - hh - 2, hw * 2 + 4, hh * 2 + 4);
 
-  // Embers on the ground
-  for (const p of w.patches) {
-    if (!inView(p.x, p.y, p.r)) continue;
-    c.globalAlpha = Math.min(1, p.life * 1.5) * 0.75;
-    c.fillStyle = "#ff7a45";
-    c.beginPath();
-    c.arc(p.x, p.y, p.r, 0, Math.PI * 2);
-    c.fill();
-    c.fillStyle = "#ffd36b";
-    c.beginPath();
-    c.arc(p.x, p.y, p.r * 0.45, 0, Math.PI * 2);
-    c.fill();
+  // Embers on the ground glow from below.
+  if (w.patches.length) {
+    c.globalCompositeOperation = "lighter";
+    for (const p of w.patches) {
+      if (!inView(p.x, p.y, p.r)) continue;
+      c.globalAlpha = Math.min(1, p.life * 1.5) * (0.75 + Math.sin(w.t * 12 + p.x) * 0.15);
+      glowAt(c, EMBER, p.x, p.y, p.r * 1.25);
+    }
+    c.globalAlpha = 1;
+    c.globalCompositeOperation = "source-over";
   }
-  c.globalAlpha = 1;
 
   // Falling-star warnings
-  c.strokeStyle = "rgba(255,179,107,0.8)";
+  c.strokeStyle = "rgba(255,179,107,0.85)";
   c.lineWidth = 1.5;
   for (const st of w.strikes) {
     c.beginPath();
@@ -163,34 +216,67 @@ export function draw(c: CanvasRenderingContext2D, w: World, S: Screen, stick: St
     c.stroke();
   }
 
-  // Shadows
+  // Ground shadows first, so no body is drawn under another's shadow.
   for (const e of w.enemies) {
-    if (!inView(e.x, e.y, e.r + 4)) continue;
-    const sp = body(e.k, e.r, e.flash > 0, e.elite);
-    const sz = e.r * 2 + 8;
-    const bob = e.k === "bat" ? Math.sin(w.t * 18 + e.id) * 2 : Math.sin(w.t * 4 + e.id) * 1;
-    c.drawImage(sp, e.x - sz / 2, e.y - sz / 2 + bob, sz, sz);
+    if (FLIES[e.k] || !inView(e.x, e.y, e.r + 8)) continue;
+    c.drawImage(shadowBlob, e.x - e.r, e.y + e.r * 0.55, e.r * 2, e.r * 0.8);
   }
 
+  // Shadows, painted, each breathing on its own beat.
+  for (const e of w.enemies) {
+    const H = e.r * SIZE[e.k];
+    if (!inView(e.x, e.y, H)) continue;
+    const beat = w.t * (e.k === "bat" ? 16 : e.boss ? 3 : 7) + e.id * 1.7;
+    const sq = Math.sin(beat) * (e.k === "bat" ? 0.12 : 0.06);
+    const hop = FLIES[e.k] ? Math.sin(beat * 0.5) * e.r * 0.15 : 0;
+    if (e.elite) {
+      c.globalAlpha = 0.75;
+      glowAt(c, GOLD, e.x, e.y, e.r * 2);
+      c.globalAlpha = 1;
+    }
+    const im = art(enemyArt(e.k), H * k, e.x > w.x, e.flash > 0);
+    if (!im) {
+      c.fillStyle = e.flash > 0 ? "#fff" : ENEMIES[e.k].color;
+      c.beginPath();
+      c.arc(e.x, e.y, e.r, 0, Math.PI * 2);
+      c.fill();
+      continue;
+    }
+    const dh = H * (1 + sq);
+    const dw = (im.width / im.height) * H * (1 - sq * 0.8);
+    c.drawImage(im, e.x - dw / 2, e.y + e.r * 0.85 - dh + hop, dw, dh);
+  }
+
+  // Death pops: the shape flashes white and swells away.
+  for (const p of pops) {
+    const f = p.t / 0.32;
+    const H = p.r * SIZE[p.k] * (1 + f * 0.6);
+    const im = art(enemyArt(p.k), p.r * SIZE[p.k] * k, false, true);
+    if (!im) continue;
+    c.globalAlpha = (1 - f) * 0.9;
+    const dw = (im.width / im.height) * H;
+    c.drawImage(im, p.x - dw / 2, p.y + p.r * 0.85 - H, dw, H);
+  }
+  c.globalAlpha = 1;
+
   // Keeper
-  const k = KEEPERS.find((x) => x.id === w.keeper)!;
   const blink = w.inv > 0 && Math.floor(w.t * 20) % 2 === 0;
+  const moving = stick.on;
   if (!blink) {
-    c.fillStyle = "rgba(0,0,0,0.35)";
-    c.beginPath();
-    c.ellipse(w.x, w.y + 9, 9, 3.5, 0, 0, Math.PI * 2);
-    c.fill();
-    c.fillStyle = k.color;
-    c.beginPath();
-    c.arc(w.x, w.y - 1, 9, Math.PI, 0);
-    c.lineTo(w.x + 9, w.y + 8);
-    c.lineTo(w.x - 9, w.y + 8);
-    c.closePath();
-    c.fill();
-    c.fillStyle = "#f6dcc0";
-    c.beginPath();
-    c.arc(w.x + w.fx0 * 2, w.y - 2 + w.fy0 * 1.5, 5, 0, Math.PI * 2);
-    c.fill();
+    c.drawImage(shadowBlob, w.x - 11, w.y + 6, 22, 7);
+    const step = moving ? Math.abs(Math.sin(w.t * 11)) : 0;
+    const breathe = Math.sin(w.t * 2.5) * 0.025;
+    const im = art(keeperArt(w.keeper), KEEPER_H * k, w.fx0 < 0);
+    if (im) {
+      const dh = KEEPER_H * (1 + breathe - step * 0.05);
+      const dw = (im.width / im.height) * KEEPER_H * (1 - breathe + step * 0.04);
+      c.drawImage(im, w.x - dw / 2, w.y + 9 - dh - step * 3, dw, dh);
+    } else {
+      c.fillStyle = "#f6dcc0";
+      c.beginPath();
+      c.arc(w.x, w.y - 4, 9, 0, Math.PI * 2);
+      c.fill();
+    }
   }
 
   // Thorns
@@ -200,129 +286,142 @@ export function draw(c: CanvasRenderingContext2D, w: World, S: Screen, stick: St
     const n = f.count;
     const area = f.area;
     c.fillStyle = "#9be07a";
+    c.strokeStyle = "#2d4a1e";
+    c.lineWidth = 1;
     for (let i = 0; i < n; i++) {
       const a = w.thornA + (i / n) * Math.PI * 2;
       const x = w.x + Math.cos(a) * area;
       const y = w.y + Math.sin(a) * area;
       c.beginPath();
-      c.moveTo(x + Math.cos(a + 1.6) * 9, y + Math.sin(a + 1.6) * 9);
+      c.moveTo(x + Math.cos(a + 1.6) * 10, y + Math.sin(a + 1.6) * 10);
       c.lineTo(x + Math.cos(a) * 4, y + Math.sin(a) * 4);
-      c.lineTo(x - Math.cos(a + 1.6) * 9, y - Math.sin(a + 1.6) * 9);
+      c.lineTo(x - Math.cos(a + 1.6) * 10, y - Math.sin(a + 1.6) * 10);
       c.lineTo(x - Math.cos(a) * 4, y - Math.sin(a) * 4);
       c.closePath();
       c.fill();
+      c.stroke();
     }
   }
 
-  // Darkness with a hole of lantern light.
+  // Darkness with a hole of lantern light: one cached picture and four flat strips.
   c.setTransform(S.dpr, 0, 0, S.dpr, 0, 0);
-  const px = S.w / 2;
-  const py = S.h / 2;
-  const lr = lightRadius(w) * s * (1 + Math.sin(w.t * 3) * 0.02);
-  const g = c.createRadialGradient(px, py, lr * 0.3, px, py, lr);
-  g.addColorStop(0, "rgba(10,8,26,0)");
-  g.addColorStop(0.6, "rgba(10,8,26,0.35)");
-  g.addColorStop(1, "rgba(10,8,26,0.86)");
-  c.fillStyle = g;
-  c.fillRect(0, 0, S.w, S.h);
-  const warm = c.createRadialGradient(px, py, 0, px, py, lr * 0.6);
-  warm.addColorStop(0, "rgba(255,200,110,0.16)");
-  warm.addColorStop(1, "rgba(255,200,110,0)");
-  c.fillStyle = warm;
-  c.fillRect(px - lr, py - lr, lr * 2, lr * 2);
+  const px = S.w / 2 - sx;
+  const py = S.h / 2 - sy;
+  const lightW = lightRadius(w);
+  const lr = lightW * s * (1 + Math.sin(w.t * 3) * 0.02);
+  c.drawImage(darkness(), px - lr, py - lr, lr * 2, lr * 2);
+  frame(c, S.w, S.h, px - lr, py - lr, px + lr, py + lr);
 
   // Everything that glows sits above the dark.
-  c.setTransform(S.dpr * s, 0, 0, S.dpr * s, S.dpr * (S.w / 2 - camX * s), S.dpr * (S.h / 2 - camY * s));
-  c.fillStyle = "#ff8b8b";
+  world();
+  const eyeR2 = (lightW * 0.8) ** 2;
   for (const e of w.enemies) {
     if (!inView(e.x, e.y, 4)) continue;
-    const eo = e.r * 0.32;
-    const es = Math.max(1.4, e.r * 0.16);
-    const ey = e.y - e.r * 0.2;
+    const dx = e.x - w.x;
+    const dy = e.y - w.y;
+    if (dx * dx + dy * dy < eyeR2) continue;
+    const eo = e.r * 0.3;
+    const es = Math.max(1.6, e.r * 0.17);
+    const ey = e.y - e.r * 0.3;
     c.fillStyle = e.elite ? "#ffd36b" : e.boss ? "#ffb36b" : "#ff8b8b";
     c.fillRect(e.x - eo - es / 2, ey - es / 2, es, es);
     c.fillRect(e.x + eo - es / 2, ey - es / 2, es, es);
   }
-  for (const gm of w.gems) {
-    if (!inView(gm.x, gm.y, 6)) continue;
+
+  c.globalCompositeOperation = "lighter";
+  // Lantern light pulses with the flame.
+  c.globalAlpha = 0.55 + Math.sin(w.t * 9) * 0.08;
+  glowAt(c, AMBER, w.x + 9, w.y - 8, 22);
+  c.globalAlpha = 1;
+  for (let i = 0; i < w.gems.length; i++) {
+    const gm = w.gems[i]!;
+    if (!inView(gm.x, gm.y, 8)) continue;
     const tier = gm.v >= 25 ? 2 : gm.v >= 5 ? 1 : 0;
-    c.fillStyle = GEM_COL[tier]!;
-    const r = 2.6 + tier * 1.3;
-    c.beginPath();
-    c.moveTo(gm.x, gm.y - r);
-    c.lineTo(gm.x + r * 0.75, gm.y);
-    c.lineTo(gm.x, gm.y + r);
-    c.lineTo(gm.x - r * 0.75, gm.y);
-    c.closePath();
-    c.fill();
+    c.globalAlpha = 0.35 + 0.2 * Math.sin(w.t * 6 + i);
+    glowAt(c, GEM_GLOW[tier]!, gm.x, gm.y, 7 + tier * 3);
+  }
+  c.globalAlpha = 1;
+  for (const sh of w.shots) {
+    if (!inView(sh.x, sh.y, 10)) continue;
+    if (sh.k === "fly") glowAt(c, FLY, sh.x, sh.y, 9);
+    else if (sh.k === "orb") glowAt(c, ORB, sh.x, sh.y, sh.r * 2.4);
+  }
+  for (const f of w.fx) {
+    c.globalAlpha = Math.min(1, f.life * 2.5);
+    c.fillStyle = f.color;
+    c.fillRect(f.x - f.size / 2, f.y - f.size / 2, f.size, f.size);
+  }
+  c.globalAlpha = 1;
+  c.globalCompositeOperation = "source-over";
+
+  for (let i = 0; i < w.gems.length; i++) {
+    const gm = w.gems[i]!;
+    if (!inView(gm.x, gm.y, 8)) continue;
+    const tier = gm.v >= 25 ? 2 : gm.v >= 5 ? 1 : 0;
+    const sp = gemSprites[tier]!;
+    const r = 3.4 + tier * 1.6;
+    const tw = 1 + Math.sin(w.t * 5 + i * 0.7) * 0.12;
+    c.drawImage(sp, gm.x - r * tw, gm.y - r, r * 2 * tw, r * 2);
   }
   for (const it of w.items) {
-    if (!inView(it.x, it.y, 12)) continue;
-    const b = Math.sin(w.t * 4) * 1.5;
-    if (it.k === "chest") {
-      c.fillStyle = it.big ? "#ffd36b" : "#d9a441";
-      roundRect(c, it.x - 9, it.y - 7 + b, 18, 13, 3);
-      c.fill();
-      c.fillStyle = "#6a4a1a";
-      c.fillRect(it.x - 9, it.y - 2 + b, 18, 2);
-    } else if (it.k === "heart") {
-      c.fillStyle = "#ff6b81";
-      c.font = "14px system-ui, sans-serif";
-      c.textAlign = "center";
-      c.textBaseline = "middle";
-      c.fillText("♥", it.x, it.y + b);
+    if (!inView(it.x, it.y, 16)) continue;
+    const b = Math.sin(w.t * 4 + it.x) * 2;
+    const H = it.k === "chest" ? (it.big ? 22 : 16) : 13;
+    c.globalCompositeOperation = "lighter";
+    c.globalAlpha = 0.5 + Math.sin(w.t * 5) * 0.15;
+    glowAt(c, it.k === "heart" ? rgb("#ff6b81") : it.k === "magnet" ? rgb("#8fe3ff") : GOLD, it.x, it.y, H * 1.1);
+    c.globalAlpha = 1;
+    c.globalCompositeOperation = "source-over";
+    const im = art(url(it.k), H * k);
+    if (im) {
+      const dw = (im.width / im.height) * H;
+      c.drawImage(im, it.x - dw / 2, it.y - H / 2 + b, dw, H);
     } else {
-      c.strokeStyle = "#8fe3ff";
-      c.lineWidth = 3;
-      c.beginPath();
-      c.arc(it.x, it.y + b, 6, Math.PI, 0);
-      c.stroke();
+      c.fillStyle = "#ffd36b";
+      c.fillRect(it.x - 6, it.y - 6 + b, 12, 12);
     }
   }
 
-  // Lantern
-  c.fillStyle = "#ffe9b0";
-  c.beginPath();
-  c.arc(w.x + 10, w.y + 1, 3.5, 0, Math.PI * 2);
-  c.fill();
-
   // Shots
   for (const sh of w.shots) {
-    if (!inView(sh.x, sh.y, 10)) continue;
+    if (!inView(sh.x, sh.y, 14)) continue;
     if (sh.k === "arrow") {
       const l = Math.hypot(sh.vx, sh.vy) || 1;
-      c.strokeStyle = "#c9f0ff";
+      const ux = sh.vx / l;
+      const uy = sh.vy / l;
+      c.strokeStyle = "rgba(201,240,255,0.35)";
+      c.lineWidth = 3;
+      c.beginPath();
+      c.moveTo(sh.x - ux * 6, sh.y - uy * 6);
+      c.lineTo(sh.x - ux * 22, sh.y - uy * 22);
+      c.stroke();
+      c.strokeStyle = "#f2fbff";
       c.lineWidth = 2;
       c.beginPath();
       c.moveTo(sh.x, sh.y);
-      c.lineTo(sh.x - (sh.vx / l) * 12, sh.y - (sh.vy / l) * 12);
+      c.lineTo(sh.x - ux * 11, sh.y - uy * 11);
       c.stroke();
     } else if (sh.k === "fly") {
-      c.fillStyle = "#f4ff7a";
-      c.beginPath();
-      c.arc(sh.x, sh.y, 3, 0, Math.PI * 2);
-      c.fill();
+      c.fillStyle = "#fbffd0";
+      c.fillRect(sh.x - 1.5, sh.y - 1.5, 3, 3);
     } else if (sh.k === "kite") {
+      const im = art(weaponIcon("kite"), sh.r * 2.6 * k);
       c.save();
       c.translate(sh.x, sh.y);
       c.rotate(w.t * 9);
-      c.fillStyle = "#ff9ac4";
-      c.beginPath();
-      c.moveTo(0, -sh.r);
-      c.lineTo(sh.r * 0.7, 0);
-      c.lineTo(0, sh.r);
-      c.lineTo(-sh.r * 0.7, 0);
-      c.closePath();
-      c.fill();
+      if (im) {
+        const H = sh.r * 2.6;
+        const dw = (im.width / im.height) * H;
+        c.drawImage(im, -dw / 2, -H / 2, dw, H);
+      } else {
+        c.fillStyle = "#ff9ac4";
+        c.fillRect(-sh.r / 2, -sh.r / 2, sh.r, sh.r);
+      }
       c.restore();
     } else {
-      c.fillStyle = "#c44dff";
-      c.beginPath();
-      c.arc(sh.x, sh.y, sh.r, 0, Math.PI * 2);
-      c.fill();
       c.fillStyle = "#f0c0ff";
       c.beginPath();
-      c.arc(sh.x, sh.y, sh.r * 0.45, 0, Math.PI * 2);
+      c.arc(sh.x, sh.y, sh.r * 0.5, 0, Math.PI * 2);
       c.fill();
     }
   }
@@ -337,14 +436,44 @@ export function draw(c: CanvasRenderingContext2D, w: World, S: Screen, stick: St
     c.beginPath();
     c.arc(r.x, r.y, r.r, 0, Math.PI * 2);
     c.stroke();
+    if (r.k !== "wind") {
+      c.globalAlpha *= 0.35;
+      c.lineWidth *= 3;
+      c.stroke();
+    }
   }
   c.globalAlpha = 1;
-  for (const f of w.fx) {
-    c.globalAlpha = Math.min(1, f.life * 2.5);
-    c.fillStyle = f.color;
-    c.fillRect(f.x - f.size / 2, f.y - f.size / 2, f.size, f.size);
+
+  // Screen-only bursts
+  for (const b of bursts) {
+    const f = b.t / 0.7;
+    const e = 1 - (1 - f) ** 3;
+    c.globalAlpha = (1 - f) * 0.9;
+    c.strokeStyle = b.color;
+    c.lineWidth = 6 * (1 - f) + 1;
+    c.beginPath();
+    c.arc(b.x, b.y, b.max * e, 0, Math.PI * 2);
+    c.stroke();
   }
   c.globalAlpha = 1;
+
+  // Damage numbers float up and fade.
+  if (nums.length) {
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    for (const n of nums) {
+      const f = n.t / 0.75;
+      const y = n.y - 6 - f * 18;
+      c.globalAlpha = f < 0.7 ? 1 : (1 - f) / 0.3;
+      c.font = n.big ? "900 11px Nunito, system-ui, sans-serif" : "800 8px Nunito, system-ui, sans-serif";
+      const txt = shortNum(n.v);
+      c.fillStyle = "rgba(20,10,30,0.85)";
+      c.fillText(txt, n.x + 0.8, y + 0.8);
+      c.fillStyle = n.big ? "#ffd36b" : "#fff4e0";
+      c.fillText(txt, n.x, y);
+    }
+    c.globalAlpha = 1;
+  }
 
   hud(c, w, S, stick);
 }
@@ -381,11 +510,11 @@ function hud(c: CanvasRenderingContext2D, w: World, S: Screen, stick: Stick): vo
   if (w.mode !== "endless" && !w.dawn) {
     c.font = "700 10px Nunito, system-ui, sans-serif";
     c.fillStyle = "rgba(255,244,224,0.7)";
-    c.fillText(t < DAWN ? `dawn in ${Math.ceil((DAWN - t) / 60)} min` : "beat the Eclipse", S.w / 2, 40);
+    c.fillText(t < DAWN ? `final boss in ${Math.ceil((DAWN - t) / 60)} min` : "kill the Eclipse", S.w / 2, 40);
   } else if (w.dawn) {
     c.font = "700 10px Nunito, system-ui, sans-serif";
     c.fillStyle = "#ffd77a";
-    c.fillText("after dawn", S.w / 2, 40);
+    c.fillText("overtime", S.w / 2, 40);
   }
 
   // Slots: weapons then charms
@@ -394,15 +523,15 @@ function hud(c: CanvasRenderingContext2D, w: World, S: Screen, stick: Stick): vo
   for (const wp of WEAPONS) {
     const l = lv(w.weapons, wp.id);
     if (!l) continue;
-    slot(c, x, y, wp.color, l, w.awake.includes(wp.id));
-    x += 20;
+    slot(c, x, y, weaponIcon(wp.id), l, w.awake.includes(wp.id), S.dpr);
+    x += 24;
   }
   x = 10;
   for (const ch of CHARMS) {
     const l = lv(w.charms, ch.id);
     if (!l) continue;
-    slot(c, x, y + 20, "#c8b8ff", l, false);
-    x += 20;
+    slot(c, x, y + 24, charmIcon(ch.id), l, false, S.dpr);
+    x += 24;
   }
 
   const boss = bossAlive(w);
@@ -434,16 +563,19 @@ function hud(c: CanvasRenderingContext2D, w: World, S: Screen, stick: Stick): vo
   }
 }
 
-function slot(c: CanvasRenderingContext2D, x: number, y: number, col: string, l: number, awake: boolean): void {
-  c.fillStyle = awake ? "#ffd36b" : "rgba(10,8,26,0.7)";
-  roundRect(c, x, y, 17, 17, 4);
+function slot(c: CanvasRenderingContext2D, x: number, y: number, icon: string, l: number, awake: boolean, dpr: number): void {
+  c.fillStyle = awake ? "rgba(255,211,107,0.9)" : "rgba(10,8,26,0.72)";
+  roundRect(c, x, y, 21, 21, 5);
   c.fill();
-  c.fillStyle = col;
-  c.beginPath();
-  c.arc(x + 8.5, y + 7.5, 4.5, 0, Math.PI * 2);
-  c.fill();
+  const im = art(icon, 17 * dpr);
+  if (im) {
+    const dw = (im.width / im.height) * 17;
+    c.drawImage(im, x + 10.5 - dw / 2, y + 2, dw, 17);
+  }
+  c.font = "900 8px Nunito, system-ui, sans-serif";
+  c.textAlign = "right";
+  c.fillStyle = "rgba(10,8,26,0.85)";
+  c.fillText(String(l), x + 21.5, y + 18.5);
   c.fillStyle = "#fff4e0";
-  c.font = "800 7px Nunito, system-ui, sans-serif";
-  c.textAlign = "center";
-  c.fillText(String(l), x + 8.5, y + 14);
+  c.fillText(String(l), x + 21, y + 18);
 }

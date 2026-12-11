@@ -78,7 +78,7 @@ export class Journal<C> {
     for (const f of fresh) this.data.feats.push(f.id);
     this.persist();
     const f = fresh[0]!;
-    toast(sh, fresh.length > 1 ? `Feats: ${fresh.map((x) => x.name).join(", ")}` : `Feat: ${f.name}${f.opens ? `. ${f.opens} is open` : ""}`, 2400);
+    toast(sh, fresh.length > 1 ? `Achievements: ${fresh.map((x) => x.name).join(", ")}` : `Achievement: ${f.name}${f.opens ? `. ${f.opens} unlocked` : ""}`, 2400);
     chime(660, 4, 0.07);
     return fresh;
   }
@@ -95,8 +95,8 @@ export class Journal<C> {
       return h("li", { class: done ? "ln-done" : "" }, h("b", null, `${done ? "✓ " : ""}${f.name}`), ` ${f.text}${opens}`);
     });
     showPanel(sh, {
-      kicker: `${this.earned} of ${this.feats.length} feats`,
-      title: "Journal",
+      kicker: `${this.earned}/${this.feats.length} unlocked`,
+      title: "Achievements",
       body: [...(facts ? [facts] : []), ...extra, h("ul", { class: "ln-list" }, ...items)],
       actions: [{ label: "Back", primary: true, onClick: back }],
     });

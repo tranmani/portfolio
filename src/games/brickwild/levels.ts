@@ -88,18 +88,18 @@ export interface Upgrade {
 }
 
 export const UPGRADES: Upgrade[] = [
-  { id: "wide", name: "Wide paddle", text: "Paddle 15% wider.", max: 4 },
-  { id: "twin", name: "Twin serve", text: "Every serve starts with one more ball.", max: 2 },
-  { id: "power", name: "Heavy ball", text: "Balls deal one more damage.", max: 3 },
-  { id: "laser", name: "Paddle lasers", text: "The paddle fires on its own. More levels fire faster.", max: 3 },
-  { id: "magnet", name: "Magnet", text: "Balls stick to the paddle. Tap to fire them where you aim.", max: 1 },
-  { id: "blast", name: "Volatile", text: "Broken bricks have a 12% chance to blow up their neighbours.", max: 3 },
-  { id: "lucky", name: "Lucky", text: "Bricks drop power-ups more often.", max: 3 },
-  { id: "net", name: "Safety net", text: "A net saves one falling ball each stage.", max: 2 },
-  { id: "split", name: "Splitter", text: "Hitting a brick has a 6% chance to split the ball.", max: 3 },
-  { id: "pierce", name: "Drill", text: "Balls punch through bricks they break, 15% of the time.", max: 3 },
-  { id: "calm", name: "Calm", text: "Balls fly 8% slower.", max: 2 },
-  { id: "heart", name: "Spare heart", text: "One more heart, right now.", max: 9 },
+  { id: "wide", name: "Wide paddle", text: "+15% Paddle size.", max: 4 },
+  { id: "twin", name: "Twin serve", text: "+1 Ball per launch.", max: 2 },
+  { id: "power", name: "Heavy ball", text: "+1 Ball DMG.", max: 3 },
+  { id: "laser", name: "Paddle lasers", text: "Auto-fire lasers. Higher rank, faster fire rate.", max: 3 },
+  { id: "magnet", name: "Magnet", text: "Ball sticks to the paddle. Tap to aim and launch.", max: 1 },
+  { id: "blast", name: "Volatile", text: "12% chance: broken bricks explode (AoE).", max: 3 },
+  { id: "lucky", name: "Lucky", text: "+Power-up drop rate.", max: 3 },
+  { id: "net", name: "Shield", text: "Saves one falling ball each stage.", max: 2 },
+  { id: "split", name: "Splitter", text: "6% chance on hit: split the ball.", max: 3 },
+  { id: "pierce", name: "Drill", text: "15% Pierce chance through broken bricks.", max: 3 },
+  { id: "calm", name: "Calm", text: "-8% Ball speed.", max: 2 },
+  { id: "heart", name: "Extra Life", text: "+1 life, right now.", max: 9 },
 ];
 
 export type Levels = Record<string, number>;

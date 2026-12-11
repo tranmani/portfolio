@@ -29,6 +29,8 @@ export interface Action {
   sub?: string;
   /** Shown but not pressable, such as a garden not reached yet. */
   disabled?: boolean;
+  /** Picture shown at the start of the button, such as a weapon icon. */
+  icon?: string;
 }
 
 type Child = Node | string | null | undefined | false;
@@ -77,12 +79,94 @@ export function shell(): Shell {
   // Browsers only start audio from a gesture; the first touch anywhere on the stage counts.
   sh.stage.addEventListener("pointerdown", unlock, { passive: true });
   window.addEventListener("keydown", unlock, { once: true });
+  guardTouch(root);
   return sh;
+}
+
+/**
+ * A game page behaves like an app on a phone: no pinch or double-tap zoom, and
+ * a long press does not select text or open the copy menu. Text fields, such as
+ * the leaderboard name, stay selectable.
+ */
+function guardTouch(root: HTMLElement): void {
+  const page = root.closest<HTMLElement>(".gx-page") ?? root;
+  const editable = (t: EventTarget | null) => t instanceof HTMLElement && !!t.closest("input, textarea, [contenteditable]");
+  // Safari ignores user-scalable=no, so pinch is stopped at its gesture events, but only on
+  // the play surface or in the full-screen view: menus and page text can still be magnified.
+  const onStage = (t: EventTarget | null) => t instanceof Element && !!t.closest(".gx-stage");
+  for (const ev of ["gesturestart", "gesturechange"]) {
+    document.addEventListener(
+      ev,
+      (e) => {
+        if (immersive || onStage(e.target)) e.preventDefault();
+      },
+      { passive: false },
+    );
+  }
+  page.addEventListener("contextmenu", (e) => {
+    if (!editable(e.target)) e.preventDefault();
+  });
+  page.addEventListener("dblclick", (e) => {
+    if (!editable(e.target)) e.preventDefault();
+  });
+  page.addEventListener("selectstart", (e) => {
+    if (!editable(e.target)) e.preventDefault();
+  });
+}
+
+/** True on a phone or small tablet held either way: these get the full-screen play view. */
+function handheld(): boolean {
+  return matchMedia("(pointer: coarse)").matches && matchMedia("(max-width: 60rem), (max-height: 30rem)").matches;
+}
+
+let immersive = false;
+let covered: HTMLElement[] = [];
+
+/** Makes everything outside the game inert while it covers the page, so Tab cannot reach hidden links. */
+function coverPage(on: boolean): void {
+  for (const el of covered) el.inert = false;
+  covered = [];
+  if (!on) return;
+  let node = document.querySelector<HTMLElement>(".gx");
+  while (node && node !== document.body && node.parentElement) {
+    for (const sib of Array.from(node.parentElement.children)) {
+      if (sib !== node && sib instanceof HTMLElement && !sib.inert && sib.tagName !== "SCRIPT" && sib.tagName !== "STYLE") {
+        sib.inert = true;
+        covered.push(sib);
+      }
+    }
+    node = node.parentElement;
+  }
+}
+/**
+ * Full screen while a run is going on a phone. The game section covers the
+ * whole screen and the page header and footer stay out of the way; where the
+ * browser has the Fullscreen API (Android) the browser bar goes too. It must
+ * start from a tap, which is where runs start.
+ */
+export function setImmersive(on: boolean): void {
+  if (on && !handheld()) on = false;
+  if (on === immersive) return;
+  immersive = on;
+  document.documentElement.classList.toggle("gx-immersive", on);
+  coverPage(on);
+  try {
+    const el = document.documentElement;
+    if (on && !document.fullscreenElement && el.requestFullscreen) void el.requestFullscreen({ navigationUI: "hide" }).catch(() => undefined);
+    else if (!on && document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
+  } catch {
+    /* no Fullscreen API: the CSS view still covers the page */
+  }
+  window.scrollTo(0, 0);
 }
 
 function button(a: Action): HTMLButtonElement {
   const b = h("button", { type: "button", class: a.primary ? "gx-act gx-primary" : "gx-act" }, h("span", null, a.label));
   if (a.sub) b.append(h("small", null, a.sub));
+  if (a.icon) {
+    b.classList.add("gx-has-ico");
+    b.prepend(h("img", { class: "gx-ico", src: a.icon, alt: "", width: "48", height: "48", decoding: "async" }));
+  }
   if (a.disabled) b.disabled = true;
   b.addEventListener("click", () => {
     unlock();
@@ -98,11 +182,14 @@ export interface PanelOpts {
   actions: Action[];
   /** Grid of mode buttons gets two columns instead of a stack. */
   grid?: boolean;
+  /** Painted banner across the top of the panel. */
+  hero?: string;
 }
 
 export function showPanel(sh: Shell, o: PanelOpts): void {
   const id = `gx-p-${Math.random().toString(36).slice(2, 7)}`;
   const kids: Child[] = [
+    o.hero ? h("img", { class: "gx-hero", src: o.hero, alt: "", width: "600", height: "400", decoding: "async" }) : null,
     o.kicker ? h("p", { class: "gx-kicker" }, o.kicker) : null,
     h("h2", { id, class: "gx-h" }, o.title),
     ...(o.body ?? []),
@@ -151,6 +238,7 @@ export function bindPause(sh: Shell, onPause: () => void): (live: boolean) => vo
   });
   return (live) => {
     sh.pause.hidden = !live;
+    if (live) setImmersive(true);
   };
 }
 
@@ -281,7 +369,7 @@ export function endRun(sh: Shell, o: EndOpts): Result {
   };
   showPanel(sh, {
     kicker: o.mode.label,
-    title: o.title ?? "Run over",
+    title: o.title ?? "Game Over",
     body,
     actions: [...(o.extra ?? []), { label: "Play again", primary: true, onClick: o.onAgain }, { label: "Menu", onClick: o.onMenu }, share],
   });
@@ -298,7 +386,7 @@ async function shareScore(sh: Shell, score: number, mode: string): Promise<void>
       return;
     }
     await navigator.clipboard.writeText(`${text} ${url}`);
-    toast(sh, "Copied to the clipboard");
+    toast(sh, "Copied to clipboard");
   } catch {
     /* the player closed the share sheet */
   }
@@ -323,6 +411,7 @@ export interface MenuOpts {
  * one stray tap.
  */
 export function menu(sh: Shell, o: MenuOpts): void {
+  setImmersive(false);
   const actions: Action[] = [];
   if (o.resume) actions.push({ ...o.resume, primary: true });
   let first = !o.resume;
@@ -332,21 +421,21 @@ export function menu(sh: Shell, o: MenuOpts): void {
     if (s && o.onResume) {
       actions.push({ label: `Continue ${m.label}`, sub: s, primary: first, onClick: () => savedChoice(sh, o, m, s) });
     } else {
-      actions.push({ label: m.label, sub: b > 0 ? `${m.blurb} · best ${shortNum(b)}` : m.blurb, primary: first, onClick: () => o.onPlay(m) });
+      actions.push({ label: m.label, sub: b > 0 ? `${m.blurb} · High score ${shortNum(b)}` : m.blurb, primary: first, onClick: () => o.onPlay(m) });
     }
     first = false;
   }
-  showPanel(sh, { kicker: "Free, no ads, nothing to buy", title: sh.title, body: [h("p", { class: "gx-blurb" }, o.blurb)], actions: [...actions, ...(o.extra ?? [])] });
+  showPanel(sh, { hero: `/games/covers/${sh.game}-s.webp`, kicker: "Free, no ads, nothing to buy", title: sh.title, body: [h("p", { class: "gx-blurb" }, o.blurb)], actions: [...actions, ...(o.extra ?? [])] });
 }
 
 function savedChoice(sh: Shell, o: MenuOpts, m: Mode, summary: string): void {
   showPanel(sh, {
     kicker: m.label,
-    title: "Your run is waiting",
+    title: "Saved game found",
     body: [h("p", { class: "gx-blurb" }, summary)],
     actions: [
       { label: "Continue", primary: true, onClick: () => o.onResume?.(m) },
-      { label: "Start over", sub: "The saved run ends", onClick: () => o.onPlay(m) },
+      { label: "New Game", sub: "Overwrites the saved game", onClick: () => o.onPlay(m) },
       { label: "Back", onClick: () => menu(sh, o) },
     ],
   });
@@ -354,6 +443,7 @@ function savedChoice(sh: Shell, o: MenuOpts, m: Mode, summary: string): void {
 
 /** Scrolls the stage to the top of the screen when a run starts on a phone, so the whole board is in view. */
 export function focusStage(sh: Shell): void {
+  if (immersive) return;
   const bar = sh.stage.closest<HTMLElement>("[data-game]");
   if (!bar) return;
   const top = bar.getBoundingClientRect().top;

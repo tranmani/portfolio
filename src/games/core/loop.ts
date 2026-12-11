@@ -10,6 +10,13 @@ export class Loop {
   private acc = 0;
   running = false;
   readonly dt: number;
+  /**
+   * Called when frames keep running long, so the game can draw at a lower
+   * resolution. Phones vary a lot; this finds a level each one can hold.
+   */
+  onSlow: (() => void) | null = null;
+  private avg = 0;
+  private frames = 0;
 
   constructor(
     private step: (dt: number) => void,
@@ -24,6 +31,7 @@ export class Loop {
     this.running = true;
     this.last = performance.now();
     this.acc = 0;
+    this.frames = 0;
     this.raf = requestAnimationFrame(this.tick);
   }
 
@@ -35,15 +43,18 @@ export class Loop {
   private tick = (t: number): void => {
     if (!this.running) return;
     // A tab that comes back after minutes must not try to simulate all of them.
-    this.acc += Math.min(0.1, Math.max(0, (t - this.last) / 1000));
+    const raw = Math.max(0, (t - this.last) / 1000);
+    this.acc += Math.min(0.1, raw);
     this.last = t;
+    this.watch(raw);
     let steps = 0;
-    while (this.acc >= this.dt && steps < 6) {
+    // A slow frame catches up at most four steps; more would make the next frame slower still.
+    while (this.acc >= this.dt && steps < 4) {
       this.step(this.dt);
       this.acc -= this.dt;
       steps++;
     }
-    if (steps === 6) this.acc = 0;
+    if (steps === 4) this.acc = 0;
     const keep = this.render(this.acc / this.dt);
     if (keep === false) {
       this.running = false;
@@ -51,6 +62,17 @@ export class Loop {
     }
     this.raf = requestAnimationFrame(this.tick);
   };
+
+  /** Running average of frame time; two seconds well over budget asks for less work. */
+  private watch(raw: number): void {
+    if (!this.onSlow || raw > 0.25) return;
+    this.frames++;
+    this.avg = this.frames < 10 ? raw : this.avg * 0.96 + raw * 0.04;
+    if (this.frames > 120 && this.avg > 0.024) {
+      this.frames = 0;
+      this.onSlow();
+    }
+  }
 }
 
 /** Calls fn when the page is hidden or the window loses focus: the place to auto-pause. */

@@ -1,4 +1,4 @@
-import { roundRect } from "../core/canvas";
+import { pic, preload, roundRect } from "../core/canvas";
 import { ACTS, type HeroId, type ItemId, type MonKind } from "./content";
 
 /**
@@ -25,6 +25,53 @@ function make(key: string, w: number, h: number, draw: (c: CanvasRenderingContex
   draw(c);
   cache.set(key, cv);
   return cv;
+}
+
+/** Painted pictures for heroes, monsters and items; the drawn shapes below stand in until they load. */
+export const paintUrl = (name: string) => `/games/deepwell/${name}.webp`;
+
+export function loadArt(hero: HeroId): Promise<void> {
+  const mons: MonKind[] = ["rat", "bat", "slime", "archer", "skeleton", "bomber", "brute", "ghost", "spore", "mage", "wraith"];
+  const items: ItemId[] = ["potion", "bomb", "blink", "freeze", "ward", "elixir", "storm"];
+  const rest = ["ratking", "boneknight", "sporemother", "serpent", "heart", "i-chest", "i-coin"];
+  return preload([paintUrl(hero), ...mons.map(paintUrl), ...items.map((i) => paintUrl(`i-${i}`)), ...rest.map(paintUrl)]);
+}
+
+/**
+ * The painted picture fitted into an s by s square, standing on its bottom edge.
+ * tint washes it in one colour for the hit flash. Null until the picture loads,
+ * and nothing is cached until then, so the painted copy replaces the drawn one.
+ */
+function painted(name: string, s: number, opts: { glow?: string; tint?: string; flip?: boolean; pad?: number } = {}): HTMLCanvasElement | null {
+  const key = `p${name}:${s}:${opts.pad ?? ""}:${opts.glow ?? ""}:${opts.tint ?? ""}:${opts.flip ? 1 : 0}`;
+  const hit = cache.get(key);
+  if (hit) return hit;
+  const im = pic(paintUrl(name));
+  if (!im) return null;
+  return make(key, s, s, (c) => {
+    const pad = s * (opts.pad ?? 0.04);
+    const box = s - pad * 2;
+    const k = Math.min(box / im.naturalWidth, box / im.naturalHeight);
+    const w = im.naturalWidth * k;
+    const h = im.naturalHeight * k;
+    c.imageSmoothingQuality = "high";
+    if (opts.glow) {
+      c.shadowColor = opts.glow;
+      c.shadowBlur = s * 0.16;
+    }
+    if (opts.flip) {
+      c.translate(s, 0);
+      c.scale(-1, 1);
+    }
+    c.drawImage(im, (s - w) / 2, s - pad - h, w, h);
+    c.shadowBlur = 0;
+    if (opts.tint) {
+      c.setTransform(DPR, 0, 0, DPR, 0, 0);
+      c.globalCompositeOperation = "source-atop";
+      c.fillStyle = opts.tint;
+      c.fillRect(0, 0, s, s);
+    }
+  });
 }
 
 function circle(c: CanvasRenderingContext2D, x: number, y: number, r: number, fill: string): void {
@@ -413,7 +460,9 @@ function drawMon(c: CanvasRenderingContext2D, kind: MonKind, s: number): void {
   }
 }
 
-export function monSprite(kind: MonKind, elite: boolean, s: number): HTMLCanvasElement {
+export function monSprite(kind: MonKind, elite: boolean, s: number, white = false, flip = false): HTMLCanvasElement {
+  const p = painted(kind === "slimelet" ? "slime" : kind, s, { pad: kind === "slimelet" ? 0.18 : undefined, glow: elite ? "#f2c35c" : undefined, tint: white ? "rgba(255,255,255,0.85)" : undefined, flip });
+  if (p) return p;
   return make(`m${kind}:${elite ? 1 : 0}:${s}`, s, s, (c) => {
     if (elite) {
       c.shadowColor = "#f2c35c";
@@ -435,7 +484,9 @@ export function monSprite(kind: MonKind, elite: boolean, s: number): HTMLCanvasE
 
 // ---- Heroes ----
 
-export function heroSprite(id: HeroId, s: number): HTMLCanvasElement {
+export function heroSprite(id: HeroId, s: number, flip = false): HTMLCanvasElement {
+  const p = painted(id, s, { flip });
+  if (p) return p;
   return make(`h${id}:${s}`, s, s, (c) => {
     const m = s / 2;
     shade(c, s);
@@ -488,6 +539,8 @@ export function heroSprite(id: HeroId, s: number): HTMLCanvasElement {
 // ---- Items, loot and bones ----
 
 export function itemIcon(id: ItemId, s: number): HTMLCanvasElement {
+  const p = painted(`i-${id}`, s, { pad: 0.02 });
+  if (p) return p;
   return make(`i${id}:${s}`, s, s, (c) => {
     const m = s / 2;
     if (id === "potion" || id === "elixir") {
@@ -553,6 +606,8 @@ export function itemIcon(id: ItemId, s: number): HTMLCanvasElement {
 }
 
 export function lootSprite(kind: "coin" | "chest", s: number): HTMLCanvasElement {
+  const p = painted(`i-${kind}`, s, { pad: kind === "coin" ? 0.26 : 0.1 });
+  if (p) return p;
   return make(`l${kind}:${s}`, s, s, (c) => {
     const m = s / 2;
     if (kind === "coin") {

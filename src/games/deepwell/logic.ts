@@ -756,11 +756,11 @@ function openShop(r: Run): void {
   const s = priceScale(r);
   const items = rng.shuffle(Object.keys(ITEMS) as ItemId[]).slice(0, 3);
   const wares: Ware[] = items.map((id) => ({ id, name: ITEMS[id].name, text: ITEMS[id].text, cost: Math.round(ITEMS[id].cost * s), sold: false }));
-  wares.push({ id: "rest", name: "Rest", text: "Heal to full.", cost: Math.round(12 * s), sold: false });
+  wares.push({ id: "rest", name: "Rest", text: "Full HP restore.", cost: Math.round(12 * s), sold: false });
   // Lasting upgrades get dearer each time, so a long Abyss run cannot simply buy its way down.
   const grow = (id: string) => Math.pow(1.6, r.bought?.[id] ?? 0);
-  wares.push({ id: "heart", name: "Heart fruit", text: "+2 max health.", cost: Math.round(30 * s * grow("heart")), sold: false });
-  wares.push({ id: "whet", name: "Whetstone", text: "+1 attack.", cost: Math.round(60 * s * grow("whet")), sold: false });
+  wares.push({ id: "heart", name: "Heart fruit", text: "+2 Max HP.", cost: Math.round(30 * s * grow("heart")), sold: false });
+  wares.push({ id: "whet", name: "Whetstone", text: "+1 ATK.", cost: Math.round(60 * s * grow("whet")), sold: false });
   const left = RELICS.filter((x) => !r.relics.includes(x.id));
   if (left.length && rng.chance(0.6)) {
     const rel = rng.pick(left);

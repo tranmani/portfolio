@@ -9,15 +9,30 @@ export interface View {
   w: number;
   h: number;
   dpr: number;
+  /** Draws at a lower resolution from now on. False when already at the floor. */
+  lower: () => boolean;
 }
 
 export function fitCanvas(canvas: HTMLCanvasElement, onResize: (v: View) => void, maxDpr = 2): View {
   const ctx = canvas.getContext("2d", { alpha: false });
   if (!ctx) throw new Error("2D canvas is not available");
-  const view: View = { ctx, w: 1, h: 1, dpr: 1 };
+  let cap = maxDpr;
+  const view: View = {
+    ctx,
+    w: 1,
+    h: 1,
+    dpr: 1,
+    lower: () => {
+      const floor = Math.min(1.25, window.devicePixelRatio || 1);
+      if (view.dpr <= floor + 0.01) return false;
+      cap = Math.max(floor, view.dpr * 0.8);
+      apply();
+      return true;
+    },
+  };
   const apply = () => {
     const r = canvas.getBoundingClientRect();
-    const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
+    const dpr = Math.min(window.devicePixelRatio || 1, cap);
     const w = Math.max(1, Math.round(r.width));
     const h = Math.max(1, Math.round(r.height));
     if (w === view.w && h === view.h && dpr === view.dpr) return;
@@ -32,6 +47,84 @@ export function fitCanvas(canvas: HTMLCanvasElement, onResize: (v: View) => void
   new ResizeObserver(apply).observe(canvas);
   apply();
   return view;
+}
+
+/**
+ * Wires a loop to a canvas so a phone that cannot hold the frame rate draws at
+ * a lower resolution until it can.
+ */
+export function adaptive(loop: { onSlow: (() => void) | null }, view: View): void {
+  loop.onSlow = () => {
+    view.lower();
+  };
+}
+
+/** Removes items in place, without making a new array every frame. */
+export function compact<T>(arr: T[], keep: (x: T) => boolean): void {
+  let j = 0;
+  for (let i = 0; i < arr.length; i++) {
+    const x = arr[i]!;
+    if (keep(x)) arr[j++] = x;
+  }
+  arr.length = j;
+}
+
+/**
+ * Loads a picture and scales it once into a canvas of the size it is drawn at.
+ * Drawing a big image small every frame is slow on phones; a pre-scaled copy is
+ * one cheap blit. Returns null until the image has loaded.
+ */
+const pics = new Map<string, HTMLImageElement>();
+const scaled = new Map<string, HTMLCanvasElement>();
+// Sizes kept per picture and tint. A window resize asks for a new size every frame;
+// older sizes are dropped so a slow resize cannot pile up full-screen copies.
+const SIZES_PER_PIC = 4;
+const sizesOf = new Map<string, string[]>();
+export function pic(url: string): HTMLImageElement | null {
+  let im = pics.get(url);
+  if (!im) {
+    im = new Image();
+    im.decoding = "async";
+    im.src = url;
+    pics.set(url, im);
+  }
+  return im.complete && im.naturalWidth > 0 ? im : null;
+}
+
+/** The picture at url, scaled to h pixels tall (any width), or null while it loads. */
+export function picAt(url: string, h: number, tint?: string): HTMLCanvasElement | null {
+  const px = Math.max(4, Math.round(h));
+  const key = `${url}|${px}|${tint ?? ""}`;
+  const hit = scaled.get(key);
+  if (hit) {
+    // Most recent use last, so eviction drops the size not drawn for longest.
+    const list = sizesOf.get(`${url}|${tint ?? ""}`);
+    if (list && list[list.length - 1] !== key) {
+      list.splice(list.indexOf(key), 1);
+      list.push(key);
+    }
+    return hit;
+  }
+  const im = pic(url);
+  if (!im) return null;
+  const cv = document.createElement("canvas");
+  cv.height = px;
+  cv.width = Math.max(1, Math.round((im.naturalWidth / im.naturalHeight) * px));
+  const c = cv.getContext("2d")!;
+  c.imageSmoothingQuality = "high";
+  c.drawImage(im, 0, 0, cv.width, cv.height);
+  if (tint) {
+    c.globalCompositeOperation = "source-atop";
+    c.fillStyle = tint;
+    c.fillRect(0, 0, cv.width, cv.height);
+  }
+  scaled.set(key, cv);
+  const group = `${url}|${tint ?? ""}`;
+  const list = sizesOf.get(group) ?? [];
+  list.push(key);
+  while (list.length > SIZES_PER_PIC) scaled.delete(list.shift()!);
+  sizesOf.set(group, list);
+  return cv;
 }
 
 /** Pre-renders a sprite once, so the hot loop only calls drawImage. */
@@ -60,4 +153,18 @@ export function shortNum(n: number): string {
   if (n < 10000) return String(Math.floor(n));
   if (n < 1e6) return `${(n / 1000).toFixed(n < 1e5 ? 1 : 0)}k`;
   return `${(n / 1e6).toFixed(n < 1e7 ? 2 : 1)}M`;
+}
+
+/** Starts loading pictures and resolves when all have loaded or failed. */
+export function preload(urls: readonly string[]): Promise<void> {
+  return Promise.all(
+    urls.map((u) => {
+      const im = pics.get(u) ?? (pic(u), pics.get(u)!);
+      if (im.complete) return Promise.resolve();
+      return new Promise<void>((ok) => {
+        im.addEventListener("load", () => ok(), { once: true });
+        im.addEventListener("error", () => ok(), { once: true });
+      });
+    }),
+  ).then(() => undefined);
 }

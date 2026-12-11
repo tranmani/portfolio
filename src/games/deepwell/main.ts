@@ -1,5 +1,5 @@
 import { gameBySlug } from "../catalog";
-import { fitCanvas, type View } from "../core/canvas";
+import { adaptive, fitCanvas, type View } from "../core/canvas";
 import { Loop, onLeave } from "../core/loop";
 import { Rand, dailySeed, dailyStillOpen, dayOf, randomSeed, todayKey } from "../core/rng";
 import { load, save, remove, buzz } from "../core/store";
@@ -8,10 +8,11 @@ import { best } from "../core/scores";
 import { forControl, pointer } from "../core/input";
 import { shell, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, recordRun, renderPageBoards, toast, focusStage, type EndOpts, type Mode } from "../core/ui";
 import type { Result } from "../core/scores";
-import { HEROES, MAX_PRESSURE, MONS } from "./content";
+import { FEATS, HEROES, MAX_PRESSURE, MONS } from "./content";
 import { DIRS, GH, GW, bfs, idx, monAt, type Ev, type Phase, type Run } from "./state";
 import { act, abilityAims, buy, choose, enterAbyss, leaveShop, newRun, type Action } from "./logic";
 import { actName } from "./ai";
+import { loadArt } from "./art";
 import { L, draw, feed, fx, hitTest, layout, resetFx, tick, type UiState } from "./draw";
 import {
   announce,
@@ -84,6 +85,7 @@ const view: View = fitCanvas(sh.canvas, (v) => {
   layout(v, laidSlots);
   kick();
 });
+adaptive(loop, view);
 
 function relayout(): void {
   laidSlots = run?.p.slots ?? 4;
@@ -129,7 +131,7 @@ function play(m: Mode): void {
     const seed = dailySeed(GAME);
     const hero = new Rand(seed ^ 0x5bd1e995).pick(HEROES).id;
     begin(m, newRun(seed, hero, 3));
-    toast(sh, `Today: the ${HEROES.find((x) => x.id === hero)!.name} at pressure 3`, 2400);
+    toast(sh, `Daily: ${HEROES.find((x) => x.id === hero)!.name}, Difficulty 3`, 2400);
     return;
   }
   heroPanel(
@@ -165,6 +167,7 @@ function sync(): void {
     const fresh = shownDepth !== 0;
     shownDepth = r.depth;
     resetFx(r);
+    void loadArt(r.hero).then(() => loop.wake());
     if (fresh || r.depth > 1) {
       const boss = r.mons.find((m) => MONS[m.kind].boss);
       toast(sh, boss ? `Floor ${r.depth}: ${MONS[boss.kind].name}` : r.abyss ? `Abyss, floor ${r.depth}` : `Floor ${r.depth} · ${actName(r.depth)}`, 1800);
@@ -220,14 +223,14 @@ function result(r: Run, won: boolean): Omit<EndOpts, "onAgain" | "onMenu"> {
     score: r.score,
     seconds,
     detail: `${hero.name} · floor ${r.depth}${r.pressure ? ` · P${r.pressure}` : ""}`,
-    title: won ? "You won!" : r.abyss ? `Lost in the Abyss, floor ${r.depth}` : `Fallen on floor ${r.depth}`,
+    title: won ? "You won!" : r.abyss ? `Game Over · Abyss floor ${r.depth}` : `Game Over · floor ${r.depth}`,
     facts: [
       ["Hero", hero.name],
       ["Deepest floor", String(r.depth)],
-      ["Monsters defeated", String(r.kills)],
-      ["Bosses defeated", String(r.bossesBeaten)],
+      ["Kills", String(r.kills)],
+      ["Bosses killed", String(r.bossesBeaten)],
       ["Turns", String(r.turns)],
-      ["Pressure", String(r.pressure)],
+      ["Difficulty", String(r.pressure)],
     ],
     started: mode.id === "daily" ? dayOf(runDate) : undefined,
   };
@@ -250,7 +253,7 @@ function showMenu(): void {
   live = false;
   setLive(false);
   menu(sh, {
-    blurb: "Step, and the dungeon steps with you. Every monster shows its next move: dodge the red tiles, strike first, and dive through five acts to the Well Heart. Then the Abyss.",
+    blurb: "Turn-based: enemies move when you move. Every enemy telegraphs its next attack: dodge the red tiles, hit first, clear five acts and kill the final boss. Then the endless Abyss.",
     modes: info.modes,
     best: (m) => best(GAME, m.id),
     onPlay: play,
@@ -265,7 +268,7 @@ function showMenu(): void {
     },
     extra: [
       { label: "Bestiary", sub: `${meta.dex.length} of ${Object.keys(MONS).length} met`, onClick: () => dexPanel(sh, meta, showMenu) },
-      { label: "Feats", sub: `${meta.feats.length} earned · pressure ${meta.pressure} open`, onClick: () => featsPanel(sh, meta, showMenu) },
+      { label: "Achievements", sub: `${meta.feats.length}/${FEATS.length} · Difficulty ${meta.pressure} unlocked`, onClick: () => featsPanel(sh, meta, showMenu) },
     ],
   });
   kick();
@@ -280,8 +283,8 @@ const setLive = bindPause(sh, () => {
     title: "Paused",
     actions: [
       { label: "Resume", primary: true, onClick: () => { hidePanel(sh); kick(); } },
-      { label: "Your build", onClick: () => buildPanel(sh, r, () => { hidePanel(sh); kick(); }) },
-      { label: "New dive", sub: "The saved run ends when the new one starts", onClick: () => { persist(); live = false; play(mode); } },
+      { label: "Inventory", onClick: () => buildPanel(sh, r, () => { hidePanel(sh); kick(); }) },
+      { label: "New Game", sub: "Overwrites the saved run", onClick: () => { persist(); live = false; play(mode); } },
       { label: "Menu", onClick: () => { persist(); showMenu(); } },
     ],
   });

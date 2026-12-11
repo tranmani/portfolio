@@ -2,6 +2,7 @@ import { roundRect, shortNum, type View } from "../core/canvas";
 import { ACTS, HEROES, ITEMS, MONS, PERKS, RELICS, type ItemId } from "./content";
 import { GH, GW, WALL, abyssTier, actIndex, idx, monDmg, type Ev, type Mon, type Pt, type Run } from "./state";
 import { abilityCd } from "./logic";
+import { glowSprite } from "../core/fx";
 import { MON_COLOR, bonesSprite, heroSprite, itemIcon, lootSprite, monSprite, resetArt, tileSprite } from "./art";
 
 /**
@@ -67,10 +68,15 @@ export const fx = {
   px: -1,
   py: -1,
   lunge: { dx: 0, dy: 0, t: 0 },
+  /** Running clock for idle breathing. */
+  t: 0,
+  /** 1 when the hero faces right, -1 when left. */
+  face: 1,
+  pops: [] as { x: number; y: number; kind: Mon["kind"]; elite: boolean; life: number }[],
 };
 
 export function resetFx(r: Run): void {
-  fx.floaters.length = fx.parts.length = fx.flashes.length = 0;
+  fx.floaters.length = fx.parts.length = fx.flashes.length = fx.pops.length = 0;
   fx.vis.clear();
   fx.px = r.p.x;
   fx.py = r.p.y;
@@ -109,6 +115,7 @@ export function feed(r: Run, ev: Ev[]): void {
     } else if (e.t === "block") float(e.x, e.y, "blocked", "#9fd0ff");
     else if (e.t === "die") {
       burst(e.x, e.y, e.elite ? 22 : 14, e.elite ? "#f2c35c" : MON_COLOR[e.kind], 4);
+      if (fx.pops.length < 12) fx.pops.push({ x: e.x, y: e.y, kind: e.kind, elite: !!e.elite, life: 0.32 });
       if (MONS[e.kind].boss) fx.shake = 14;
     } else if (e.t === "boom") {
       for (let y = e.y - 1; y <= e.y + 1; y++) for (let x = e.x - 1; x <= e.x + 1; x++) fx.flashes.push({ x, y, color: "#ff9a4b", life: 0.45 });
@@ -142,6 +149,7 @@ export function tick(dt: number, r: Run | null): boolean {
   if (r) {
     const dx = r.p.x - fx.px;
     const dy = r.p.y - fx.py;
+    if (Math.abs(dx) > 0.05) fx.face = dx > 0 ? 1 : -1;
     if (Math.abs(dx) + Math.abs(dy) > 0.01) {
       fx.px += dx * k;
       fx.py += dy * k;
@@ -175,7 +183,14 @@ export function tick(dt: number, r: Run | null): boolean {
     }
     for (const id of fx.vis.keys()) if (!alive.has(id)) fx.vis.delete(id);
   }
+  fx.t += dt;
+  for (let i = fx.pops.length - 1; i >= 0; i--) {
+    fx.pops[i]!.life -= dt;
+    if (fx.pops[i]!.life <= 0) fx.pops.splice(i, 1);
+  }
+  if (fx.pops.length) busy = true;
   if (fx.lunge.t > 0) {
+    if (Math.abs(fx.lunge.dx) > 0) fx.face = fx.lunge.dx > 0 ? 1 : -1;
     fx.lunge.t = Math.max(0, fx.lunge.t - dt);
     busy = true;
   }
@@ -318,16 +333,28 @@ export function draw(c: CanvasRenderingContext2D, r: Run | null, ui: UiState, fr
   }
   for (const l of r.loot) c.drawImage(lootSprite(l.kind, T), tx(l.x), ty(l.y), T, T);
 
-  // Monsters.
+  // Monsters breathe on their own beat; a hit flashes them white and squashes them.
   for (const m of r.mons) {
     const v = fx.vis.get(m.id) ?? { x: m.x, y: m.y, hit: 0 };
-    const big = MONS[m.kind].boss ? 1.3 : 1;
+    const boss = !!MONS[m.kind].boss;
+    const big = boss ? 1.3 : 1;
     const S = Math.round(T * big);
-    const px = tx(v.x) + (T - S) / 2;
-    const py = ty(v.y) + (T - S) / 2 - (big > 1 ? T * 0.1 : 0);
-    if (v.hit > 0) c.globalAlpha = 0.55;
-    c.drawImage(monSprite(m.kind, m.elite, S), px, py, S, S);
-    c.globalAlpha = 1;
+    const beat = Math.sin(fx.t * (m.kind === "bat" || m.kind === "ghost" ? 5 : 2.6) + m.id * 1.7);
+    const fly = m.kind === "bat" || m.kind === "ghost" || m.kind === "wraith";
+    const hitK = v.hit > 0 ? v.hit / 0.18 : 0;
+    const sx = S * (1 + beat * 0.03 + hitK * 0.12);
+    const sy = S * (1 - beat * 0.03 - hitK * 0.1);
+    const px = tx(v.x) + (T - sx) / 2;
+    const py = ty(v.y) + (T - S) / 2 + (S - sy) - (boss ? T * 0.1 : 0) + (fly ? beat * T * 0.05 - T * 0.04 : 0);
+    if (boss || m.elite) {
+      c.globalCompositeOperation = "lighter";
+      c.globalAlpha = 0.3 + beat * 0.08;
+      const g = S * 1.5;
+      c.drawImage(glowSprite(m.elite ? "#f2c35c" : MON_COLOR[m.kind]), tx(v.x) + T / 2 - g / 2, ty(v.y) + T / 2 - g / 2, g, g);
+      c.globalCompositeOperation = "source-over";
+      c.globalAlpha = 1;
+    }
+    c.drawImage(monSprite(m.kind, m.elite, S, v.hit > 0.06, v.x > fx.px), px, py, sx, sy);
     if (frozenTint && r.frozen > 0) {
       c.fillStyle = "rgba(159,224,255,0.35)";
       roundRect(c, tx(v.x) + 3, ty(v.y) + 3, T - 6, T - 6, 6);
@@ -336,6 +363,14 @@ export function draw(c: CanvasRenderingContext2D, r: Run | null, ui: UiState, fr
     hpPips(c, m, tx(v.x), ty(v.y) + T - 5, T);
     intentMark(c, m, tx(v.x), ty(v.y), T);
   }
+
+  for (const p of fx.pops) {
+    const k = 1 - p.life / 0.32;
+    const S = Math.round(T * (1 + k * 0.5) * (MONS[p.kind].boss ? 1.3 : 1));
+    c.globalAlpha = 1 - k;
+    c.drawImage(monSprite(p.kind, p.elite, S, true), tx(p.x) + (T - S) / 2, ty(p.y) + (T - S) / 2, S, S);
+  }
+  c.globalAlpha = 1;
 
   // The hero.
   const h = HEROES.find((x) => x.id === r.hero)!;
@@ -356,7 +391,10 @@ export function draw(c: CanvasRenderingContext2D, r: Run | null, ui: UiState, fr
     c.arc(hx + T / 2, hy + T / 2, T * 0.42, 0, Math.PI * 2);
     c.stroke();
   }
-  c.drawImage(heroSprite(h.id, T), hx, hy, T, T);
+  const hb = Math.sin(fx.t * 3) * 0.025;
+  const step = Math.abs(fx.px - r.p.x) + Math.abs(fx.py - r.p.y);
+  const hop = Math.min(1, step) * T * 0.12;
+  c.drawImage(heroSprite(h.id, T, fx.face < 0), hx - (T * hb) / 2, hy - T * hb - hop, T * (1 + hb), T * (1 + hb));
 
   if (ui.aim) {
     for (const [dx, dy] of [
@@ -547,7 +585,7 @@ function hud(c: CanvasRenderingContext2D, r: Run, accent: string): void {
       c.fillStyle = "rgba(255,107,107,0.2)";
       roundRect(c, x0 + w + 8, 33, 30, 16, 8);
       c.fill();
-      text(c, `P${r.pressure}`, x0 + w + 23, 41.5, 11, "#ff9a9a", "center", 900);
+      text(c, `D${r.pressure}`, x0 + w + 23, 41.5, 11, "#ff9a9a", "center", 900);
     }
     if (r.frozen > 0) text(c, `Frozen ${r.frozen}`, x1, 41, 12, "#9fe0ff", "right");
     else {
@@ -734,7 +772,7 @@ function side(c: CanvasRenderingContext2D, r: Run, ui: UiState): void {
   const info = MONS[m.kind];
   c.drawImage(monSprite(m.kind, m.elite, 44), x, y - 4, 44, 44);
   text(c, `${m.elite ? "Elite " : ""}${info.name}`, x + 52, y + 8, 15, "#fff4e6", "left", 900);
-  text(c, `${Math.max(0, m.hp)}/${m.max} health · hits for ${monHit(r, m)}`, x + 52, y + 28, 12, "#ff9a9a", "left", 700);
+  text(c, `HP ${Math.max(0, m.hp)}/${m.max} · DMG ${monHit(r, m)}`, x + 52, y + 28, 12, "#ff9a9a", "left", 700);
   c.font = `600 12px ${FONT}`;
   wrap(c, info.text, w).forEach((l, i) => text(c, l, x, y + 58 + i * 18, 12, "#cfc4b8", "left", 600));
 }

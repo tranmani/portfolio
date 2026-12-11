@@ -1,5 +1,5 @@
 import { gameBySlug } from "../catalog";
-import { fitCanvas, roundRect, shortNum, type View } from "../core/canvas";
+import { adaptive, fitCanvas, roundRect, shortNum, type View } from "../core/canvas";
 import { Loop, onLeave } from "../core/loop";
 import { Rand, dailySeed, dailyStillOpen, dayOf, randomSeed, todayKey } from "../core/rng";
 import { load, save, remove, buzz } from "../core/store";
@@ -30,6 +30,8 @@ import {
   WEED,
 } from "./logic";
 import { Journal } from "../core/journal";
+import { Fx } from "../core/fx";
+import { backdrop, flower, loadArt, weed } from "./paint";
 import { FEATS, RECORDS, type Ctx } from "./feats";
 
 /**
@@ -77,6 +79,17 @@ const PAL = ["#f4b6a0", "#f6d77d", "#9fd49a", "#8cc7d6", "#c6a4e3", "#f29bb4", "
 const ZEN_UNDO = 99;
 
 let mode: Mode = info.modes[0]!;
+
+// The high score for the HUD, read from storage once per run instead of every frame.
+let bestFor = "";
+let bestVal = 0;
+function shownBest(): number {
+  if (bestFor !== mode.id) {
+    bestFor = mode.id;
+    bestVal = best(GAME, mode.id);
+  }
+  return bestVal;
+}
 let board: Board = emptyBoard();
 let rng = new Rand(1);
 let cur = 1;
@@ -117,15 +130,9 @@ interface Float {
   big: boolean;
 }
 let floats: Float[] = [];
-interface Spark {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  a: number;
-  c: string;
-}
-let sparks: Spark[] = [];
+const fx = new Fx(220);
+/** Running clock for the idle sway. */
+let clock = 0;
 
 // Chain resolution runs as timed steps so the player can watch it happen.
 let chainLive: Tile[] = [];
@@ -137,6 +144,7 @@ const L = { cell: 40, bx: 0, by: 0, hud: 0, toolY: 0, toolH: 56, w: 0, h: 0, too
 
 const loop = new Loop(update, render);
 const view: View = fitCanvas(sh.canvas, layout);
+adaptive(loop, view);
 function layout(v: View): void {
   L.w = v.w;
   L.h = v.h;
@@ -162,6 +170,7 @@ const dropY = () => L.by - L.cell * 1.1;
 // ---- Run lifecycle ----
 function fresh(m: Mode): void {
   mode = m;
+  bestFor = "";
   rng = new Rand(m.id === "daily" ? dailySeed(GAME) : randomSeed());
   board = emptyBoard();
   score = shownScore = 0;
@@ -230,6 +239,7 @@ function savedRun(id: string): Saved | null {
 
 function resume(s: Saved): void {
   mode = info.modes.find((m) => m.id === s.mode) ?? info.modes[0]!;
+  bestFor = "";
   rng = new Rand(1);
   restore(s);
   seconds = s.seconds || 0;
@@ -251,12 +261,12 @@ function finish(): void {
     score,
     seconds,
     detail: `Biggest ${label(topE)} · ${drops} drops`,
-    title: "The garden is full",
+    title: "Game Over",
     facts: [
-      ["Biggest bloom", label(topE)],
-      ["Seeds dropped", String(drops)],
-      ["Longest chain", String(st.chain)],
-      ...(mode.id === "wild" ? [["Weeds cleared", String(st.weeds)] as [string, string]] : []),
+      ["Highest tile", label(topE)],
+      ["Tiles dropped", String(drops)],
+      ["Best combo", String(st.chain)],
+      ...(mode.id === "wild" ? [["Blockers broken", String(st.weeds)] as [string, string]] : []),
     ],
     started: mode.id === "daily" ? dayOf(runDate) : undefined,
     onAgain: () => fresh(mode),
@@ -269,8 +279,8 @@ function showMenu(): void {
   setLive(false);
   menu(sh, {
     blurb: journal.has("b512")
-      ? "Drop seeds into the five beds. Matching neighbours merge into one bigger bloom, and merges chain."
-      : "Drop seeds into the five beds. Matching neighbours merge and merges chain. Grow a 512 to open Wild garden.",
+      ? "Drop tiles into five columns. Matching neighbours merge into a bigger tile, and merges combo."
+      : "Drop tiles into five columns. Matching neighbours merge and merges combo. Make a 512 to unlock Hard mode.",
     modes: info.modes.filter((m) => m.id !== "wild" || journal.has("b512")),
     best: (m) => best(GAME, m.id),
     onPlay: (m) => fresh(m),
@@ -278,7 +288,7 @@ function showMenu(): void {
       const s = savedRun(m.id);
       return s ? `${shortNum(s.score)} points · ${s.drops} seeds dropped` : null;
     },
-    extra: [{ label: "Journal", sub: `${journal.earned} of ${FEATS.length} feats`, onClick: () => journal.panel(sh, showMenu) }],
+    extra: [{ label: "Achievements", sub: `${journal.earned}/${FEATS.length} unlocked`, onClick: () => journal.panel(sh, showMenu) }],
     onResume: (m) => {
       const s = savedRun(m.id);
       if (s) resume(s);
@@ -314,7 +324,7 @@ let quiet = false;
 function playAt(c: number): void {
   if (!live || busy || panelOpen(sh)) return;
   if (!canDrop(board, c, cur)) {
-    toast(sh, "That bed is full");
+    toast(sh, "Column full");
     tone(150, 0.12, { type: "square", vol: 0.06 });
     buzz(20);
     return;
@@ -386,7 +396,10 @@ function runChainStep(): void {
       disp.delete(x.tile.id);
     }
     bump(m.into, 1.3);
-    burst(tx + L.cell / 2, ty + L.cell / 2, PAL[(m.into.e - 1) % PAL.length]!, 6 + m.eaten.length * 4);
+    const col = PAL[(m.into.e - 1) % PAL.length]!;
+    burst(tx + L.cell / 2, ty + L.cell / 2, col, 6 + m.eaten.length * 4);
+    fx.ring(tx + L.cell / 2, ty + L.cell / 2, col, L.cell * (0.9 + chainN * 0.15), 0.45, 4);
+    if (m.into.e >= 8) fx.ring(tx + L.cell / 2, ty + L.cell / 2, "#fff1b8", L.cell * 1.6, 0.6, 2);
     floats.push({ t: `+${shortNum(m.gain)}`, x: tx + L.cell / 2, y: ty, a: 1, big: chainN > 2 });
   }
   score += gain;
@@ -394,8 +407,10 @@ function runChainStep(): void {
   tone(pitch, 0.14, { type: "triangle", vol: 0.16 });
   tone(pitch * 1.5, 0.12, { type: "sine", vol: 0.08, delay: 0.04 });
   buzz(chainN > 2 ? [12, 30, 12] : 12);
-  if (chainN === 3) toast(sh, "Chain!", 900);
-  if (chainN === 5) toast(sh, "Huge chain!", 1100);
+  if (chainN >= 3) fx.kick(Math.min(12, chainN * 2));
+  if (chainN >= 2) fx.text(L.w / 2, L.by + L.cell * 1.2, `Chain x${chainN}`, "#c43b5c", chainN > 3 ? 28 : 22, 0.9);
+  if (chainN === 3) toast(sh, "Combo!", 900);
+  if (chainN === 5) toast(sh, "Mega combo!", 1100);
   chainN++;
   chainLive = res.next;
   chainTimer = 0.17;
@@ -424,7 +439,7 @@ function settle(): void {
       disp.set(w.id, { x: cellX(c), y: cellY(0) + L.cell, s: 0.4 });
       noise(0.3, 0.1, 500);
       buzz(15);
-      if (drops <= weedEvery(0)) toast(sh, "A weed! Merge next to it to clear it", 2200);
+      if (drops <= weedEvery(0)) toast(sh, "Blocker! Merge next to it to break it", 2200);
       // The bed moved up a row, so its tiles may now touch matches.
       chainLive = board[c]!.slice(1);
       chainN = 1;
@@ -449,11 +464,11 @@ function checkStuck(): void {
 
 function offerRescue(): void {
   const acts = [];
-  if (tools.shovel > 0) acts.push({ label: `Dig one up (${tools.shovel} left)`, primary: true, onClick: () => { hidePanel(sh); useTool("shovel"); } });
-  if (tools.undo > 0) acts.push({ label: `Undo the last seed (${tools.undo === ZEN_UNDO ? "free" : `${tools.undo} left`})`, onClick: () => { hidePanel(sh); useTool("undo"); } });
-  if (tools.swap > 0 && canSwapHelp()) acts.push({ label: `Swap with the next seed (${tools.swap} left)`, onClick: () => { hidePanel(sh); useTool("swap"); } });
-  acts.push({ label: "End the run", onClick: finish });
-  showPanel(sh, { kicker: mode.label, title: "No room for this seed", body: [], actions: acts });
+  if (tools.shovel > 0) acts.push({ label: `Hammer: remove a tile (${tools.shovel} left)`, primary: true, onClick: () => { hidePanel(sh); useTool("shovel"); } });
+  if (tools.undo > 0) acts.push({ label: `Undo last move (${tools.undo === ZEN_UNDO ? "free" : `${tools.undo} left`})`, onClick: () => { hidePanel(sh); useTool("undo"); } });
+  if (tools.swap > 0 && canSwapHelp()) acts.push({ label: `Swap with next tile (${tools.swap} left)`, onClick: () => { hidePanel(sh); useTool("swap"); } });
+  acts.push({ label: "End game", onClick: finish });
+  showPanel(sh, { kicker: mode.label, title: "No space left!", body: [], actions: acts });
 }
 
 function canSwapHelp(): boolean {
@@ -463,7 +478,7 @@ function canSwapHelp(): boolean {
 function useTool(k: keyof Tools): void {
   if (!live || busy) return;
   if (tools[k] <= 0) {
-    toast(sh, k === "undo" ? "No undos left. Make a bigger bloom to earn one." : `No ${k} left. Make a bigger bloom to earn one.`);
+    toast(sh, k === "undo" ? "No undos left. Make a bigger tile to earn one." : `No ${k === "shovel" ? "hammers" : `${k}s`} left. Make a bigger tile to earn one.`);
     return;
   }
   if (k === "undo") {
@@ -488,7 +503,7 @@ function useTool(k: keyof Tools): void {
   } else {
     if (shovelMode) return putAway();
     shovelMode = true;
-    toast(sh, lastKey ? "Pick a bed and press Enter to dig its top tile" : "Tap a tile to dig it up", 1400);
+    toast(sh, lastKey ? "Pick a column and press Enter to smash its top tile" : "Tap a tile to smash it", 1400);
     loop.wake();
     return;
   }
@@ -501,7 +516,7 @@ function useTool(k: keyof Tools): void {
 /** Puts the shovel away. On a full board the rescue panel comes back, so the run never strands. */
 function putAway(): void {
   shovelMode = false;
-  toast(sh, "Shovel put away", 1000);
+  toast(sh, "Hammer cancelled", 1000);
   loop.wake();
   checkStuck();
 }
@@ -528,12 +543,8 @@ function dig(c: number, r: number): void {
 }
 
 function burst(x: number, y: number, c: string, n: number): void {
-  for (let i = 0; i < n; i++) {
-    const a = Math.random() * Math.PI * 2;
-    const s = 60 + Math.random() * 160;
-    sparks.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 40, a: 1, c });
-  }
-  if (sparks.length > 220) sparks.splice(0, sparks.length - 220);
+  fx.burst(x, y, n, c, { kind: 2, speed: 200, size: 5, grav: 420, life: 0.7 });
+  fx.burst(x, y, Math.ceil(n / 3), "#fff6d8", { kind: 1, speed: 70, size: 7, grav: -30, life: 0.8 });
 }
 
 // ---- Input ----
@@ -653,19 +664,14 @@ function update(dt: number): void {
     f.a -= dt * 1.2;
   }
   floats = floats.filter((f) => f.a > 0);
-  for (const s of sparks) {
-    s.x += s.vx * dt;
-    s.y += s.vy * dt;
-    s.vy += 420 * dt;
-    s.a -= dt * 1.8;
-  }
-  sparks = sparks.filter((s) => s.a > 0);
+  fx.step(dt);
+  clock += dt;
   shownScore += (score - shownScore) * Math.min(1, dt * 10);
   if (Math.abs(score - shownScore) < 1) shownScore = score;
 }
 
 function settled(): boolean {
-  if (busy || ghosts.length || floats.length || sparks.length || shownScore !== score) return false;
+  if (busy || ghosts.length || floats.length || fx.busy || shownScore !== score) return false;
   for (let c = 0; c < COLS; c++)
     for (let r = 0; r < board[c]!.length; r++) {
       const d = disp.get(board[c]![r]!.id);
@@ -680,18 +686,70 @@ function ink(hex: string): string {
   return l > 150 ? "#3a2f2a" : "#ffffff";
 }
 
-function drawTile(c: CanvasRenderingContext2D, e: number, x: number, y: number, s: number, alpha = 1): void {
+/** A painted flower on a soft round bed in its tier colour, with its value on a small tag. */
+function paintedTile(c: CanvasRenderingContext2D, art: HTMLCanvasElement, e: number, fill: string, cx: number, cy: number, sz: number, sway: number): void {
+  c.fillStyle = "rgba(60,40,30,0.16)";
+  roundRect(c, cx - sz / 2, cy - sz / 2 + 3, sz, sz, sz * 0.3);
+  c.fill();
+  c.fillStyle = fill;
+  c.globalAlpha *= 0.55;
+  roundRect(c, cx - sz / 2, cy - sz / 2, sz, sz, sz * 0.3);
+  c.fill();
+  c.globalAlpha /= 0.55;
+  if (e >= 10) {
+    // The rarest blooms shine.
+    c.save();
+    c.globalCompositeOperation = "lighter";
+    c.globalAlpha *= 0.25 + 0.1 * Math.sin(clock * 3 + e);
+    c.fillStyle = "#fff1b8";
+    roundRect(c, cx - sz / 2, cy - sz / 2, sz, sz, sz * 0.3);
+    c.fill();
+    c.restore();
+  }
+  const h = sz * 1.05;
+  const w = (art.width / art.height) * h;
+  c.save();
+  c.translate(cx, cy + sz * 0.45);
+  c.rotate(sway * 0.06);
+  c.drawImage(art, -w / 2, -h, w, h);
+  c.restore();
+  const t = label(e);
+  const fs = Math.round(sz * (t.length > 3 ? 0.2 : 0.24));
+  c.font = `900 ${fs}px Nunito, system-ui, sans-serif`;
+  const tw = c.measureText(t).width + fs * 0.7;
+  c.fillStyle = "rgba(255,250,242,0.92)";
+  roundRect(c, cx + sz / 2 - tw - 2, cy + sz / 2 - fs * 1.25 - 2, tw, fs * 1.25, fs * 0.6);
+  c.fill();
+  c.fillStyle = "#3a2f2a";
+  c.textAlign = "center";
+  c.textBaseline = "middle";
+  c.fillText(t, cx + sz / 2 - tw / 2 - 2, cy + sz / 2 - fs * 0.62 - 2);
+}
+
+function drawTile(c: CanvasRenderingContext2D, e: number, x: number, y: number, s: number, alpha = 1, sway = 0): void {
   const size = L.cell - 6;
   const sz = size * s;
   const cx = x + L.cell / 2;
   const cy = y + L.cell / 2;
   c.globalAlpha = alpha;
   if (e === WEED) {
-    drawWeed(c, cx, cy, sz);
+    const art = weed(sz * view.dpr);
+    if (art) {
+      c.fillStyle = "rgba(40,50,30,0.3)";
+      roundRect(c, cx - sz / 2, cy - sz / 2, sz, sz, sz * 0.2);
+      c.fill();
+      c.drawImage(art, cx - sz / 2, cy - sz / 2, sz, sz);
+    } else drawWeed(c, cx, cy, sz);
     c.globalAlpha = 1;
     return;
   }
   const fill = PAL[(e - 1) % PAL.length]!;
+  const art = flower(e, sz * 1.05 * view.dpr);
+  if (art) {
+    paintedTile(c, art, e, fill, cx, cy, sz, sway);
+    c.globalAlpha = 1;
+    return;
+  }
   c.fillStyle = "rgba(60,40,30,0.18)";
   roundRect(c, cx - sz / 2, cy - sz / 2 + 3, sz, sz, sz * 0.24);
   c.fill();
@@ -747,13 +805,18 @@ function drawWeed(c: CanvasRenderingContext2D, cx: number, cy: number, sz: numbe
 
 function render(): boolean {
   const c = view.ctx;
-  c.fillStyle = "#eef3df";
-  c.fillRect(0, 0, L.w, L.h);
+  if (!backdrop(c, L.w, L.h, view.dpr)) {
+    c.fillStyle = "#eef3df";
+    c.fillRect(0, 0, L.w, L.h);
+  }
+  const [sx, sy] = fx.offset();
+  c.save();
+  c.translate(sx, sy);
 
   // Beds
   for (let i = 0; i < COLS; i++) {
     const on = live && i === aim;
-    c.fillStyle = on ? (shovelMode ? "#e3d3b8" : "#d3e2b3") : "#dfe8c8";
+    c.fillStyle = on ? (shovelMode ? "rgba(227,211,184,0.85)" : "rgba(211,226,179,0.85)") : "rgba(223,232,200,0.7)";
     roundRect(c, cellX(i) + 2, L.by - 2, L.cell - 4, L.cell * ROWS + 4, 10);
     c.fill();
   }
@@ -769,7 +832,7 @@ function render(): boolean {
   for (let col = 0; col < COLS; col++)
     for (const t of board[col]!) {
       const d = disp.get(t.id);
-      if (d) drawTile(c, t.e, d.x, d.y, d.s);
+      if (d) drawTile(c, t.e, d.x, d.y, d.s, 1, Math.sin(clock * 1.6 + t.id * 0.9));
     }
   for (const g of ghosts) drawTile(c, g.e, g.x, g.y, 0.9, Math.max(0, g.a));
 
@@ -787,14 +850,8 @@ function render(): boolean {
     drawTile(c, cur, cellX(aim), dropY(), 1, ok ? 1 : 0.5);
   }
 
-  for (const s of sparks) {
-    c.globalAlpha = Math.max(0, s.a);
-    c.fillStyle = s.c;
-    c.beginPath();
-    c.arc(s.x, s.y, 3, 0, Math.PI * 2);
-    c.fill();
-  }
-  c.globalAlpha = 1;
+  fx.draw(c, "Nunito, system-ui, sans-serif");
+  c.restore();
   for (const f of floats) {
     c.globalAlpha = Math.max(0, f.a);
     c.fillStyle = "#3a2f2a";
@@ -815,12 +872,12 @@ function render(): boolean {
   c.fillText(shortNum(shownScore), 16, 24 + Math.min(34, L.hud * 0.4));
   c.fillStyle = "#6b5a50";
   c.font = "700 12px Nunito, system-ui, sans-serif";
-  c.fillText(`Best ${shortNum(Math.max(best(GAME, mode.id), score))}`, 16, Math.min(L.hud - 8, 24 + Math.min(34, L.hud * 0.4) + 18));
+  c.fillText(`Best ${shortNum(Math.max(shownBest(), score))}`, 16, Math.min(L.hud - 8, 24 + Math.min(34, L.hud * 0.4) + 18));
 
   c.textAlign = "right";
   c.fillStyle = "#6b5a50";
   c.font = "800 12px Nunito, system-ui, sans-serif";
-  c.fillText("NEXT", L.w - 16 - L.cell * 0.7 - 8, 24);
+  c.fillText("NEXT", L.w - 16 - L.cell * 0.95 - 10, 24);
   const nx = L.w - 16 - L.cell * 0.7;
   c.save();
   c.translate(nx, 10);
@@ -833,7 +890,7 @@ function render(): boolean {
     c.textAlign = "right";
     c.fillStyle = left <= 2 ? "#a3434b" : "#6b5a50";
     c.font = "800 12px Nunito, system-ui, sans-serif";
-    c.fillText(left === 1 ? "Weed next" : `Weed in ${left}`, L.w - 16, 10 + L.cell * 0.7 + 16);
+    c.fillText(left === 1 ? "Blocker next" : `Blocker in ${left}`, L.w - 16, 10 + L.cell * 0.7 + 16);
   }
 
   // Tools
@@ -849,15 +906,17 @@ function render(): boolean {
     c.fillStyle = on ? "#ffffff" : n > 0 ? "#3a2f2a" : "#8a7d72";
     c.textAlign = "center";
     c.font = "800 15px Nunito, system-ui, sans-serif";
-    const name = t.k === "undo" ? "Undo" : t.k === "swap" ? "Swap" : "Shovel";
+    const name = t.k === "undo" ? "Undo" : t.k === "swap" ? "Swap" : "Hammer";
     c.textBaseline = "middle";
     c.fillText(name, t.x + t.w / 2, L.toolY + L.toolH / 2 - 8);
     c.font = "700 12px Nunito, system-ui, sans-serif";
     c.fillText(n === ZEN_UNDO ? "free" : `${n} left`, t.x + t.w / 2, L.toolY + L.toolH / 2 + 10);
   }
 
-  return !settled();
+  // The flowers sway gently while a run is open; a still screen lets the loop sleep.
+  return !settled() || (live && !panelOpen(sh) && !document.hidden);
 }
 
 renderPageBoards(GAME, info.modes);
 showMenu();
+void loadArt().then(() => loop.wake());

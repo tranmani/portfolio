@@ -1,5 +1,5 @@
 import { gameBySlug } from "../catalog";
-import { fitCanvas, roundRect, shortNum, sprite, type View } from "../core/canvas";
+import { adaptive, fitCanvas, roundRect, shortNum, sprite, type View } from "../core/canvas";
 import { Loop, onLeave } from "../core/loop";
 import { Rand, dailySeed, dailyStillOpen, dayOf, hashString, randomSeed, todayKey } from "../core/rng";
 import { load, save, remove, buzz } from "../core/store";
@@ -10,6 +10,8 @@ import { Journal } from "../core/journal";
 import { GARDENS, GOLD, garden, goldLeft, starsFor, FEATS, RECORDS, type Ctx } from "./trail";
 import { shell, h, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, renderPageBoards, toast, focusStage, type Mode, type Action } from "../core/ui";
 import { N, type Grid, type Piece, type Cells, emptyGrid, size, rotate, fits, fitsAnywhere, fitsTurned, place, gain, deal, isEmpty, makePiece } from "./logic";
+import { Fx } from "../core/fx";
+import { backdrop, loadArt, tileArt } from "./paint";
 
 /**
  * Petal Grid: drag shapes from a tray of three onto an 8 by 8 garden; full
@@ -102,15 +104,7 @@ interface Dying {
   t: number;
 }
 let dying: Dying[] = [];
-interface Spark {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  a: number;
-  c: string;
-}
-let sparks: Spark[] = [];
+const fx = new Fx(240);
 interface Float {
   t: string;
   x: number;
@@ -128,6 +122,7 @@ let mini: HTMLCanvasElement[] = [];
 
 const loop = new Loop(update, render);
 const view: View = fitCanvas(sh.canvas, layout);
+adaptive(loop, view);
 function layout(v: View): void {
   L.w = v.w;
   L.h = v.h;
@@ -145,14 +140,27 @@ function layout(v: View): void {
   const tw = Math.min(120, (Math.min(v.w, Math.max(L.cell * N + 40, 340)) - 24) / 3);
   const tx = (v.w - tw * 3 - 16) / 2;
   L.tools = (["rotate", "refresh", "undo"] as const).map((k, i) => ({ k, x: tx + i * (tw + 8), w: tw }));
-  tiles = PAL.map((c) => (c ? sprite(L.cell, (g, s) => tile(g, s, c), v.dpr) : document.createElement("canvas")));
+  tiles = PAL.map((c, i) => (c ? sprite(L.cell, (g, s) => tile(g, s, c, i), v.dpr) : document.createElement("canvas")));
   const m = trayCell();
-  mini = PAL.map((c) => (c ? sprite(m, (g, s) => tile(g, s, c), v.dpr) : document.createElement("canvas")));
+  mini = PAL.map((c, i) => (c ? sprite(m, (g, s) => tile(g, s, c, i), v.dpr) : document.createElement("canvas")));
   loop.wake();
 }
 
-function tile(g: CanvasRenderingContext2D, s: number, c: string): void {
+function tile(g: CanvasRenderingContext2D, s: number, c: string, i: number): void {
   const p = Math.max(1, s * 0.05);
+  const art = tileArt(i);
+  if (art) {
+    g.fillStyle = "rgba(90,40,50,0.22)";
+    roundRect(g, p, p + s * 0.04, s - p * 2, s - p * 2, s * 0.22);
+    g.fill();
+    g.save();
+    roundRect(g, p, p, s - p * 2, s - p * 2 - s * 0.03, s * 0.22);
+    g.clip();
+    g.imageSmoothingQuality = "high";
+    g.drawImage(art, p, p, s - p * 2, s - p * 2 - s * 0.03);
+    g.restore();
+    return;
+  }
   g.fillStyle = "rgba(90,40,50,0.22)";
   roundRect(g, p, p + s * 0.04, s - p * 2, s - p * 2, s * 0.22);
   g.fill();
@@ -287,11 +295,11 @@ function finish(): void {
     score,
     seconds,
     detail: `${lines} lines · ${placed} shapes`,
-    title: "The garden is full",
+    title: "Game Over",
     facts: [
       ["Lines cleared", String(lines)],
       ["Shapes placed", String(placed)],
-      ...(cleans ? [["Clean gardens", String(cleans)] as [string, string]] : []),
+      ...(cleans ? [["Board clears", String(cleans)] as [string, string]] : []),
     ],
     started: mode.id === "daily" ? dayOf(runDate) : undefined,
     onAgain: () => fresh(mode),
@@ -303,17 +311,17 @@ function showMenu(): void {
   live = false;
   setLive(false);
   menu(sh, {
-    blurb: "Drag shapes onto the garden. Fill a row or a column and it blooms away. Clear lines on turns in a row for a streak.",
+    blurb: "Drag blocks onto the board. Fill a row or column to clear it. Clear lines on back-to-back turns for a combo streak.",
     modes: info.modes,
     best: (m) => (m.id === "trail" ? 0 : best(GAME, m.id)),
     onPlay: (m) => (m.id === "trail" ? trailMap() : fresh(m)),
     saved: (m) => {
       const s = savedRun(m.id);
       if (!s) return null;
-      if (m.id === "trail") return `Garden ${s.level ?? 1} · ${goldLeft(s.grid)} golden petals left`;
+      if (m.id === "trail") return `Level ${s.level ?? 1} · ${goldLeft(s.grid)} gold tiles left`;
       return `${shortNum(s.score)} points · ${s.lines} lines`;
     },
-    extra: [{ label: "Journal", sub: `${journal.earned} of ${FEATS.length} feats`, onClick: () => journal.panel(sh, showMenu) }],
+    extra: [{ label: "Achievements", sub: `${journal.earned}/${FEATS.length} unlocked`, onClick: () => journal.panel(sh, showMenu) }],
     onResume: (m) => {
       const s = savedRun(m.id);
       if (s) resume(s);
@@ -350,8 +358,8 @@ function trailMap(page?: number): void {
   acts.push({ label: "Later", sub: span(pg + 1), disabled: pg >= pages - 1, onClick: () => trailMap(pg + 1) });
   showPanel(sh, {
     kicker: `${total} of ${GARDENS * 3} stars`,
-    title: "Garden trail",
-    body: [h("p", { class: "gx-blurb" }, "Clear every golden petal with a full row or column. Finish in fewer shapes for more stars.")],
+    title: "Levels",
+    body: [h("p", { class: "gx-blurb" }, "Clear every gold tile with a full row or column. Use fewer blocks for more stars.")],
     actions: acts,
     grid: true,
   });
@@ -391,15 +399,15 @@ function trailEnd(won: boolean, delay = 0): void {
 
 function trailPanel(won: boolean, n: number, stars: number): void {
   const acts: Action[] = [];
-  if (won && n < GARDENS) acts.push({ label: `Garden ${n + 1}`, primary: true, onClick: () => fresh(mode, n + 1) });
-  acts.push({ label: won ? "Play it again" : "Try again", primary: !won, sub: won && stars < 3 ? `${par} shapes or fewer for three stars` : undefined, onClick: () => fresh(mode, n) });
-  acts.push({ label: "Trail map", onClick: () => trailMap() });
+  if (won && n < GARDENS) acts.push({ label: `Level ${n + 1}`, primary: true, onClick: () => fresh(mode, n + 1) });
+  acts.push({ label: won ? "Replay" : "Retry", primary: !won, sub: won && stars < 3 ? `${par} blocks or fewer for three stars` : undefined, onClick: () => fresh(mode, n) });
+  acts.push({ label: "Level select", onClick: () => trailMap() });
   showPanel(sh, {
-    kicker: `Garden ${n}`,
-    title: won ? "Garden in bloom" : "Overgrown",
+    kicker: `Level ${n}`,
+    title: won ? "Level Complete!" : "Level Failed",
     body: [
       h("p", { class: "gx-big" }, won ? "★".repeat(stars) + "☆".repeat(3 - stars) : `${goldLeft(grid)} left`),
-      h("p", { class: "gx-blurb" }, won ? `${placed} shapes, par ${par}.` : "Nothing fits any more. A new deal and a fresh look often finds the way."),
+      h("p", { class: "gx-blurb" }, won ? `${placed} blocks, par ${par}.` : "No moves left. Retry and plan a different route."),
     ],
     actions: acts,
   });
@@ -427,7 +435,7 @@ const setLive = bindPause(sh, () => {
     title: "Paused",
     actions: [
       { label: "Resume", primary: true, onClick: () => { hidePanel(sh); loop.wake(); } },
-      { label: level ? "Restart this garden" : "New game", onClick: () => fresh(mode, level) },
+      { label: level ? "Restart level" : "New Game", onClick: () => fresh(mode, level) },
       { label: "Menu", onClick: () => { persist(); showMenu(); } },
     ],
   });
@@ -461,23 +469,24 @@ function tryPlace(i: number, cx: number, cy: number): boolean {
   buzz(8);
   if (n) {
     for (const c of res.cleared) dying.push({ i: c.i, color: c.color, t: 0 });
-    for (const c of res.cleared) if (Math.random() < 0.5) burst(c.i, PAL[c.color]!);
+    for (const c of res.cleared) burst(c.i, PAL[c.color]!);
+    sweep(res.cleared.map((c) => c.i), n);
     const [fx, fy] = cellCenter(cx + Math.floor(size(p.cells)[0] / 2), cy);
     floats.push({ t: `+${shortNum(g)}`, x: fx, y: fy, a: 1, s: n > 1 ? 26 : 20 });
     chime(523 * 2 ** (Math.min(streak, 8) / 12), Math.min(5, 1 + n), 0.05);
     shake = Math.min(10, 3 + n * 2);
     buzz(n > 1 ? [15, 30, 20] : 15);
     if (n >= 2) earn(n);
-    if (streak >= 3) toast(sh, `Streak x${streak}`, 900);
+    if (streak >= 3) toast(sh, `Combo x${streak}`, 900);
     if (isEmpty(grid)) {
       cleans++;
-      toast(sh, "Clean garden! +300", 1500);
+      toast(sh, "Board clear! +300", 1500);
     }
     const gold = res.cleared.filter((c) => c.color === GOLD).length;
     if (gold && level) {
       chime(784, 3, 0.05);
       const left = goldLeft(grid);
-      if (left) toast(sh, left === 1 ? "One golden petal left" : `${left} golden petals left`, 1300);
+      if (left) toast(sh, left === 1 ? "1 gold tile left" : `${left} gold tiles left`, 1300);
     }
     if (!level) {
       journal.add("lines", n);
@@ -520,7 +529,7 @@ function checkStuck(): void {
   // Only the turns the player can pay for count as a way forward.
   const turnable = charges.rotate > 0 && left.some((p) => fitsTurned(grid, p.cells, charges.rotate));
   if (turnable) {
-    toast(sh, "Nothing fits as it is. Try a rotate.", 2200);
+    toast(sh, "No moves. Try a Rotate.", 2200);
     return;
   }
   if (charges.refresh > 0 || (charges.undo > 0 && history.length)) offerRescue();
@@ -534,10 +543,10 @@ function checkStuck(): void {
 
 function offerRescue(): void {
   const acts: Action[] = [];
-  if (charges.refresh > 0) acts.push({ label: `New shapes (${charges.refresh} refresh left)`, primary: true, onClick: () => { hidePanel(sh); useCharge("refresh"); } });
-  if (charges.undo > 0 && history.length) acts.push({ label: `Undo the last shape (${charges.undo >= FREE ? "free" : `${charges.undo} left`})`, onClick: () => { hidePanel(sh); useCharge("undo"); } });
-  acts.push({ label: "End the run", onClick: finish });
-  showPanel(sh, { kicker: mode.label, title: "Nothing fits", actions: acts });
+  if (charges.refresh > 0) acts.push({ label: `Refresh blocks (${charges.refresh} left)`, primary: true, onClick: () => { hidePanel(sh); useCharge("refresh"); } });
+  if (charges.undo > 0 && history.length) acts.push({ label: `Undo last move (${charges.undo >= FREE ? "free" : `${charges.undo} left`})`, onClick: () => { hidePanel(sh); useCharge("undo"); } });
+  acts.push({ label: "End game", onClick: finish });
+  showPanel(sh, { kicker: mode.label, title: "No moves left!", actions: acts });
 }
 
 function useCharge(k: keyof Charges): void {
@@ -551,7 +560,7 @@ function useCharge(k: keyof Charges): void {
       const only = tray.findIndex((p) => !!p);
       if (tray.filter(Boolean).length === 1) sel = only;
       else {
-        toast(sh, "Tap a shape first, then rotate", 1500);
+        toast(sh, "Select a block first, then rotate", 1500);
         return;
       }
     }
@@ -600,18 +609,23 @@ function placeCursor(): void {
         }
 }
 
+/** A cleared line flashes as a ring per row or column, louder for more lines at once. */
+function sweep(cells: number[], n: number): void {
+  const rows = new Set(cells.map((i) => Math.floor(i / N)));
+  const cols = new Set(cells.map((i) => i % N));
+  for (const r of rows) if (cells.filter((i) => Math.floor(i / N) === r).length === N) fx.ring(L.bx + (L.cell * N) / 2, L.by + (r + 0.5) * L.cell, "#fff3f6", L.cell * N * 0.55, 0.4, 3);
+  for (const k of cols) if (cells.filter((i) => i % N === k).length === N) fx.ring(L.bx + (k + 0.5) * L.cell, L.by + (L.cell * N) / 2, "#fff3f6", L.cell * N * 0.55, 0.4, 3);
+  if (n >= 2) fx.text(L.w / 2, L.by + (L.cell * N) / 2, n >= 4 ? "Full bloom!" : n === 3 ? "Triple!" : "Double!", "#a3434b", n >= 3 ? 30 : 24, 1);
+}
+
 function cellCenter(x: number, y: number): [number, number] {
   return [L.bx + (x + 0.5) * L.cell, L.by + (y + 0.5) * L.cell];
 }
 
 function burst(i: number, c: string): void {
   const [x, y] = cellCenter(i % N, Math.floor(i / N));
-  for (let k = 0; k < 3; k++) {
-    const a = Math.random() * Math.PI * 2;
-    const s = 50 + Math.random() * 140;
-    sparks.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s - 60, a: 1, c });
-  }
-  if (sparks.length > 260) sparks.splice(0, sparks.length - 260);
+  fx.burst(x, y, 4, c, { kind: 2, speed: 180, size: 6, grav: 500, life: 0.75 });
+  fx.burst(x, y, 1, "#fff3f6", { kind: 1, speed: 40, size: 9, grav: -20, life: 0.6 });
 }
 
 // ---- Input ----
@@ -713,7 +727,7 @@ pointer(sh.canvas, {
       const ay = cy - Math.floor((h - 1) / 2);
       if (!tryPlace(sel!, ax, ay)) {
         cursor = [Math.max(0, Math.min(N - w, ax)), Math.max(0, Math.min(N - h, ay))];
-        toast(sh, "It doesn't fit there", 900);
+        toast(sh, "Invalid placement", 900);
         loop.wake();
       }
     }
@@ -737,7 +751,7 @@ window.addEventListener("keydown", (e) => {
     const [dx, dy] = k === "ArrowLeft" ? [-1, 0] : k === "ArrowRight" ? [1, 0] : k === "ArrowUp" ? [0, -1] : [0, 1];
     cursor = [Math.max(0, Math.min(N - w, cursor[0] + dx)), Math.max(0, Math.min(N - h, cursor[1] + dy))];
   } else if ((k === "Enter" || k === " ") && sel != null) {
-    if (!tryPlace(sel, ...cursor)) toast(sh, "It doesn't fit there", 900);
+    if (!tryPlace(sel, ...cursor)) toast(sh, "Invalid placement", 900);
   } else return;
   e.preventDefault();
   loop.wake();
@@ -752,13 +766,7 @@ function update(dt: number): void {
   for (let i = 0; i < pop.length; i++) if (pop[i]! > 0) pop[i] = Math.max(0, pop[i]! - dt * 5);
   for (const d of dying) d.t += dt * 3.2;
   dying = dying.filter((d) => d.t < 1);
-  for (const s of sparks) {
-    s.x += s.vx * dt;
-    s.y += s.vy * dt;
-    s.vy += 500 * dt;
-    s.a -= dt * 1.6;
-  }
-  sparks = sparks.filter((s) => s.a > 0);
+  fx.step(dt);
   for (const f of floats) {
     f.y -= 36 * dt;
     f.a -= dt * 1.1;
@@ -770,7 +778,7 @@ function update(dt: number): void {
 }
 
 function busy(): boolean {
-  return !!(drag || dying.length || sparks.length || floats.length || shake > 0 || shown !== score || pop.some((v) => v > 0));
+  return !!(drag || dying.length || fx.busy || floats.length || shake > 0 || shown !== score || pop.some((v) => v > 0));
 }
 
 function drawPiece(c: CanvasRenderingContext2D, p: Piece, x: number, y: number, cs: number, img: HTMLCanvasElement[], alpha = 1): void {
@@ -796,13 +804,15 @@ function petal(c: CanvasRenderingContext2D, x: number, y: number, s: number): vo
 
 function render(): boolean {
   const c = view.ctx;
-  c.fillStyle = "#fbeef0";
-  c.fillRect(0, 0, L.w, L.h);
+  if (!backdrop(c, L.w, L.h, view.dpr)) {
+    c.fillStyle = "#fbeef0";
+    c.fillRect(0, 0, L.w, L.h);
+  }
   c.save();
   if (shake > 0) c.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
 
   // Garden bed
-  c.fillStyle = "#f1d6dc";
+  c.fillStyle = "rgba(241,214,220,0.9)";
   roundRect(c, L.bx - 6, L.by - 6, L.cell * N + 12, L.cell * N + 12, 14);
   c.fill();
   // Rows and columns the dragged shape would complete glow, so the player sees the payoff.
@@ -865,7 +875,7 @@ function render(): boolean {
   c.textAlign = "left";
   c.fillStyle = "#7a4652";
   c.font = "800 12px Nunito, system-ui, sans-serif";
-  c.fillText(level ? `GARDEN ${level}` : "SCORE", 14, 20);
+  c.fillText(level ? `LEVEL ${level}` : "SCORE", 14, 20);
   c.fillStyle = "#3a2f2a";
   const big = Math.round(Math.min(32, L.hud * 0.46));
   c.font = `800 ${big}px Fraunces, Georgia, serif`;
@@ -873,11 +883,11 @@ function render(): boolean {
   c.textAlign = "right";
   c.fillStyle = "#7a4652";
   c.font = "800 12px Nunito, system-ui, sans-serif";
-  c.fillText(level ? `SHAPES ${placed} · PAR ${par}` : `BEST ${shortNum(Math.max(best(GAME, mode.id), score))}`, L.w - 14, 20);
+  c.fillText(level ? `MOVES ${placed} · PAR ${par}` : `BEST ${shortNum(Math.max(best(GAME, mode.id), score))}`, L.w - 14, 20);
   if (streak > 0) {
     c.fillStyle = "#a3434b";
     c.font = `800 ${Math.round(big * 0.7)}px Nunito, system-ui, sans-serif`;
-    c.fillText(`Streak x${streak}`, L.w - 14, 20 + big * 0.85);
+    c.fillText(`Combo x${streak}`, L.w - 14, 20 + big * 0.85);
     // Grace pips: placements left before the streak fades.
     for (let i = 0; i < 3; i++) {
       c.fillStyle = i < 3 - miss ? "#a3434b" : "#e5c3ca";
@@ -927,14 +937,7 @@ function render(): boolean {
     drawPiece(c, tray[drag.i]!, ox, oy, L.cell, tiles, 0.95);
   }
 
-  for (const s of sparks) {
-    c.globalAlpha = Math.max(0, s.a);
-    c.fillStyle = s.c;
-    c.beginPath();
-    c.ellipse(s.x, s.y, 4, 2.5, s.vx * 0.01, 0, Math.PI * 2);
-    c.fill();
-  }
-  c.globalAlpha = 1;
+  fx.draw(c, "Nunito, system-ui, sans-serif");
   c.textAlign = "center";
   c.textBaseline = "middle";
   for (const f of floats) {
@@ -949,3 +952,4 @@ function render(): boolean {
 
 renderPageBoards(GAME, BOARD_MODES);
 showMenu();
+void loadArt().then(() => layout(view));

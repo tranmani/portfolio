@@ -1,4 +1,6 @@
 import { Rand } from "../core/rng";
+import { compact } from "../core/canvas";
+import { buildGrid, near, separate, nearest, aliveLife, aliveHp, aliveT, aliveV } from "./grid";
 import {
   BOSS_EVERY,
   BOSS_ORDER,
@@ -157,6 +159,8 @@ export interface World {
   xp: number;
   pending: number;
   rerolls: number;
+  /** Workshop ranks this night started with. Empty in the daily, so every player starts equal. */
+  shop: Levels;
   x: number;
   y: number;
   hp: number;
@@ -199,8 +203,8 @@ export interface World {
 const R = new Rand(1);
 let ST: Stats = stats("wren", {});
 
-export function newWorld(mode: RunMode, keeper: KeeperId, moon: number, seed: number): World {
-  const st = stats(keeper, {});
+export function newWorld(mode: RunMode, keeper: KeeperId, moon: number, seed: number, shop: Levels = {}): World {
+  const st = stats(keeper, {}, shop);
   const start = WEAPONS.find((w) => w.id === ({ wren: "flare", oren: "arrows", bram: "bell", ivy: "thorns", sable: "fireflies" } as const)[keeper])!;
   return {
     mode,
@@ -215,7 +219,8 @@ export function newWorld(mode: RunMode, keeper: KeeperId, moon: number, seed: nu
     level: 1,
     xp: 0,
     pending: 0,
-    rerolls: 3,
+    rerolls: 3 + lv(shop, "candles"),
+    shop: { ...shop },
     x: 0,
     y: 0,
     hp: st.maxHp,
@@ -262,7 +267,7 @@ export function withRng<T>(w: World, fn: (r: Rand) => T): T {
 }
 
 export function statsOf(w: World): Stats {
-  return stats(w.keeper, w.charms);
+  return stats(w.keeper, w.charms, w.shop);
 }
 
 export function playerSpeed(w: World): number {
@@ -277,69 +282,6 @@ export function bossAlive(w: World): Enemy | null {
 /** For saving: the world without the short-lived things. */
 export function snapshot(w: World): World {
   return { ...w, shots: [], rings: [], patches: [], strikes: [], fx: [], ev: [] };
-}
-
-// ---- Spatial grid over the area around the keeper ----
-
-const CELL = 48;
-const SPAN = 36;
-const heads = new Int32Array(SPAN * SPAN);
-let nexts = new Int32Array(512);
-let gx0 = 0;
-let gy0 = 0;
-
-function buildGrid(w: World): void {
-  heads.fill(-1);
-  if (nexts.length < w.enemies.length) nexts = new Int32Array(w.enemies.length * 2);
-  gx0 = Math.floor(w.x / CELL) - SPAN / 2;
-  gy0 = Math.floor(w.y / CELL) - SPAN / 2;
-  for (let i = 0; i < w.enemies.length; i++) {
-    const e = w.enemies[i]!;
-    const cx = Math.floor(e.x / CELL) - gx0;
-    const cy = Math.floor(e.y / CELL) - gy0;
-    if (cx < 0 || cy < 0 || cx >= SPAN || cy >= SPAN) continue;
-    const c = cy * SPAN + cx;
-    nexts[i] = heads[c]!;
-    heads[c] = i;
-  }
-}
-
-/** Calls fn for every live shadow whose body may touch the circle. */
-function near(w: World, x: number, y: number, r: number, fn: (e: Enemy) => void): void {
-  const pad = 48;
-  const c0 = Math.max(0, Math.floor((x - r - pad) / CELL) - gx0);
-  const c1 = Math.min(SPAN - 1, Math.floor((x + r + pad) / CELL) - gx0);
-  const r0 = Math.max(0, Math.floor((y - r - pad) / CELL) - gy0);
-  const r1 = Math.min(SPAN - 1, Math.floor((y + r + pad) / CELL) - gy0);
-  for (let cy = r0; cy <= r1; cy++) {
-    for (let cx = c0; cx <= c1; cx++) {
-      let i = heads[cy * SPAN + cx]!;
-      while (i >= 0) {
-        const e = w.enemies[i]!;
-        if (e.hp > 0) {
-          const d = r + e.r;
-          const dx = e.x - x;
-          const dy = e.y - y;
-          if (dx * dx + dy * dy <= d * d) fn(e);
-        }
-        i = nexts[i]!;
-      }
-    }
-  }
-}
-
-function nearest(w: World, x: number, y: number, maxR: number, skip: number[] = []): Enemy | null {
-  let best: Enemy | null = null;
-  let bd = maxR * maxR;
-  for (const e of w.enemies) {
-    if (e.hp <= 0 || skip.includes(e.id)) continue;
-    const d = (e.x - x) ** 2 + (e.y - y) ** 2;
-    if (d < bd) {
-      bd = d;
-      best = e;
-    }
-  }
-  return best;
 }
 
 // ---- Spawning ----
@@ -451,21 +393,21 @@ function nightEvent(w: World): void {
       b.dx = -Math.cos(a);
       b.dy = -Math.sin(a);
     }
-    w.ev.push({ t: "event", text: "A flock of bats!" });
+    w.ev.push({ t: "event", text: "Bat swarm incoming!" });
   } else if (n === 1) {
     const k: EnemyKind = diffT(w) > 480 ? "wraith" : "shade";
     for (let i = 0; i < 26; i++) {
       const a = (i / 26) * Math.PI * 2;
       spawn(w, k, w.x + Math.cos(a) * (w.viewR + 10), w.y + Math.sin(a) * (w.viewR + 10));
     }
-    w.ev.push({ t: "event", text: "They are closing in a ring." });
+    w.ev.push({ t: "event", text: "Surrounded!" });
   } else {
     const a = R.next() * Math.PI * 2;
     for (let i = 0; i < 36; i++) {
       const [x, y] = edgePoint(w, a + (R.next() - 0.5) * 0.9);
       spawn(w, "wisp", x, y);
     }
-    w.ev.push({ t: "event", text: "A cloud of wisps." });
+    w.ev.push({ t: "event", text: "Wisp swarm incoming!" });
   }
 }
 
@@ -479,9 +421,19 @@ function fx(w: World, x: number, y: number, n: number, color: string, speed = 90
   }
 }
 
+/**
+ * Hooks for the renderer's effects: damage numbers and death pops. They only
+ * watch; the night plays the same with or without them.
+ */
+export const watch: {
+  hit: ((x: number, y: number, dmg: number, big: boolean) => void) | null;
+  kill: ((x: number, y: number, k: EnemyKind, r: number, elite: boolean) => void) | null;
+} = { hit: null, kill: null };
+
 export function hit(w: World, e: Enemy, dmg: number, knock = 0, fromX = w.x, fromY = w.y): void {
   if (e.hp <= 0) return;
   e.hp -= dmg;
+  watch.hit?.(e.x, e.y - e.r, dmg, e.boss || e.elite);
   e.flash = 0.08;
   if (knock > 0 && !e.boss) {
     const dx = e.x - fromX;
@@ -506,6 +458,7 @@ function dropGem(w: World, x: number, y: number, v: number): void {
 
 function kill(w: World, e: Enemy): void {
   w.kills++;
+  watch.kill?.(e.x, e.y, e.k, e.r, e.elite);
   w.codex[e.k] = (w.codex[e.k] ?? 0) + 1;
   const st = ST;
   const d = ENEMIES[e.k];
@@ -687,9 +640,9 @@ export function openChest(w: World, big: boolean): void {
   if (!names.length) {
     w.gold += 800;
     w.hp = ST.maxHp;
-    w.ev.push({ t: "chest", text: "Chest: 800 points and a full heal" });
+    w.ev.push({ t: "chest", text: "Chest: +800 Score, full HP" });
   } else w.ev.push({ t: "chest", text: `Chest: ${names.join(", ")} up` });
-  ST = stats(w.keeper, w.charms);
+  ST = stats(w.keeper, w.charms, w.shop);
 }
 
 // ---- The step ----
@@ -697,7 +650,7 @@ export function openChest(w: World, big: boolean): void {
 export function step(w: World, dt: number, mx: number, my: number): void {
   if (w.dead) return;
   R.s = w.rs;
-  ST = stats(w.keeper, w.charms);
+  ST = stats(w.keeper, w.charms, w.shop);
   w.t += dt;
 
   // Keeper
@@ -763,19 +716,7 @@ export function step(w: World, dt: number, mx: number, my: number): void {
     e.kx *= 0.86;
     e.ky *= 0.86;
     // Keep them from piling into one dot.
-    if (!e.boss && e.k !== "bat") {
-      near(w, e.x, e.y, e.r * 0.6, (o) => {
-        if (o === e || o.k === "bat") return;
-        const ox = e.x - o.x;
-        const oy = e.y - o.y;
-        const od = Math.hypot(ox, oy) || 0.01;
-        const push = (e.r + o.r - od) * 0.25;
-        if (push > 0) {
-          e.x += (ox / od) * push;
-          e.y += (oy / od) * push;
-        }
-      });
-    }
+    if (!e.boss && e.k !== "bat") separate(w, e);
     if (d < e.r + 10) hurt(w, e.dmg, e);
   }
 
@@ -792,8 +733,8 @@ export function step(w: World, dt: number, mx: number, my: number): void {
     f.vy *= 0.92;
     f.life -= dt;
   }
-  w.fx = w.fx.filter((f) => f.life > 0);
-  if (w.enemies.some((e) => e.hp <= 0)) w.enemies = w.enemies.filter((e) => e.hp > 0);
+  compact(w.fx, aliveLife);
+  compact(w.enemies, aliveHp);
   w.rs = R.s;
 }
 
@@ -885,7 +826,7 @@ function stepShots(w: World, dt: number): void {
       }
     });
   }
-  w.shots = w.shots.filter((s) => s.life > 0);
+  compact(w.shots, aliveLife);
 }
 
 function stepRings(w: World, dt: number): void {
@@ -903,7 +844,7 @@ function stepRings(w: World, dt: number): void {
     }
     if (r.r >= r.max) r.life = 0;
   }
-  w.rings = w.rings.filter((r) => r.life > 0);
+  compact(w.rings, aliveLife);
   for (const s of w.strikes) {
     s.t -= dt;
     if (s.t <= 0) {
@@ -912,7 +853,7 @@ function stepRings(w: World, dt: number): void {
       fx(w, s.x, s.y, 8, "#ffb36b", 120);
     }
   }
-  w.strikes = w.strikes.filter((s) => s.t > 0);
+  compact(w.strikes, aliveT);
 }
 
 function stepGround(w: World, dt: number): void {
@@ -924,7 +865,7 @@ function stepGround(w: World, dt: number): void {
       near(w, p.x, p.y, p.r, (e) => hit(w, e, p.dmg));
     }
   }
-  w.patches = w.patches.filter((p) => p.life > 0);
+  compact(w.patches, aliveLife);
 }
 
 function stepPickups(w: World, dt: number): void {
@@ -948,7 +889,7 @@ function stepPickups(w: World, dt: number): void {
     }
   }
   if (got) {
-    w.gems = w.gems.filter((g) => g.v > 0);
+    compact(w.gems, aliveV);
     w.xp += got * ST.luck;
     w.gold += got;
     while (w.xp >= xpNeed(w.level)) {
@@ -966,7 +907,7 @@ function stepPickups(w: World, dt: number): void {
       w.ev.push({ t: "heart" });
     } else if (it.k === "magnet") {
       for (const g of w.gems) g.pull = true;
-      w.ev.push({ t: "event", text: "Every spark comes to you" });
+      w.ev.push({ t: "event", text: "Magnet: all XP collected" });
     } else openChest(w, it.big);
     it.x = Number.NaN;
   }

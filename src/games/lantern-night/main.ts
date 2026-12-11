@@ -1,5 +1,5 @@
 import { gameBySlug } from "../catalog";
-import { fitCanvas, shortNum } from "../core/canvas";
+import { fitCanvas, shortNum, adaptive } from "../core/canvas";
 import { Loop, onLeave } from "../core/loop";
 import { Rand, dailySeed, randomSeed, todayKey, dailyStillOpen, dayOf } from "../core/rng";
 import { load, save, remove, buzz } from "../core/store";
@@ -21,12 +21,17 @@ import {
   offerText,
   moonScore,
   weaponById,
+  WORKS,
+  workCost,
+  embersFor,
+  type WorkId,
   type KeeperId,
   type Offer,
   type EnemyKind,
 } from "./content";
 import { newWorld, step, withRng, snapshot, statsOf, baseScore, type World, type RunMode } from "./sim";
-import { draw, type Screen, type Stick } from "./draw";
+import { draw, kick, burst, clearFx, type Screen, type Stick } from "./draw";
+import { loadArt, keeperArt, weaponIcon, charmIcon, url as artUrl } from "./art";
 
 /**
  * Lantern Night: walk, and your lantern's weapons fight on their own. Every
@@ -45,6 +50,9 @@ interface Meta {
   feats: string[];
   codex: Partial<Record<string, number>>;
   bestTime: number;
+  /** Embers to spend in the Lantern Workshop, and the ranks already bought. */
+  embers: number;
+  shop: Partial<Record<WorkId, number>>;
 }
 
 interface Saved {
@@ -78,6 +86,8 @@ function loadMeta(): Meta {
     feats: Array.isArray(m.feats) ? m.feats : [],
     codex: m.codex ?? {},
     bestTime: m.bestTime ?? 0,
+    embers: typeof m.embers === "number" && m.embers >= 0 ? Math.floor(m.embers) : 0,
+    shop: m.shop && typeof m.shop === "object" ? m.shop : {},
   };
 }
 
@@ -95,6 +105,9 @@ const view = fitCanvas(sh.canvas, (v) => {
   if (w) fitView(w);
   loop.wake();
 });
+// A phone that cannot keep up drops to fewer pixels instead of stuttering.
+adaptive(loop, view);
+void loadArt().then(() => loop.wake());
 
 // ---- Run lifecycle ----
 function begin(m: Mode, keeper: KeeperId, moon: number): void {
@@ -102,11 +115,13 @@ function begin(m: Mode, keeper: KeeperId, moon: number): void {
   runDate = todayKey();
   const seed = m.id === "daily" ? dailySeed(GAME) : randomSeed();
   warned = false;
-  w = newWorld(m.id as RunMode, keeper, moon, seed);
+  // The daily is a shared race, so workshop upgrades stay home for it.
+  w = newWorld(m.id as RunMode, keeper, moon, seed, m.id === "daily" ? {} : meta.shop);
+  clearFx();
   ended = false;
   fitView(w);
   start();
-  toast(sh, m.id === "endless" ? "The night starts deep. It never ends." : "Survive until dawn", 2000);
+  toast(sh, m.id === "endless" ? "Endless: starts hard, never ends." : "Survive 15 minutes and kill the final boss", 2000);
 }
 
 function start(): void {
@@ -162,17 +177,23 @@ function levelPanel(fresh = true): void {
   if (fresh || !offered.length) offered = withRng(ww, (r) => offers(r, ww.weapons, ww.charms, statsOf(ww).luck));
   persist();
   chime(660, 3, 0.06);
-  const actions: Action[] = offered.map((o, i) => ({ label: offerName(o), sub: offerText(o), primary: i === 0, onClick: () => take(o) }));
-  if (ww.rerolls > 0) actions.push({ label: `Reroll (${ww.rerolls} left)`, sub: "Three new choices, free", onClick: () => { ww.rerolls--; levelPanel(true); } });
-  actions.push({ label: "Skip", sub: "Heal 15 instead", onClick: () => { ww.hp = Math.min(statsOf(ww).maxHp, ww.hp + 15); after(); } });
+  const actions: Action[] = offered.map((o, i) => ({ label: offerName(o), sub: offerText(o), icon: offerIcon(o), primary: i === 0, onClick: () => take(o) }));
+  if (ww.rerolls > 0) actions.push({ label: `Reroll (${ww.rerolls} left)`, sub: "Three new choices", onClick: () => { ww.rerolls--; levelPanel(true); } });
+  actions.push({ label: "Skip", sub: "Restore 15 HP instead", onClick: () => { ww.hp = Math.min(statsOf(ww).maxHp, ww.hp + 15); after(); } });
   const owned = WEAPONS.filter((x) => lv(ww.weapons, x.id)).length;
   const charms = CHARMS.filter((x) => lv(ww.charms, x.id)).length;
   showPanel(sh, {
     kicker: `Level ${ww.level}${ww.pending > 1 ? ` · ${ww.pending} to pick` : ""}`,
-    title: "The lantern grows",
-    body: [h("p", { class: "gx-blurb" }, `Weapons ${owned} of 5 · charms ${charms} of 5`)],
+    title: "Level Up!",
+    body: [h("p", { class: "gx-blurb" }, `Weapons ${owned}/5 · Passives ${charms}/5`)],
     actions,
   });
+}
+
+function offerIcon(o: Offer): string {
+  if (o.t === "weapon") return weaponIcon(o.id);
+  if (o.t === "charm") return charmIcon(o.id);
+  return artUrl(o.t === "heal" ? "heart" : "chest");
 }
 
 function take(o: Offer): void {
@@ -213,10 +234,13 @@ function handle(): void {
         break;
       }
       case "hurt":
+        kick(5);
         buzz(25);
         tone(140, 0.12, { type: "sawtooth", vol: 0.05 });
         break;
       case "boss":
+        kick(10);
+        burst(w.x, w.y, "#c44dff", 220);
         toast(sh, `${ENEMIES[e.k].name} rises`, 2400);
         tone(110, 0.8, { type: "sawtooth", vol: 0.09, to: 70 });
         buzz([60, 40, 60]);
@@ -225,9 +249,11 @@ function handle(): void {
         chime(523, 5, 0.09);
         toast(sh, `${ENEMIES[e.k].name} falls. It dropped a chest.`, 2400);
         flash = 0.6;
+        kick(14);
+        burst(w.x, w.y, "#ffd36b", 260);
         break;
       case "elite":
-        toast(sh, "A golden shadow carries a chest", 1800);
+        toast(sh, "Treasure enemy spawned!", 1800);
         break;
       case "event":
         toast(sh, e.text, 1800);
@@ -236,13 +262,15 @@ function handle(): void {
         tone(660, 0.15, { type: "sine", vol: 0.07 });
         break;
       case "chest":
+        burst(w.x, w.y, "#ffd36b", 120);
         chime(784, 3, 0.06);
         toast(sh, e.text, 2200);
         break;
       case "wind":
-        toast(sh, "Second wind!", 2000);
+        toast(sh, "Revived!", 2000);
         noise(0.6, 0.18, 900);
         flash = 0.8;
+        kick(8);
         break;
       case "awake":
         if (!died) awakened(e.id);
@@ -254,6 +282,7 @@ function handle(): void {
         finish();
         break;
       case "level":
+        burst(w.x, w.y, "#8fe3ff", 90);
         break;
     }
   }
@@ -267,10 +296,10 @@ function awakened(id: string): void {
   flash = 1;
   checkFeats();
   showPanel(sh, {
-    kicker: "Awakened",
+    kicker: "Evolution!",
     title: wp.awake,
-    body: [h("p", { class: "gx-blurb" }, `${wp.name} wakes. ${wp.awakeText}`)],
-    actions: [{ label: "Back into the night", primary: true, onClick: () => (w && w.pending > 0 ? levelPanel(true) : start()) }],
+    body: [h("p", { class: "gx-blurb" }, `${wp.name} evolved. ${wp.awakeText}`)],
+    actions: [{ label: "Continue", primary: true, onClick: () => (w && w.pending > 0 ? levelPanel(true) : start()) }],
   });
 }
 
@@ -290,15 +319,15 @@ function dawn(): void {
   flash = 1.2;
   persist();
   showPanel(sh, {
-    kicker: "The Eclipse is gone",
-    title: "Dawn breaks",
+    kicker: "Final boss defeated",
+    title: "Victory!",
     body: [
-      h("p", { class: "gx-blurb" }, `You held the light for ${Math.floor(w.t / 60)} minutes. ${unlocked ? `Moon ${meta.moon} is now open.` : ""}`),
-      h("p", { class: "gx-blurb" }, "Keep going and the score keeps counting, but the bosses come back stronger."),
+      h("p", { class: "gx-blurb" }, `You survived ${Math.floor(w.t / 60)} minutes. ${unlocked ? `Difficulty ${meta.moon} unlocked.` : ""}`),
+      h("p", { class: "gx-blurb" }, "Overtime: keep scoring, but bosses respawn stronger."),
     ],
     actions: [
-      { label: "Keep going", primary: true, sub: "After dawn: bosses every five minutes", onClick: start },
-      { label: "End the night here", onClick: finish },
+      { label: "Overtime", primary: true, sub: "A boss every five minutes", onClick: start },
+      { label: "End run", onClick: finish },
     ],
   });
 }
@@ -313,9 +342,11 @@ function finish(): void {
   remove(SAVE);
   for (const [k, n] of Object.entries(ww.codex)) meta.codex[k] = (meta.codex[k] ?? 0) + (n ?? 0);
   meta.bestTime = Math.max(meta.bestTime, ww.t);
+  const score = moonScore(baseScore(ww), ww.moon);
+  const embers = embersFor(score);
+  meta.embers += embers;
   checkFeats(true);
   saveMeta();
-  const score = moonScore(baseScore(ww), ww.moon);
   const keeper = KEEPERS.find((k) => k.id === ww.keeper)!;
   const build = [
     ...WEAPONS.filter((x) => lv(ww.weapons, x.id)).map((x) => `${ww.awake.includes(x.id) ? x.awake : x.name} ${lv(ww.weapons, x.id)}`),
@@ -328,16 +359,17 @@ function finish(): void {
     score,
     seconds: Math.floor(ww.mode === "endless" ? ww.t - 300 : ww.t),
     started: dayOf(runDate),
-    detail: `${keeper.name} · ${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}${ww.dawn ? " · dawn" : ""}`,
-    title: ww.dawn ? "A night well kept" : "The lantern went out",
+    detail: `${keeper.name} · ${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}${ww.dawn ? " · win" : ""}`,
+    title: ww.dawn ? "Victory!" : "Game Over",
     facts: [
-      ["Keeper", `${keeper.name}, ${keeper.title}`],
-      ["Night lasted", `${Math.floor(t / 60)} min ${t % 60} s`],
-      ["Shadows put out", ww.kills.toLocaleString("en")],
+      ["Hero", `${keeper.name}, ${keeper.title}`],
+      ["Time survived", `${Math.floor(t / 60)} min ${t % 60} s`],
+      ["Kills", ww.kills.toLocaleString("en")],
       ["Bosses", String(ww.bosses)],
       ["Level", String(ww.level)],
-      ["Moon", String(ww.moon)],
-      ["Pack", build.join(", ")],
+      ["Difficulty", String(ww.moon)],
+      ["Gold earned", `${embers} (total ${meta.embers})`],
+      ["Build", build.join(", ")],
     ],
     onAgain: () => (ww.mode === "daily" ? play(mode) : begin(mode, ww.keeper, ww.moon)),
     onMenu: showMenu,
@@ -369,7 +401,7 @@ function checkFeats(end = false): void {
   give("chests", w.chests >= 8);
   if (got.length) {
     saveMeta();
-    if (!end) toast(sh, `Feat: ${got.join(", ")}`, 2400);
+    if (!end) toast(sh, `Achievement: ${got.join(", ")}`, 2400);
   }
 }
 
@@ -387,14 +419,15 @@ function showMenu(): void {
       }
     : null;
   menu(sh, {
-    blurb: "Walk, and your lantern fights for you. Grow it every level, awaken your weapons, and hold the light until dawn.",
+    blurb: "Move, and your weapons auto-attack. Level up, pick upgrades, evolve weapons, and survive until the final boss.",
     modes: info.modes,
     best: (m) => best(GAME, m.id),
     onPlay: play,
     resume: resumeAct,
     extra: [
-      { label: "Shadow book", sub: "Every shadow you have met", onClick: codexPanel },
-      { label: "Feats", sub: `${meta.feats.length} of ${FEATS.length}`, onClick: featsPanel },
+      { label: "Upgrades", sub: `${meta.embers} gold to spend`, icon: artUrl("w-flare"), onClick: workshopPanel },
+      { label: "Bestiary", sub: "Every enemy you have met", icon: artUrl("shade"), onClick: codexPanel },
+      { label: "Achievements", sub: `${meta.feats.length}/${FEATS.length}`, onClick: featsPanel },
     ],
   });
   loop.wake();
@@ -406,7 +439,7 @@ function play(m: Mode): void {
     const r = new Rand(dailySeed(GAME) ^ 0x2545f491);
     const k = KEEPERS[r.int(0, KEEPERS.length - 1)]!;
     begin(m, k.id, 3);
-    toast(sh, `Today: ${k.name} under moon 3`, 2200);
+    toast(sh, `Daily: ${k.name}, Difficulty 3`, 2200);
     return;
   }
   keeperPanel(m);
@@ -417,7 +450,7 @@ let warned = false;
 function confirmReplace(): boolean {
   if (warned) return true;
   warned = true;
-  toast(sh, "This replaces your saved night. Tap again to start.", 2600);
+  toast(sh, "This overwrites your saved run. Tap again to start.", 2600);
   return false;
 }
 
@@ -425,33 +458,68 @@ function keeperPanel(m: Mode): void {
   const actions: Action[] = KEEPERS.map((k, i) => {
     const d = meta.dawns[k.id] ?? 0;
     return {
-      label: `${k.name}, ${k.title}${d ? ` · ${d} ${d === 1 ? "dawn" : "dawns"}` : ""}`,
+      label: `${k.name}, ${k.title}${d ? ` · ${d} ${d === 1 ? "win" : "wins"}` : ""}`,
       sub: `Starts with ${weaponById(k.start).name}. ${k.perk}`,
+      icon: keeperArt(k.id),
       primary: i === 0,
       onClick: () => (meta.moon > 0 ? moonPanel(m, k.id) : begin(m, k.id, 0)),
     };
   });
   actions.push({ label: "Back", onClick: showMenu });
-  showPanel(sh, { kicker: m.label, title: "Who keeps the lantern?", actions });
+  showPanel(sh, { kicker: m.label, title: "Choose your hero", actions });
 }
 
 function moonPanel(m: Mode, keeper: KeeperId): void {
   const actions: Action[] = [];
   for (let n = meta.moon; n >= 0; n--) {
     actions.push({
-      label: n === 0 ? "New moon" : `Moon ${n}`,
-      sub: n === 0 ? "The night as it was meant to be." : `${MOONS[n - 1]}${n > 1 ? " Plus every moon before." : ""} Score x${(1 + 0.2 * n).toFixed(1)}.`,
+      label: n === 0 ? "Normal" : `Difficulty ${n}`,
+      sub: n === 0 ? "Base difficulty." : `${MOONS[n - 1]}${n > 1 ? " Plus all lower modifiers." : ""} Score x${(1 + 0.2 * n).toFixed(1)}.`,
       primary: n === meta.moon,
       onClick: () => begin(m, keeper, n),
     });
   }
   actions.push({ label: "Back", onClick: () => keeperPanel(m) });
   showPanel(sh, {
-    kicker: "Moon",
-    title: "How dark a night?",
-    body: [h("p", { class: "gx-blurb" }, "See the dawn under your highest moon to open the next one.")],
+    kicker: "Difficulty",
+    title: "Select difficulty",
+    body: [h("p", { class: "gx-blurb" }, "Win on your highest difficulty to unlock the next one.")],
     actions,
   });
+}
+
+/** keep: after a purchase, the bought upgrade stays focused and the list keeps its scroll. */
+function workshopPanel(keep?: { idx: number; scroll: number }): void {
+  const actions: Action[] = WORKS.map((wk, idx) => {
+    const rank = meta.shop[wk.id] ?? 0;
+    const maxed = rank >= wk.max;
+    const cost = workCost(rank);
+    return {
+      label: `${wk.name} ${rank}/${wk.max}`,
+      sub: maxed ? `${wk.text}. Done.` : `${wk.text}. Next rank: ${cost} gold`,
+      icon: artUrl(wk.icon),
+      onClick: () => {
+        if (maxed) return toast(sh, "Max rank", 1400);
+        if (meta.embers < cost) return toast(sh, `Need ${cost - meta.embers} more gold`, 1600);
+        meta.embers -= cost;
+        meta.shop[wk.id] = rank + 1;
+        saveMeta();
+        chime(784, 3, 0.06);
+        workshopPanel({ idx, scroll: sh.panel.scrollTop });
+      },
+    };
+  });
+  actions.push({ label: "Back", primary: true, onClick: showMenu });
+  showPanel(sh, {
+    kicker: `${meta.embers} gold`,
+    title: "Upgrades",
+    body: [h("p", { class: "gx-blurb" }, "Every run pays 1 gold per 200 score. Upgrades are permanent. The Daily run ignores them so the leaderboard stays fair.")],
+    actions,
+  });
+  if (keep) {
+    sh.panel.scrollTop = keep.scroll;
+    sh.panel.querySelectorAll<HTMLButtonElement>(".gx-act")[keep.idx]?.focus({ preventScroll: true });
+  }
 }
 
 function codexPanel(): void {
@@ -460,14 +528,15 @@ function codexPanel(): void {
     const n = meta.codex[k] ?? 0;
     return h(
       "li",
-      { class: n ? "ln-done" : "" },
-      h("b", null, n ? d.name : "Unknown shadow"),
-      n ? ` ${d.text} Put out: ${n.toLocaleString("en")}.` : " Not met yet.",
+      { class: n ? "ln-done ln-mon" : "ln-mon" },
+      h("img", { src: artUrl(k), alt: "", width: "48", height: "48", loading: "lazy", class: n ? "" : "ln-unseen" }),
+      h("b", null, n ? d.name : "???"),
+      n ? ` ${d.text} Kills: ${n.toLocaleString("en")}.` : " Not encountered yet.",
     );
   });
   showPanel(sh, {
-    kicker: "Shadow book",
-    title: "Things in the dark",
+    kicker: "Enemies",
+    title: "Bestiary",
     body: [h("ul", { class: "ln-list" }, ...items)],
     actions: [{ label: "Back", primary: true, onClick: showMenu }],
   });
@@ -480,17 +549,17 @@ function featsPanel(): void {
   });
   const t = Math.floor(meta.bestTime);
   showPanel(sh, {
-    kicker: `${meta.feats.length} of ${FEATS.length} feats`,
-    title: "Feats",
+    kicker: `${meta.feats.length}/${FEATS.length} unlocked`,
+    title: "Achievements",
     body: [
       h(
         "dl",
         { class: "gx-facts" },
-        h("dt", null, "Longest night"),
+        h("dt", null, "Longest run"),
         h("dd", null, `${Math.floor(t / 60)} min ${t % 60} s`),
-        h("dt", null, "Moons open"),
+        h("dt", null, "Difficulty unlocked"),
         h("dd", null, `${meta.moon} of ${MAX_MOON}`),
-        h("dt", null, "Dawns"),
+        h("dt", null, "Wins"),
         h("dd", null, KEEPERS.map((k) => `${k.name} ${meta.dawns[k.id] ?? 0}`).join(" · ")),
       ),
       h("ul", { class: "ln-list" }, ...items),
@@ -504,13 +573,13 @@ function buildPanel(): void {
   const ww = w;
   const items = [
     ...WEAPONS.filter((x) => lv(ww.weapons, x.id)).map((x) =>
-      h("li", null, h("b", null, `${ww.awake.includes(x.id) ? x.awake : x.name} ${lv(ww.weapons, x.id)}`), ` ${x.text} Awakens with ${CHARMS.find((c) => c.id === x.charm)?.name}.`),
+      h("li", null, h("b", null, `${ww.awake.includes(x.id) ? x.awake : x.name} ${lv(ww.weapons, x.id)}`), ` ${x.text} Evolves with ${CHARMS.find((c) => c.id === x.charm)?.name}.`),
     ),
     ...CHARMS.filter((x) => lv(ww.charms, x.id)).map((x) => h("li", null, h("b", null, `${x.name} ${lv(ww.charms, x.id)}`), ` ${x.text}`)),
   ];
   showPanel(sh, {
     kicker: `Level ${ww.level} · ${shortNum(moonScore(baseScore(ww), ww.moon))} points`,
-    title: "Your pack",
+    title: "Inventory",
     body: [h("ul", { class: "ln-list" }, ...items)],
     actions: [{ label: "Back", primary: true, onClick: pausePanel }],
   });
@@ -524,9 +593,9 @@ function pausePanel(): void {
     title: "Paused",
     actions: [
       { label: "Resume", primary: true, onClick: start },
-      { label: "Your pack", onClick: buildPanel },
-      { label: "Give up", sub: "End the night and keep the score", onClick: finish },
-      { label: "Menu", sub: "The night is saved", onClick: showMenu },
+      { label: "Inventory", onClick: buildPanel },
+      { label: "Quit", sub: "End game, keep score", onClick: finish },
+      { label: "Menu", sub: "Run is saved", onClick: showMenu },
     ],
   });
 }
@@ -543,6 +612,9 @@ onLeave(() => {
   if (live && !panelOpen(sh)) sh.pause.click();
 });
 window.addEventListener("pagehide", persist);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) persist();
+});
 
 // ---- Input: a floating stick under the thumb ----
 pointer(sh.canvas, {
@@ -576,7 +648,8 @@ pointer(sh.canvas, {
 setInterval(() => {
   if (live && w && !document.hidden && !panelOpen(sh)) {
     checkFeats();
-    if (Math.floor(w.t) % 15 === 0) persist();
+    // A full save is a synchronous write; leaving the page saves too, so keep these rare.
+    if (Math.floor(w.t) % 60 === 0) persist();
   }
 }, 1000);
 

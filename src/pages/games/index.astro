@@ -41,10 +41,10 @@ const schema = {
 
     <ul class="gl-grid">
       {
-        games.map((g) => (
+        games.map((g, i) => (
           <li class="gl-card" style={`--hue: ${g.hue}`}>
             <a href={`/games/${g.slug}`} class="gl-link">
-              <GameArt slug={g.slug} />
+              <GameArt slug={g.slug} eager={i < 2} />
               <span class="gl-body">
                 <span class="gl-genre">{g.genre}</span>
                 <span class="gl-title">{g.title}</span>

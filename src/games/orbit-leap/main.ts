@@ -1,7 +1,7 @@
 import { gameBySlug } from "../catalog";
 import { Loop, onLeave } from "../core/loop";
-import { Rand, dailySeed, dayOf, randomSeed, todayKey } from "../core/rng";
-import { load, save, buzz } from "../core/store";
+import { Rand, dailySeed, dailyStillOpen, dayOf, randomSeed, todayKey } from "../core/rng";
+import { load, save, remove, buzz } from "../core/store";
 import { tone, chime, noise } from "../core/audio";
 import { best } from "../core/scores";
 import { forControl, pointer } from "../core/input";
@@ -82,6 +82,92 @@ const resize = () => {
 
 const loop = new Loop(step, draw);
 new ResizeObserver(resize).observe(sh.canvas);
+loop.onSlow = () => void scene.lower();
+
+/** A run saved after every catch, so closing the tab never loses the climb. */
+interface Saved {
+  v: 1;
+  mode: string;
+  rng: number;
+  runDate: string;
+  head: number;
+  planets: Planet[];
+  cur: number;
+  t: number;
+  score: number;
+  mult: number;
+  perfects: number;
+  bestStreak: number;
+  stars: number;
+  secondUsed: boolean;
+  seconds: number;
+  skippedMax: number;
+  ang: number;
+  rad: number;
+  spin: number;
+  laps?: number;
+}
+// One save per mode, so starting a Daily never wipes a long Climb. The legacy shared key is still read.
+const LEGACY_SAVE = `${GAME}:run`;
+const saveKey = (id: string): string => `${GAME}:run:${id}`;
+
+function persist(): void {
+  if (!live || state !== "orbit") return;
+  const s: Saved = { v: 1, mode: mode.id, rng: rng.s, runDate, head, planets, cur, t, score, mult, perfects, bestStreak, stars, secondUsed, seconds, skippedMax, ang, rad, spin, laps: lapsLeft };
+  save(saveKey(mode.id), s);
+  dropLegacy(mode.id);
+}
+
+function savedRun(id: string): Saved | null {
+  const s = load<Saved | null>(saveKey(id), null) ?? load<Saved | null>(LEGACY_SAVE, null);
+  if (!s || s.v !== 1 || s.mode !== id || !Array.isArray(s.planets) || !s.planets[s.cur]) return null;
+  if (id === "daily" && !dailyStillOpen(s.runDate)) return null;
+  return s;
+}
+
+function dropLegacy(id: string): void {
+  const old = load<Saved | null>(LEGACY_SAVE, null);
+  if (old && old.mode === id) remove(LEGACY_SAVE);
+}
+
+function clearSave(id: string): void {
+  remove(saveKey(id));
+  dropLegacy(id);
+}
+
+function resume(s: Saved): void {
+  mode = info.modes.find((m) => m.id === s.mode) ?? info.modes[0]!;
+  rng = new Rand(1);
+  rng.s = s.rng;
+  runDate = s.runDate;
+  head = s.head;
+  planets = s.planets;
+  t = s.t;
+  score = s.score;
+  mult = s.mult;
+  perfects = s.perfects;
+  bestStreak = s.bestStreak;
+  stars = s.stars;
+  secondUsed = s.secondUsed;
+  seconds = s.seconds;
+  skippedMax = s.skippedMax;
+  dying = 0;
+  scene.clear();
+  ensurePlanets();
+  zone = zoneAt(planet(s.cur).k);
+  scene.setZone(ZONES[zone]!.bg, zone);
+  attach(s.cur, s.ang, s.rad, s.spin);
+  if (typeof s.laps === "number" && s.laps > 0) lapsLeft = s.laps;
+  scene.camY = ship.y + 2;
+  scene.resetTrail(ship.x, ship.y);
+  live = true;
+  hidePanel(sh);
+  setLive(true);
+  focusStage(sh);
+  paintHud();
+  toast(sh, `Revived on planet ${height()}`, 1200);
+  loop.wake();
+}
 
 function ensurePlanets(): void {
   while (planets.length < cur + 7) planets.push(makePlanet(rng, planets.length, planets[planets.length - 1] ?? null, head));
@@ -109,7 +195,7 @@ function fresh(m: Mode): void {
   zone = zoneAt(head);
   dying = 0;
   scene.clear();
-  scene.setZone(ZONES[zone]!.bg);
+  scene.setZone(ZONES[zone]!.bg, zone);
   ensurePlanets();
   attach(0, -Math.PI / 2, planet(0).orbit, 1);
   scene.camY = ship.y + 2;
@@ -119,6 +205,7 @@ function fresh(m: Mode): void {
   setLive(true);
   focusStage(sh);
   paintHud();
+  persist();
   loop.wake();
 }
 
@@ -152,7 +239,7 @@ function release(auto = false): void {
   noise(0.12, 0.08, 3000);
   tone(520, 0.08, { to: 780, vol: 0.06 });
   buzz(6);
-  if (auto) toast(sh, "The orbit let go of you", 1200);
+  if (auto) toast(sh, "Auto-launch!", 1200);
 }
 
 function capture(p: Planet, d: number): void {
@@ -186,7 +273,7 @@ function capture(p: Planet, d: number): void {
   const z = zoneAt(p.k);
   if (z !== zone) {
     zone = z;
-    scene.setZone(ZONES[z]!.bg);
+    scene.setZone(ZONES[z]!.bg, z);
     toast(sh, ZONES[z]!.name, 1800);
     chime(392, 5, 0.09);
   }
@@ -195,6 +282,7 @@ function capture(p: Planet, d: number): void {
   paintHud();
   journal.add("leaps");
   check();
+  persist();
 }
 
 function check(): void {
@@ -204,6 +292,13 @@ function check(): void {
 }
 
 function die(): void {
+  // Closing the tab now cannot undo the fall: the save either spends the second chance or ends.
+  const s = savedRun(mode.id);
+  if (secondUsed || !s) clearSave(mode.id);
+  else {
+    save(saveKey(mode.id), { ...s, secondUsed: true, mult: 1 });
+    dropLegacy(mode.id);
+  }
   state = "dead";
   dying = 1;
   scene.burst(ship.x, ship.y, 30, 4);
@@ -218,11 +313,11 @@ function afterDeath(): void {
   if (!secondUsed) {
     showPanel(sh, {
       kicker: mode.label,
-      title: "Lost in the dark",
-      body: [h("p", { class: "gx-blurb" }, `Planet ${height()}, ${shortNum(score)} points. You have one free second chance this run.`)],
+      title: "Continue?",
+      body: [h("p", { class: "gx-blurb" }, `Planet ${height()}, ${shortNum(score)} points. You have 1 free Revive this run.`)],
       actions: [
-        { label: "Use my second chance", primary: true, onClick: secondChance },
-        { label: "End the run", onClick: finish },
+        { label: "Revive (free)", primary: true, onClick: secondChance },
+        { label: "Game Over", onClick: finish },
       ],
     });
     return;
@@ -238,12 +333,14 @@ function secondChance(): void {
   live = true;
   hidePanel(sh);
   setLive(true);
-  toast(sh, "Second chance. Make it count.", 1400);
+  persist();
+  toast(sh, "Revived! Make it count.", 1400);
   paintHud();
   loop.wake();
 }
 
 function finish(): void {
+  clearSave(mode.id);
   live = false;
   setLive(false);
   endRun(sh, {
@@ -253,14 +350,14 @@ function finish(): void {
     seconds,
     detail: `Planet ${height()} · ${stars} stars`,
     started: mode.id === "daily" ? dayOf(runDate) : undefined,
-    title: "Run over",
+    title: "Game Over",
     facts: [
-      ["Planets climbed", String(cur)],
+      ["Planets", String(cur)],
       ...(head ? [["Highest planet", String(height())] as [string, string]] : []),
       ["Perfect catches", String(perfects)],
-      ["Longest perfect chain", String(bestStreak)],
+      ["Best perfect streak", String(bestStreak)],
       ["Stars", String(stars)],
-      ["Furthest zone", ZONES[zone]!.name],
+      ["Furthest world", ZONES[zone]!.name],
     ],
     onAgain: () => fresh(mode),
     onMenu: showMenu,
@@ -272,14 +369,23 @@ function showMenu(): void {
   setLive(false);
   menu(sh, {
     blurb: deepOpen()
-      ? "You circle a planet on your own. Tap to let go, and get caught by the next orbit. Deep start drops you into the Ember reach."
-      : "You circle a planet on your own. Tap to let go, and get caught by the next orbit. Reach planet 60 to open Deep start.",
+      ? "You orbit a planet automatically. Tap to launch, and get caught by the next orbit. Checkpoint mode starts you at planet 60."
+      : "You orbit a planet automatically. Tap to launch, and get caught by the next orbit. Reach planet 60 to unlock Checkpoint mode.",
     modes: modes(),
     best: (m) => best(GAME, m.id),
     onPlay: fresh,
+    saved: (m) => {
+      const s = savedRun(m.id);
+      return s ? `Planet ${s.cur + s.head} · ${shortNum(s.score)} points` : null;
+    },
+    onResume: (m) => {
+      const s = savedRun(m.id);
+      if (s) resume(s);
+      else fresh(m);
+    },
     extra: [
-      { label: `Trail: ${TRAILS[trail]!.name}`, sub: "All free. Tap to change.", onClick: nextTrail },
-      { label: "Journal", sub: `${journal.earned} of ${FEATS.length} feats`, onClick: () => journal.panel(sh, showMenu) },
+      { label: `Skin: ${TRAILS[trail]!.name}`, sub: "All skins free. Tap to change.", onClick: nextTrail },
+      { label: "Achievements", sub: `${journal.earned}/${FEATS.length} unlocked`, onClick: () => journal.panel(sh, showMenu) },
     ],
   });
   loop.wake();
@@ -306,12 +412,13 @@ const setLive = bindPause(sh, () => {
     title: "Paused",
     actions: [
       { label: "Resume", primary: true, onClick: () => { live = true; hidePanel(sh); loop.wake(); } },
-      { label: "New run", onClick: () => fresh(mode) },
-      { label: "End the run", onClick: finish },
+      { label: "New Game", onClick: () => fresh(mode) },
+      { label: "End game", onClick: finish },
     ],
   });
 });
 onLeave(() => {
+  persist();
   if (live && !panelOpen(sh)) sh.pause.click();
 });
 
@@ -427,3 +534,9 @@ attach(0, -Math.PI / 2, planets[0]!.orbit, 1);
 resize();
 renderPageBoards(GAME, info.modes);
 showMenu();
+
+// Leaving mid-flight keeps the last catch; leaving in orbit keeps this exact spot.
+window.addEventListener("pagehide", persist);
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) persist();
+});

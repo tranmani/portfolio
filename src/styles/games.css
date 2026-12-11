@@ -74,6 +74,8 @@
   width: 100%;
   aspect-ratio: 16 / 9;
   height: auto;
+  object-fit: cover;
+  background: #241f3a;
 }
 .gl-body {
   display: flex;
@@ -216,6 +218,77 @@
     min-height: 15rem;
   }
 }
+
+/* A game page acts like an app: no long-press text selection or copy menu, no double-tap zoom. */
+.gx-page {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+.gx-page input,
+.gx-page textarea {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
+/* Full screen while a run is going on a phone (see setImmersive in core/ui.ts). */
+html.gx-immersive,
+html.gx-immersive body {
+  overflow: hidden;
+  overscroll-behavior: none;
+  height: 100%;
+}
+html.gx-immersive .gx {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  display: flex;
+  flex-direction: column;
+  border-radius: 0;
+  box-shadow: none;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+html.gx-immersive .gx-bar {
+  flex: none;
+}
+html.gx-immersive .gx-stage {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+  max-height: none;
+}
+
+/* Upgrade and pick buttons can lead with a picture. */
+.gx-act.gx-has-ico {
+  display: grid;
+  grid-template-columns: 3rem 1fr;
+  grid-template-rows: auto auto;
+  column-gap: 0.7rem;
+  align-items: center;
+  justify-items: start;
+  text-align: left;
+  padding-left: 0.6rem;
+}
+.gx-act.gx-has-ico .gx-ico {
+  grid-row: 1 / span 2;
+  width: 3rem;
+  height: 3rem;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 2px rgb(0 0 0 / 0.25));
+}
+.gx-act.gx-has-ico > span {
+  align-self: end;
+}
+.gx-act.gx-has-ico > small {
+  align-self: start;
+}
+.gx-act.gx-has-ico > span:only-of-type:last-child {
+  grid-row: 1 / span 2;
+  align-self: center;
+}
 .gx-canvas {
   position: absolute;
   inset: 0;
@@ -253,6 +326,33 @@
   from {
     transform: translateY(10px) scale(0.97);
     opacity: 0;
+  }
+}
+.gx-hero {
+  display: block;
+  width: calc(100% + 2.2rem);
+  max-width: none;
+  height: auto;
+  aspect-ratio: 2 / 1;
+  object-fit: cover;
+  margin: -1.25rem -1.1rem 0.8rem;
+  border-radius: 10px 10px 0 0;
+  background: #241f3a;
+  animation: gx-hero 6s ease-in-out infinite alternate;
+}
+@keyframes gx-hero {
+  to {
+    object-position: 50% 30%;
+  }
+}
+@media (max-height: 560px) {
+  .gx-hero {
+    aspect-ratio: 4 / 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gx-hero {
+    animation: none;
   }
 }
 .gx-kicker {
@@ -610,6 +710,22 @@
 .dw-list .dw-done b,
 .ln-list .ln-done b {
   color: var(--sea);
+}
+.ln-mon {
+  display: grid;
+  grid-template-columns: 3rem 1fr;
+  column-gap: 0.6rem;
+  align-items: center;
+}
+.ln-mon img {
+  grid-row: span 2;
+  width: 3rem;
+  height: 3rem;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, 0.45));
+}
+.ln-mon img.ln-unseen {
+  filter: brightness(0) opacity(0.5);
 }
 .dw-mon {
   display: flex;

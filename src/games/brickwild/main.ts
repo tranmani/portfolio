@@ -1,5 +1,5 @@
 import { gameBySlug } from "../catalog";
-import { fitCanvas, roundRect, shortNum, type View } from "../core/canvas";
+import { adaptive, fitCanvas, roundRect, shortNum, type View } from "../core/canvas";
 import { COLORS, spriteFor, ballSprite, setArtScale } from "./art";
 import { Loop, onLeave } from "../core/loop";
 import { Rand, dailySeed, dailyStillOpen, dayOf, hashString, randomSeed, todayKey } from "../core/rng";
@@ -31,6 +31,9 @@ import {
   hitBox,
 } from "./levels";
 import { Journal } from "../core/journal";
+import { Fx } from "../core/fx";
+import { BOSSES, bossKind, backdrop, drawBall, drawBoss, drawDrop, drawOrb, loadArt, upgradeIcon } from "./paint";
+import type { Ball, Boss, Fall, Orb, Saved, Shot } from "./types";
 import { FEATS, RECORDS, MAX_HEAT, HEAT_GATE, HEAT_RULES, heatSpeed, heatBossHp, heatLuck, heatHearts, heatShoot, heatPay, hardenWall, type Ctx } from "./heat";
 
 /**
@@ -49,68 +52,6 @@ const PADDLE_H = 12;
 const BALL_R = 5.5;
 const WALL_TOP = 44;
 const MAX_BALLS = 40;
-
-interface Ball {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  stuck: boolean;
-  off: number;
-  /** Seconds stuck on a magnet paddle; it lets go on its own after a while. */
-  held: number;
-}
-interface Shot {
-  x: number;
-  y: number;
-}
-interface Fall {
-  x: number;
-  y: number;
-  kind: Drop;
-}
-interface Orb {
-  x: number;
-  y: number;
-  vy: number;
-}
-interface Spark {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  life: number;
-  color: string;
-}
-interface Boss {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  hp: number;
-  max: number;
-  vx: number;
-  flash: number;
-  shoot: number;
-}
-interface Saved {
-  mode: string;
-  date: string;
-  rng: number;
-  stage: number;
-  hearts: number;
-  score: number;
-  levels: Levels;
-  seconds: number;
-  broken: number;
-  bestCombo: number;
-  /** True when the stage was cleared and the upgrade is still to be picked. */
-  pick?: boolean;
-  /** The run seed. Each wall is built from it and the stage number, so a daily wall is the same for everyone. */
-  seed?: number;
-  heat?: number;
-  bosses?: number;
-}
 
 const journal = new Journal<Ctx>(GAME, FEATS, RECORDS);
 let mode: Mode = info.modes[0]!;
@@ -142,12 +83,14 @@ let balls: Ball[] = [];
 let shots: Shot[] = [];
 let falls: Fall[] = [];
 let orbs: Orb[] = [];
-const sparks: Spark[] = [];
+const fx = new Fx(240);
+/** Seconds since the wall appeared, for the bricks' drop-in. */
+let enterT = 9;
+let clock = 0;
 
-const paddle = { x: W / 2, target: W / 2, w: 70, stun: 0 };
+const paddle = { x: W / 2, target: W / 2, w: 70, stun: 0, squash: 0 };
 const timers = { wide: 0, slow: 0, fire: 0, laser: 0, laserCd: 0 };
 let net = 0;
-let shake = 0;
 let shownScore = 0;
 
 const keys = new Keys();
@@ -176,6 +119,7 @@ const view: View = fitCanvas(sh.canvas, (v) => {
   setArtScale(L.s, L.dpr);
   loop.wake();
 });
+adaptive(loop, view);
 
 const toWorldX = (x: number) => (x - L.ox) / L.s;
 
@@ -204,7 +148,7 @@ function beginStage(): void {
   hurt = false;
   grid = [];
   for (const b of bricks) grid[b.r * BCOLS + b.c] = b;
-  boss = isBoss(stage) ? { x: W / 2 - 60, y: TOP + 6, w: 120, h: 38, hp: Math.round(bossHp(stage) * heatBossHp(heat)), max: Math.round(bossHp(stage) * heatBossHp(heat)), vx: 40 + stage * 3, flash: 0, shoot: 2.5 } : null;
+  boss = isBoss(stage) ? { kind: bossKind(stage), x: W / 2 - 60, y: TOP + 6, w: 120, h: 38, hp: Math.round(bossHp(stage) * heatBossHp(heat)), max: Math.round(bossHp(stage) * heatBossHp(heat)), vx: 40 + stage * 3, flash: 0, shoot: 2.5 } : null;
   shots = [];
   falls = [];
   orbs = [];
@@ -215,7 +159,9 @@ function beginStage(): void {
   setLive(true);
   keys.enabled = true;
   focusStage(sh);
-  if (boss) toast(sh, `Stage ${stage}: a boss!`, 1800);
+  enterT = 0;
+  fx.clear();
+  if (boss) toast(sh, `Stage ${stage}: ${BOSSES[boss.kind]!.name}!`, 1800);
   else toast(sh, `Stage ${stage}`, 1100);
   loop.wake();
 }
@@ -316,7 +262,7 @@ function stageClear(): void {
     bossesBeat++;
     journal.add("bosses");
     hearts++;
-    toast(sh, `Boss down! +${bonus} and a heart`, 1800);
+    toast(sh, `Boss defeated! +${bonus} and 1UP`, 1800);
   } else toast(sh, `Stage clear +${bonus}`, 1400);
   for (const b of bricks) if (b.hp > 0) burst(b.c * BW + BW / 2, b.r * BH + TOP + BH / 2, 6, COLORS[b.c % COLORS.length]!);
   record(stage);
@@ -330,7 +276,7 @@ function record(cleared: number): void {
   journal.max("stage", stage);
   if (mode.id !== "daily" && cleared >= HEAT_GATE && heat >= journal.stat("heat") && heat < MAX_HEAT) {
     journal.max("heat", heat + 1);
-    setTimeout(() => toast(sh, `Heat ${heat + 1} is open: ${HEAT_RULES[heat + 1]!.toLowerCase()}`, 2600), 1900);
+    setTimeout(() => toast(sh, `Difficulty ${heat + 1} unlocked: ${HEAT_RULES[heat + 1]!.toLowerCase()}`, 2600), 1900);
   }
   journal.check(sh, {
     stage,
@@ -354,6 +300,7 @@ function pickUpgrade(): void {
   const act = (u: Upgrade) => ({
     label: lvl(levels, u.id) > 0 && u.id !== "heart" ? `${u.name} ${lvl(levels, u.id) + 1}` : u.name,
     sub: u.text,
+    icon: upgradeIcon(u.id),
     onClick: () => {
       levels[u.id] = lvl(levels, u.id) + 1;
       if (u.id === "heart") hearts++;
@@ -364,22 +311,22 @@ function pickUpgrade(): void {
   showPanel(sh, {
     kicker: `Stage ${stage} cleared`,
     title: "Pick an upgrade",
-    body: [h("p", { class: "gx-blurb" }, `${hearts} ${hearts === 1 ? "heart" : "hearts"} · ${shortNum(score)} points`)],
-    actions: opts.length ? opts.map(act) : [{ label: "On to the next stage", primary: true, onClick: () => { stage++; beginStage(); } }],
+    body: [h("p", { class: "gx-blurb" }, `${hearts} ${hearts === 1 ? "life" : "lives"} · ${shortNum(score)} points`)],
+    actions: opts.length ? opts.map(act) : [{ label: "Next stage", primary: true, onClick: () => { stage++; beginStage(); } }],
   });
 }
 
 function loseBall(): void {
   hearts--;
   hurt = true;
-  shake = 8;
+  fx.kick(9);
   buzz(80);
   tone(200, 0.4, { to: 70, type: "sawtooth", vol: 0.09 });
   if (hearts <= 0) {
     finish();
     return;
   }
-  toast(sh, hearts === 1 ? "Last heart!" : `${hearts} hearts left`, 1300);
+  toast(sh, hearts === 1 ? "Last life!" : `${hearts} lives left`, 1300);
   falls = [];
   orbs = [];
   serve();
@@ -400,11 +347,11 @@ function finish(): void {
     modes: info.modes,
     score,
     seconds,
-    detail: `${heat ? `Heat ${heat} · ` : ""}Stage ${stage} · ${broken} bricks`,
-    title: "Out of hearts",
+    detail: `${heat ? `Difficulty ${heat} · ` : ""}Stage ${stage} · ${broken} bricks`,
+    title: "Game Over",
     facts: [
       ["Stage reached", String(stage)],
-      ...(heat ? [["Heat", `${heat}: ${HEAT_RULES[heat]}`] as [string, string]] : []),
+      ...(heat ? [["Difficulty", `${heat}: ${HEAT_RULES[heat]}`] as [string, string]] : []),
       ["Bricks broken", String(broken)],
       ["Best combo", String(bestCombo)],
       ["Upgrades", picked.length ? picked.join(", ") : "None"],
@@ -421,15 +368,15 @@ function showMenu(): void {
   setLive(false);
   menu(sh, {
     blurb: journal.stat("heat")
-      ? `Break every brick, pick an upgrade, and keep going. Heat ${journal.stat("heat")} of ${MAX_HEAT} is open.`
-      : `Break every brick, pick an upgrade, and keep going. Clear stage ${HEAT_GATE} to turn up the heat.`,
+      ? `Break every brick, pick an upgrade, and keep going. Difficulty ${journal.stat("heat")} of ${MAX_HEAT} unlocked.`
+      : `Break every brick, pick an upgrade, and keep going. Clear stage ${HEAT_GATE} to unlock higher difficulty.`,
     modes: info.modes,
     best: (m) => best(GAME, m.id),
     onPlay: (m) => (m.id !== "daily" && journal.stat("heat") > 0 ? heatPanel(m) : fresh(m)),
-    extra: [{ label: "Journal", sub: `${journal.earned} of ${FEATS.length} feats`, onClick: () => journal.panel(sh, showMenu) }],
+    extra: [{ label: "Achievements", sub: `${journal.earned}/${FEATS.length} unlocked`, onClick: () => journal.panel(sh, showMenu) }],
     saved: (m) => {
       const s = savedRun(m.id);
-      return s ? `Stage ${s.stage} · ${s.hearts} ${s.hearts === 1 ? "heart" : "hearts"} · ${shortNum(s.score)} points` : null;
+      return s ? `Stage ${s.stage} · ${s.hearts} ${s.hearts === 1 ? "life" : "lives"} · ${shortNum(s.score)} points` : null;
     },
     onResume: (m) => {
       const s = savedRun(m.id);
@@ -446,15 +393,15 @@ function heatPanel(m: Mode): void {
   const acts = [];
   for (let i = open; i >= 0; i--)
     acts.push({
-      label: i ? `Heat ${i}` : "No heat",
+      label: i ? `Difficulty ${i}` : "Normal",
       sub: i ? `${HEAT_RULES[i]}${i > 1 ? ", and all below" : ""} · stage pay x${heatPay(i).toFixed(2)}` : HEAT_RULES[0]!,
       primary: i === open,
       onClick: () => fresh(m, i),
     });
   showPanel(sh, {
-    kicker: `Heat ${open} of ${MAX_HEAT} open`,
-    title: "Turn up the heat",
-    body: [h("p", { class: "gx-blurb" }, `Clear stage ${HEAT_GATE} at your highest heat to open the next one.`)],
+    kicker: `Difficulty ${open} of ${MAX_HEAT} unlocked`,
+    title: "Select difficulty",
+    body: [h("p", { class: "gx-blurb" }, `Clear stage ${HEAT_GATE} on your highest difficulty to unlock the next one.`)],
     actions: [...acts, { label: "Back", onClick: showMenu }],
   });
 }
@@ -471,8 +418,8 @@ const setLive = bindPause(sh, () => {
       // Once the wall is down the save already holds the reward, so a restart would pay it twice.
       ...(phase === "clear"
         ? []
-        : [{ label: "Restart this stage", sub: "Your upgrades stay", onClick: () => { const s = savedRun(mode.id); if (s) resume({ ...s, pick: false }); } }]),
-      { label: "Menu", sub: phase === "clear" ? "The run is kept, upgrade pick next" : "The run is kept from the start of this stage", onClick: showMenu },
+        : [{ label: "Restart stage", sub: "Upgrades kept", onClick: () => { const s = savedRun(mode.id); if (s) resume({ ...s, pick: false }); } }]),
+      { label: "Menu", sub: phase === "clear" ? "Run saved, upgrade pick next" : "Run saved at the start of this stage", onClick: showMenu },
     ],
   });
 });
@@ -505,12 +452,7 @@ setInterval(() => {
 
 // ---- Simulation ----
 function burst(x: number, y: number, n: number, color: string, speed = 120): void {
-  for (let i = 0; i < n; i++) {
-    if (sparks.length > 260) sparks.shift();
-    const a = Math.random() * Math.PI * 2;
-    const v = speed * (0.3 + Math.random());
-    sparks.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 40, life: 0.4 + Math.random() * 0.4, color });
-  }
+  fx.burst(x, y, n, color, { speed, grav: 320, kind: 2, size: 4.5, life: 0.7 });
 }
 
 function brickAt(c: number, r: number): Brick | null {
@@ -534,15 +476,19 @@ function damage(b: Brick, n: number, depth = 0): boolean {
   bestCombo = Math.max(bestCombo, combo);
   score += Math.floor(brickPoints(b) * (1 + combo * 0.1));
   burst(x, y, b.kind === "gold" ? 16 : 8, b.kind === "gold" ? "#ffe08a" : COLORS[(b.r + b.max * 3) % COLORS.length]!);
+  if (b.kind === "gold") fx.burst(x, y, 8, "#ffe08a", { speed: 70, kind: 1, size: 4, life: 0.8, grav: -40 });
+  if (combo >= 5 && combo % 5 === 0) fx.text(x, y, `${combo} combo!`, "#ffe08a", 13 + Math.min(combo, 40) / 4);
   tone(420 + Math.min(combo, 24) * 30, 0.07, { type: "triangle", vol: 0.08 });
   if (b.kind === "gold") chime(880, 3, 0.04);
   const luck = (0.07 + 0.04 * lvl(levels, "lucky")) * heatLuck(heat) + (b.kind === "gold" ? 1 : 0);
   if (rng.chance(luck)) falls.push({ x, y, kind: rng.weighted(DROPS) });
   const blow = b.kind === "bomb" || rng.chance(0.12 * lvl(levels, "blast"));
   if (blow && depth < 6) {
-    shake = Math.max(shake, 5);
+    fx.kick(6);
     noise(0.25, 0.12, 900);
     burst(x, y, 14, "#ffb35c", 200);
+    fx.burst(x, y, 10, "#ffb35c", { speed: 90, kind: 1, size: 5, life: 0.5 });
+    fx.ring(x, y, "#ffd08a", BW * 1.6, 0.35, 3);
     for (let dc = -1; dc <= 1; dc++)
       for (let dr = -1; dr <= 1; dr++) {
         const nb = brickAt(b.c + dc, b.r + dr);
@@ -555,8 +501,12 @@ function damage(b: Brick, n: number, depth = 0): boolean {
 /** One reward for a boss, whether a ball or a laser landed the last hit. */
 function bossDefeated(): void {
   if (!boss) return;
-  burst(boss.x + boss.w / 2, boss.y + boss.h / 2, 60, "#ff9ac4", 260);
-  shake = 14;
+  const glowC = BOSSES[boss.kind]!.glow;
+  burst(boss.x + boss.w / 2, boss.y + boss.h / 2, 60, glowC, 260);
+  fx.burst(boss.x + boss.w / 2, boss.y + boss.h / 2, 30, glowC, { speed: 160, kind: 1, size: 6, life: 1 });
+  fx.ring(boss.x + boss.w / 2, boss.y + boss.h / 2, glowC, 160, 0.6, 5);
+  fx.kick(16);
+  fx.stop(0.12);
   noise(0.6, 0.2, 700);
   score += 500 * Math.ceil(stage / 5);
   for (const br of bricks) if (br.hp > 0) damage(br, 99);
@@ -579,8 +529,10 @@ function addBalls(from: Ball, n: number): void {
 function catchDrop(f: Fall): void {
   chime(660, 2, 0.05);
   buzz(12);
-  const names: Record<Drop, string> = { multi: "Multiball", wide: "Wide paddle", slow: "Slow balls", fire: "Fireball", laser: "Lasers", life: "Extra heart" };
+  const names: Record<Drop, string> = { multi: "Multiball", wide: "Wide paddle", slow: "Slow balls", fire: "Fireball", laser: "Lasers", life: "1UP" };
   toast(sh, names[f.kind], 900);
+  fx.ring(f.x, PADDLE_Y, "#fff2d8", 34, 0.35, 3);
+  fx.burst(f.x, PADDLE_Y, 10, "#ffe9a8", { speed: 110, dir: -Math.PI / 2, spread: 2.4, kind: 1, size: 4, life: 0.5 });
   if (f.kind === "multi") {
     // Balls held on a magnet paddle are let go first, so the new balls have a direction to split from.
     if (!balls.some((b) => !b.stuck)) launch();
@@ -641,6 +593,8 @@ function moveBall(b: Ball, dt: number): boolean {
       b.vx = Math.sin(a) * v;
       b.vy = -Math.cos(a) * v;
       b.y = PADDLE_Y - BALL_R;
+      paddle.squash = 1;
+      fx.burst(b.x, PADDLE_Y, 4, "#fff2d8", { speed: 80, dir: -Math.PI / 2, spread: 2, kind: 1, size: 3, life: 0.3 });
       tone(330, 0.05, { type: "square", vol: 0.05 });
       buzz(5);
     }
@@ -649,7 +603,7 @@ function moveBall(b: Ball, dt: number): boolean {
         net--;
         b.y = FH - 8;
         b.vy = -Math.abs(b.vy);
-        toast(sh, net ? "Saved by the net" : "Saved! The net is used up", 900);
+        toast(sh, net ? "Shield saved the ball" : "Saved! Shield used up", 900);
         tone(500, 0.1, { to: 900, vol: 0.08 });
       } else return false;
     }
@@ -660,9 +614,10 @@ function moveBall(b: Ball, dt: number): boolean {
         boss.hp -= 1 + lvl(levels, "power") + (fire ? 1 : 0);
         boss.flash = 0.1;
         score += 15;
-        shake = Math.max(shake, 3);
+        fx.kick(3);
         tone(160, 0.08, { type: "square", vol: 0.08 });
         burst(b.x, b.y, 5, "#ffd0e0");
+        fx.ring(b.x, b.y, "#ffffff", 16, 0.2, 2);
         reflect(b, nrm);
         if (boss.hp <= 0) bossDefeated();
       }
@@ -702,19 +657,36 @@ function reflect(b: Ball, n: [number, number]): void {
   b.vx += rng.range(-6, 6);
 }
 
-function update(dt: number): void {
-  for (let i = sparks.length - 1; i >= 0; i--) {
-    const s = sparks[i]!;
-    s.life -= dt;
-    s.x += s.vx * dt;
-    s.y += s.vy * dt;
-    s.vy += 300 * dt;
-    if (s.life <= 0) sparks.splice(i, 1);
+/**
+ * Each boss fights its own way. The golem drops one heavy orb; the crab throws
+ * a pair outward and scuttles; the owl fans three slow orbs and swoops.
+ */
+function bossAttack(b: Boss): void {
+  const base = Math.max(1.1, 2.6 - stage * 0.04) * heatShoot(heat);
+  const cx = b.x + b.w / 2;
+  const y = b.y + b.h;
+  const vy = 140 + stage * 3;
+  if (b.kind === 1) {
+    b.shoot = base * 1.2;
+    orbs.push({ x: cx - 20, y, vx: -60, vy }, { x: cx + 20, y, vx: 60, vy });
+    b.vx = Math.sign(b.vx || 1) * Math.min(260, Math.abs(b.vx) * 1.8);
+  } else if (b.kind === 2) {
+    b.shoot = base * 1.45;
+    for (const vx of [-80, 0, 80]) orbs.push({ x: cx, y, vx, vy: vy * 0.8 });
+  } else {
+    b.shoot = base;
+    orbs.push({ x: cx, y, vx: 0, vy: vy * 1.1 });
   }
-  shake = Math.max(0, shake - dt * 30);
+}
+
+function update(dt: number): void {
+  fx.step(dt);
+  clock += dt;
+  enterT += dt;
+  paddle.squash = Math.max(0, paddle.squash - dt * 5);
   shownScore += (score - shownScore) * Math.min(1, dt * 10);
   for (const b of bricks) if (b.flash > 0) b.flash -= dt;
-  if (!live) return;
+  if (!live || fx.freeze > 0) return;
 
   if (phase === "clear") {
     clearT -= dt;
@@ -805,19 +777,23 @@ function update(dt: number): void {
       boss.x = Math.max(8, Math.min(W - 8 - boss.w, boss.x));
     }
     boss.flash = Math.max(0, boss.flash - dt);
+    if (boss.kind === 1) boss.vx = Math.sign(boss.vx) * Math.max(40 + stage * 3, Math.abs(boss.vx) - 90 * dt);
+    if (boss.kind === 2) boss.y = TOP + 6 + Math.sin(clock * 1.3) * 14;
     boss.shoot -= dt;
     if (boss.shoot <= 0 && phase === "play") {
-      boss.shoot = Math.max(1.1, 2.6 - stage * 0.04) * heatShoot(heat);
-      orbs.push({ x: boss.x + boss.w / 2, y: boss.y + boss.h, vy: 140 + stage * 3 });
+      bossAttack(boss);
       tone(240, 0.12, { to: 160, vol: 0.06 });
     }
   }
   for (let i = orbs.length - 1; i >= 0; i--) {
     const o = orbs[i]!;
     o.y += o.vy * dt;
+    o.x += o.vx * dt;
+    if (o.x < 6 || o.x > W - 6) o.vx = -o.vx;
     if (o.y > PADDLE_Y - 4 && o.y < PADDLE_Y + PADDLE_H + 4 && Math.abs(o.x - paddle.x) < pw / 2 + 6) {
       paddle.stun = 1.2;
-      shake = 6;
+      fx.kick(7);
+      fx.burst(o.x, o.y, 12, BOSSES[boss?.kind ?? 0]!.glow, { speed: 140, kind: 1, size: 4, life: 0.4 });
       buzz(40);
       tone(140, 0.2, { type: "sawtooth", vol: 0.08 });
       toast(sh, "Stunned!", 700);
@@ -831,26 +807,13 @@ function update(dt: number): void {
 // ---- Drawing ----
 function render(): boolean {
   const c = view.ctx;
+  const px = L.s * L.dpr;
   c.setTransform(L.dpr, 0, 0, L.dpr, 0, 0);
-  c.fillStyle = "#21160f";
+  c.fillStyle = "#160e0a";
   c.fillRect(0, 0, L.w, L.h);
-  const sx = shake ? (Math.random() - 0.5) * shake : 0;
-  const sy = shake ? (Math.random() - 0.5) * shake : 0;
-  c.setTransform(L.dpr * L.s, 0, 0, L.dpr * L.s, L.dpr * (L.ox + sx * L.s), L.dpr * (L.oy + sy * L.s));
-
-  const bg = c.createLinearGradient(0, 0, 0, FH);
-  bg.addColorStop(0, "#3a2418");
-  bg.addColorStop(1, "#1a1210");
-  c.fillStyle = bg;
-  c.fillRect(0, 0, W, FH);
-  c.strokeStyle = "rgba(255,255,255,0.05)";
-  c.lineWidth = 1;
-  for (let y = WALL_TOP; y < FH; y += 30) {
-    c.beginPath();
-    c.moveTo(0, y);
-    c.lineTo(W, y);
-    c.stroke();
-  }
+  const [sx, sy] = fx.offset();
+  c.setTransform(px, 0, 0, px, L.dpr * (L.ox + sx * L.s), L.dpr * (L.oy + sy * L.s));
+  backdrop(c, W, FH, stage, px);
 
   // HUD
   c.fillStyle = "#fff4e6";
@@ -860,21 +823,25 @@ function render(): boolean {
   c.fillText(shortNum(shownScore), 12, 22);
   c.font = `700 12px Nunito, system-ui, sans-serif`;
   c.textAlign = "center";
-  c.fillStyle = "rgba(255,244,230,0.75)";
-  c.fillText(`${heat ? `H${heat} · ` : ""}Stage ${stage}${isBoss(stage) ? " · Boss" : ""}${combo > 2 ? ` · combo ${combo}` : ""}`, W / 2, 22);
+  c.fillStyle = "rgba(255,244,230,0.8)";
+  c.fillText(`${heat ? `D${heat} · ` : ""}Stage ${stage}${isBoss(stage) ? " · Boss" : ""}${combo > 2 ? ` · combo ${combo}` : ""}`, W / 2, 22);
   c.textAlign = "right";
   c.fillStyle = "#ff8a8a";
   c.font = `700 15px Nunito, system-ui, sans-serif`;
   c.fillText(hearts > 5 ? `♥ x${hearts}` : "♥".repeat(Math.max(0, hearts)), W - 12, 22);
-  c.fillStyle = "rgba(255,255,255,0.12)";
+  c.fillStyle = "rgba(255,255,255,0.14)";
   c.fillRect(0, WALL_TOP - 2, W, 2);
 
-  // Bricks
+  // Bricks drop in row by row when a wall appears.
   for (const b of bricks) {
     if (b.hp <= 0) continue;
+    const k = Math.max(0, Math.min(1, (enterT - b.r * 0.035) / 0.28));
+    if (k <= 0) continue;
     const x = b.c * BW;
-    const y = b.r * BH + TOP;
+    const y = b.r * BH + TOP - (1 - k) * (1 - k) * 36;
+    if (k < 1) c.globalAlpha = k;
     c.drawImage(spriteFor(b), x, y, BW, BH);
+    c.globalAlpha = 1;
     if (b.flash > 0) {
       c.fillStyle = `rgba(255,255,255,${Math.min(0.7, b.flash * 6)})`;
       c.fillRect(x + 1, y + 1, BW - 2, BH - 2);
@@ -887,52 +854,16 @@ function render(): boolean {
     }
   }
 
-  // Boss
-  if (boss && boss.hp > 0) {
-    c.fillStyle = boss.flash > 0 ? "#ffffff" : "#c2457a";
-    roundRect(c, boss.x, boss.y, boss.w, boss.h, 10);
-    c.fill();
-    c.fillStyle = "#2a1020";
-    const ey = boss.y + boss.h * 0.45;
-    const look = Math.max(-4, Math.min(4, (paddle.x - (boss.x + boss.w / 2)) / 30));
-    for (const ex of [boss.x + boss.w * 0.32, boss.x + boss.w * 0.68]) {
-      c.fillStyle = "#fff";
-      c.beginPath();
-      c.arc(ex, ey, 7, 0, Math.PI * 2);
-      c.fill();
-      c.fillStyle = "#2a1020";
-      c.beginPath();
-      c.arc(ex + look, ey + 2, 3.5, 0, Math.PI * 2);
-      c.fill();
-    }
-    c.fillStyle = "rgba(0,0,0,0.35)";
-    c.fillRect(boss.x, boss.y - 8, boss.w, 4);
-    c.fillStyle = "#ff9ac4";
-    c.fillRect(boss.x, boss.y - 8, (boss.w * Math.max(0, boss.hp)) / boss.max, 4);
-  }
-
-  // Drops, orbs and shots
-  for (const f of falls) {
-    c.fillStyle = f.kind === "life" ? "#ff7a8a" : f.kind === "fire" ? "#ff9a3c" : f.kind === "laser" ? "#ff5a5a" : f.kind === "slow" ? "#7fd3ff" : f.kind === "wide" ? "#9be27a" : "#ffd36b";
-    roundRect(c, f.x - 13, f.y - 6, 26, 12, 6);
-    c.fill();
-    c.fillStyle = "#2a1a10";
-    c.font = `800 8px Nunito, system-ui, sans-serif`;
-    c.textAlign = "center";
-    c.fillText({ multi: "x3", wide: "<->", slow: "slow", fire: "fire", laser: "zap", life: "♥" }[f.kind], f.x, f.y + 0.5);
-  }
-  c.fillStyle = "#ff6b9a";
-  for (const o of orbs) {
-    c.beginPath();
-    c.arc(o.x, o.y, 6, 0, Math.PI * 2);
-    c.fill();
-  }
+  if (boss && boss.hp > 0) drawBoss(c, boss, boss.kind, clock, px);
+  for (const f of falls) drawDrop(c, f.x, f.y, f.kind, clock, px);
+  const orbC = BOSSES[boss?.kind ?? 0]!.glow;
+  for (const o of orbs) drawOrb(c, o.x, o.y, clock, orbC);
   c.fillStyle = "#ff6b6b";
   for (const s of shots) c.fillRect(s.x - 1.5, s.y - 8, 3, 10);
 
   // Paddle and net
   if (net > 0) {
-    c.strokeStyle = "rgba(127,211,255,0.6)";
+    c.strokeStyle = `rgba(127,211,255,${0.45 + Math.sin(clock * 4) * 0.15})`;
     c.setLineDash([6, 5]);
     c.beginPath();
     c.moveTo(0, FH - 6);
@@ -940,44 +871,32 @@ function render(): boolean {
     c.stroke();
     c.setLineDash([]);
   }
-  const pw = paddle.w;
-  const pg = c.createLinearGradient(0, PADDLE_Y, 0, PADDLE_Y + PADDLE_H);
+  const sq = paddle.squash * paddle.squash;
+  const pw = paddle.w * (1 + sq * 0.1);
+  const ph = PADDLE_H * (1 - sq * 0.3);
+  const py = PADDLE_Y + (PADDLE_H - ph);
+  const pg = c.createLinearGradient(0, py, 0, py + ph);
   pg.addColorStop(0, paddle.stun > 0 ? "#8a8a8a" : "#fff2d8");
   pg.addColorStop(1, paddle.stun > 0 ? "#555" : "#e0a35a");
   c.fillStyle = pg;
-  roundRect(c, paddle.x - pw / 2, PADDLE_Y, pw, PADDLE_H, 6);
+  roundRect(c, paddle.x - pw / 2, py, pw, ph, 6);
   c.fill();
   if (lvl(levels, "laser") || timers.laser > 0) {
     c.fillStyle = "#ff6b6b";
-    c.fillRect(paddle.x - pw / 2 + 4, PADDLE_Y - 3, 4, 4);
-    c.fillRect(paddle.x + pw / 2 - 8, PADDLE_Y - 3, 4, 4);
+    c.fillRect(paddle.x - pw / 2 + 4, py - 3, 4, 4);
+    c.fillRect(paddle.x + pw / 2 - 8, py - 3, 4, 4);
   }
 
-  // Balls
   const fire = timers.fire > 0;
-  for (const b of balls) {
-    if (fire) {
-      c.fillStyle = "rgba(255,140,50,0.45)";
-      c.beginPath();
-      c.arc(b.x - b.vx * 0.02, b.y - b.vy * 0.02, BALL_R * 1.4, 0, Math.PI * 2);
-      c.fill();
-    }
-    c.drawImage(ballSprite, b.x - BALL_R, b.y - BALL_R, BALL_R * 2, BALL_R * 2);
-  }
+  for (const b of balls) drawBall(c, ballSprite, b.x, b.y, b.stuck ? 0 : b.vx, b.stuck ? 0 : b.vy, BALL_R, fire);
   if (phase === "serve" && live) {
-    c.fillStyle = "rgba(255,244,230,0.85)";
+    c.fillStyle = `rgba(255,244,230,${0.65 + Math.sin(clock * 4) * 0.25})`;
     c.font = `700 13px Nunito, system-ui, sans-serif`;
     c.textAlign = "center";
     c.fillText("Tap or press Space to launch", W / 2, PADDLE_Y + 34);
   }
 
-  // Sparks
-  for (const s of sparks) {
-    c.globalAlpha = Math.max(0, Math.min(1, s.life * 2));
-    c.fillStyle = s.color;
-    c.fillRect(s.x - 1.5, s.y - 1.5, 3, 3);
-  }
-  c.globalAlpha = 1;
+  fx.draw(c);
 
   // Timed effects as small bars under the HUD.
   let bx = 10;
@@ -993,8 +912,9 @@ function render(): boolean {
     bx += 46;
   }
 
-  return live || sparks.length > 0 || shake > 0;
+  return live || fx.busy || enterT < 1;
 }
 
+void loadArt().then(() => loop.wake());
 renderPageBoards(GAME, info.modes);
 showMenu();
