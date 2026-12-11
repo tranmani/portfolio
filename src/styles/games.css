@@ -194,6 +194,8 @@
 .gx-icon[hidden] {
   display: none;
 }
+.gx-full[aria-pressed="true"] .off,
+.gx-full[aria-pressed="false"] .on,
 .gx-sound[aria-pressed="true"] .off,
 .gx-sound[aria-pressed="false"] .on {
   display: none;
@@ -253,6 +255,20 @@
   -webkit-user-select: text;
   user-select: text;
   -webkit-touch-callout: default;
+}
+
+/* The full screen button only shows where the full screen view exists: phones and small tablets. */
+.gx-full {
+  display: none;
+}
+@media (pointer: coarse) and (max-width: 60rem), (pointer: coarse) and (max-height: 30rem) {
+  .gx-full {
+    display: grid;
+  }
+}
+/* Always reachable while the view covers the page, even after a rotation to a wider screen. */
+html.gx-immersive .gx-full {
+  display: grid;
 }
 
 /* Full screen while a run is going on a phone (see setImmersive in core/ui.ts). */

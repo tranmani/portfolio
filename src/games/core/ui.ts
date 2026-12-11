@@ -1,5 +1,5 @@
 import { getBoard, findEntry, rename, submit, playerName, addStats, type Result } from "./scores";
-import { settings, setSettings } from "./store";
+import { settings, setSettings, load, save, remove } from "./store";
 import { unlock, chime } from "./audio";
 import { preloadEach, shortNum } from "./canvas";
 import { todayKey } from "./rng";
@@ -118,6 +118,7 @@ export function shell(): Shell {
   // Browsers only start audio from a gesture; the first touch anywhere on the stage counts.
   sh.stage.addEventListener("pointerdown", unlock, { passive: true });
   window.addEventListener("keydown", unlock, { once: true });
+  bindFull(sh, q<HTMLButtonElement>(".gx-full"));
   guardTouch(root);
   return sh;
 }
@@ -160,17 +161,43 @@ function handheld(): boolean {
 }
 
 let immersive = false;
+// What the game asks for: on during a run, off on the menu. The player's own choice wins over it.
+let auto = false;
+// The player's choice for this visit. Starts from the saved setting; leaving native full screen
+// with the Back gesture turns it off for the visit without changing the saved setting.
+let choice: boolean | undefined;
+let fullBtn: HTMLButtonElement | null = null;
 let covered: HTMLElement[] = [];
 // True once native fullscreen really started, so leaving it (Android Back) also ends the overlay.
 // Browsers without the Fullscreen API never set it and keep the CSS-only view.
 let nativeFull = false;
+// True while an exit this code asked for is still finishing, so its end is not read as the Back gesture.
+let exiting = false;
+let fullShell: Shell | null = null;
 document.addEventListener("fullscreenchange", () => {
-  if (document.fullscreenElement) nativeFull = true;
-  else if (nativeFull) {
+  if (document.fullscreenElement) {
+    nativeFull = true;
+    // Turned off while the request was still pending: leave again.
+    if (!immersive) leaveNative();
+  } else if (nativeFull) {
     nativeFull = false;
-    if (immersive) setImmersive(false);
+    if (exiting) {
+      exiting = false;
+      // Turned back on while the exit was finishing: ask again.
+      if (immersive) apply();
+    } else if (immersive) {
+      choice = false;
+      apply();
+    }
   }
 });
+
+function leaveNative(): void {
+  exiting = true;
+  void document.exitFullscreen().catch(() => {
+    exiting = false;
+  });
+}
 
 /** Makes everything outside the game inert while it covers the page, so Tab cannot reach hidden links. */
 function coverPage(on: boolean): void {
@@ -188,26 +215,73 @@ function coverPage(on: boolean): void {
     node = node.parentElement;
   }
 }
+
+function apply(): void {
+  // Once on, a resize does not take it away: native full screen itself makes the viewport
+  // taller, and that must not end the session the player just asked for.
+  const on = (immersive || handheld()) && (choice ?? auto);
+  fullBtn?.setAttribute("aria-pressed", String(on));
+  if (on !== immersive) {
+    immersive = on;
+    document.documentElement.classList.toggle("gx-immersive", on);
+    coverPage(on);
+    // Leaving mid-run lines the game up with the top of the screen again; otherwise the page starts at the top.
+    if (!on && auto && fullShell) focusStage(fullShell);
+    else window.scrollTo(0, 0);
+  }
+  // Asked again on every call while on: a request without a tap (after a reload) is refused,
+  // and the next tap that starts a run or opens a menu gets another try.
+  try {
+    const el = document.documentElement;
+    if (on && !document.fullscreenElement && el.requestFullscreen) void el.requestFullscreen({ navigationUI: "hide" }).catch(() => undefined);
+    else if (!on && document.fullscreenElement && !exiting) leaveNative();
+  } catch {
+    /* no Fullscreen API: the CSS view still covers the page */
+  }
+}
+
 /**
  * Full screen while a run is going on a phone. The game section covers the
  * whole screen and the page header and footer stay out of the way; where the
  * browser has the Fullscreen API (Android) the browser bar goes too. It must
- * start from a tap, which is where runs start.
+ * start from a tap, which is where runs start. The full screen button in the
+ * top bar overrides this either way.
  */
 export function setImmersive(on: boolean): void {
-  if (on && !handheld()) on = false;
-  if (on === immersive) return;
-  immersive = on;
-  document.documentElement.classList.toggle("gx-immersive", on);
-  coverPage(on);
-  try {
-    const el = document.documentElement;
-    if (on && !document.fullscreenElement && el.requestFullscreen) void el.requestFullscreen({ navigationUI: "hide" }).catch(() => undefined);
-    else if (!on && document.fullscreenElement) void document.exitFullscreen().catch(() => undefined);
-  } catch {
-    /* no Fullscreen API: the CSS view still covers the page */
-  }
-  window.scrollTo(0, 0);
+  auto = on;
+  apply();
+}
+
+/** True when the page runs as a home screen app, which already has no browser bar. */
+function standalone(): boolean {
+  return matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches || (navigator as { standalone?: boolean }).standalone === true;
+}
+
+function bindFull(sh: Shell, btn: HTMLButtonElement): void {
+  fullBtn = btn;
+  fullShell = sh;
+  // Kept apart from the sound settings, so a change in one tab never rewrites the other value.
+  // true is always on, false always off, no entry means "full screen during runs".
+  const saved = load<boolean | null>("full", null);
+  choice = typeof saved === "boolean" ? saved : undefined;
+  btn.addEventListener("click", (e) => {
+    const want = !immersive;
+    // Matching what the game would do anyway clears the override, back to "full screen during runs".
+    choice = want === auto ? undefined : want;
+    if (choice === undefined) remove("full");
+    else save("full", choice);
+    apply();
+    unlock();
+    // iPhone Safari has no Fullscreen API: only a home screen app hides its address bar.
+    if (want && !document.documentElement.requestFullscreen && !standalone()) {
+      toast(sh, "Tip: Share, then Add to Home Screen, hides the Safari bar too", 3600);
+    }
+    if (e.detail > 0) btn.blur();
+  });
+  addEventListener("resize", () => {
+    if (!immersive) apply();
+  });
+  apply();
 }
 
 function button(a: Action): HTMLButtonElement {
