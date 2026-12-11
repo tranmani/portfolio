@@ -93,7 +93,7 @@ function guardTouch(root: HTMLElement): void {
   const editable = (t: EventTarget | null) => t instanceof HTMLElement && !!t.closest("input, textarea, [contenteditable]");
   // Safari ignores user-scalable=no, so pinch is stopped at its gesture events, but only on
   // the play surface or in the full-screen view: menus and page text can still be magnified.
-  const onStage = (t: EventTarget | null) => t instanceof Element && !!t.closest(".gx-stage");
+  const onStage = (t: EventTarget | null) => t instanceof Element && !!t.closest(".gx-canvas");
   for (const ev of ["gesturestart", "gesturechange"]) {
     document.addEventListener(
       ev,
@@ -103,8 +103,9 @@ function guardTouch(root: HTMLElement): void {
       { passive: false },
     );
   }
+  // Links keep their native menu (open in a new tab, copy link).
   page.addEventListener("contextmenu", (e) => {
-    if (!editable(e.target)) e.preventDefault();
+    if (!editable(e.target) && !(e.target instanceof Element && e.target.closest("a[href]"))) e.preventDefault();
   });
   page.addEventListener("dblclick", (e) => {
     if (!editable(e.target)) e.preventDefault();
@@ -121,6 +122,16 @@ function handheld(): boolean {
 
 let immersive = false;
 let covered: HTMLElement[] = [];
+// True once native fullscreen really started, so leaving it (Android Back) also ends the overlay.
+// Browsers without the Fullscreen API never set it and keep the CSS-only view.
+let nativeFull = false;
+document.addEventListener("fullscreenchange", () => {
+  if (document.fullscreenElement) nativeFull = true;
+  else if (nativeFull) {
+    nativeFull = false;
+    if (immersive) setImmersive(false);
+  }
+});
 
 /** Makes everything outside the game inert while it covers the page, so Tab cannot reach hidden links. */
 function coverPage(on: boolean): void {

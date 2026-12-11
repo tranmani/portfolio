@@ -406,6 +406,8 @@ function modes(): Mode[] {
 
 const setLive = bindPause(sh, () => {
   if (!live || panelOpen(sh)) return;
+  // Save the exact spot first: persist() does nothing once the run is no longer live.
+  persist();
   live = false;
   showPanel(sh, {
     kicker: mode.label,
@@ -498,6 +500,7 @@ function step(dt: number): void {
       lapsLeft = Math.PI;
       mult = 1;
       paintHud();
+      persist();
       return;
     }
     // World-space bounds, so the same leap lives or dies the same way on every screen.

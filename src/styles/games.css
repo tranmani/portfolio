@@ -249,6 +249,7 @@ html.gx-immersive .gx {
   flex-direction: column;
   border-radius: 0;
   box-shadow: none;
+  overflow-y: auto;
   padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 html.gx-immersive .gx-bar {
@@ -257,7 +258,8 @@ html.gx-immersive .gx-bar {
 html.gx-immersive .gx-stage {
   flex: 1 1 auto;
   height: auto;
-  min-height: 0;
+  /* Too short a screen keeps a playable board and lets the page scroll instead. */
+  min-height: 15rem;
   max-height: none;
 }
 
@@ -304,7 +306,8 @@ html.gx-immersive .gx-stage {
   place-items: center;
   padding: 0.75rem;
   background: rgb(20 14 12 / 0.45);
-  touch-action: pan-y;
+  /* Dialogs scroll and can be magnified; only the canvas blocks every gesture. */
+  touch-action: pan-y pinch-zoom;
 }
 .gx-overlay[hidden] {
   display: none;

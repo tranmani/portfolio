@@ -48,13 +48,15 @@ export class Loop {
     this.last = t;
     this.watch(raw);
     let steps = 0;
-    // A slow frame catches up at most four steps; more would make the next frame slower still.
-    while (this.acc >= this.dt && steps < 4) {
+    // A slow frame catches up at most the 0.1 s capped above (six steps at 60 Hz), so
+    // play keeps real time down to 10 fps; slower than that, time slows rather than spiralling.
+    const most = Math.ceil(0.1 / this.dt - 1e-9);
+    while (this.acc >= this.dt && steps < most) {
       this.step(this.dt);
       this.acc -= this.dt;
       steps++;
     }
-    if (steps === 4) this.acc = 0;
+    if (steps === most) this.acc = Math.min(this.acc, this.dt);
     const keep = this.render(this.acc / this.dt);
     if (keep === false) {
       this.running = false;
