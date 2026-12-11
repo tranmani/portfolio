@@ -47,8 +47,16 @@ const GAME = info.slug;
 /** Field height: at least the design height, taller on tall phones so the play area fills the screen. */
 let FH = H;
 let PADDLE_Y = FH - 52;
-const PADDLE_H = 12;
-const BALL_R = 5.5;
+// Ball and paddle shrink with the bricks: 12 columns is full size, 24 columns about 0.7.
+let gridK = 1;
+let PADDLE_H = 12;
+let BALL_R = 5.5;
+
+function sizeToGrid(): void {
+  gridK = Math.sqrt(12 / G.cols);
+  BALL_R = 5.5 * gridK;
+  PADDLE_H = Math.round(12 * Math.max(0.8, gridK));
+}
 const WALL_TOP = 44;
 const MAX_BALLS = 40;
 
@@ -143,6 +151,7 @@ function beginStage(): void {
   live = true;
   persist();
   setGrid(stage);
+  sizeToGrid();
   bricks = makeStage(runSeed === undefined ? rng : new Rand(hashString(`${runSeed}:${stage}`)), stage);
   hardenWall(bricks, new Rand(hashString(`${runSeed ?? 0}:${stage}:heat${heat}`)), heat);
   hurt = false;
@@ -171,7 +180,7 @@ function serve(): void {
   combo = 0;
   const n = 1 + lvl(levels, "twin");
   balls = [];
-  for (let i = 0; i < n; i++) balls.push({ x: paddle.x, y: PADDLE_Y - BALL_R, vx: 0, vy: 0, stuck: true, off: (i - (n - 1) / 2) * 12, held: 0 });
+  for (let i = 0; i < n; i++) balls.push({ x: paddle.x, y: PADDLE_Y - BALL_R, vx: 0, vy: 0, stuck: true, off: (i - (n - 1) / 2) * 12 * gridK, held: 0 });
 }
 
 function ballSpeed(): number {
@@ -183,7 +192,7 @@ function ballSpeed(): number {
 }
 
 function paddleW(): number {
-  return 70 * (1 + 0.15 * lvl(levels, "wide")) * (timers.wide > 0 ? 1.35 : 1);
+  return 70 * gridK * (1 + 0.15 * lvl(levels, "wide")) * (timers.wide > 0 ? 1.35 : 1);
 }
 
 function launch(): void {
