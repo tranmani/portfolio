@@ -178,6 +178,8 @@ export interface Snapshot {
   time: number;
   /** Seconds left before the next wave calls itself. */
   countdown?: number;
+  /** Seconds the field has been clear; the next wave starts after one. */
+  settle?: number;
   /** Combat RNG state, so crits and procs replay the same after a resume. */
   rng?: number;
 }

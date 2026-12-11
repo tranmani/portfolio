@@ -50,6 +50,8 @@ export class World {
   wave = 0;
   /** Seconds until the next wave starts by itself; -1 before the first wave. */
   countdown = -1;
+  /** Seconds the field has been clear of enemies, shells and meteors. */
+  settle = 0;
   queue: Spawn[] = [];
   waveClock = 0;
   time = 0;
@@ -383,12 +385,14 @@ export class World {
       }
       if (!this.queue.length && this.wave < this.total) {
         if (this.countdown < 0) this.countdown = 14;
-        this.countdown -= dt;
-        // Never roll into the next wave while the field is busy: hold 5 s back for a real wave break.
-        if ((this.enemies.length || this.meteors.length || this.shots.length) && this.countdown < 5) this.countdown = 5;
-        if (this.countdown <= 0) this.callWave();
+        this.countdown = Math.max(0, this.countdown - dt);
+        // The next wave waits for a clear field plus one second, so every wave ends in
+        // a break the game can save. The timer itself keeps running, so the early-call
+        // bonus is not inflated by the wait.
+        if (this.countdown <= 0 && this.settle >= 1) this.callWave();
       }
     }
+    this.settle = this.enemies.length || this.meteors.length || this.shots.length ? 0 : Math.min(60, this.settle + dt);
     this.auras();
     this.moveEnemies(dt);
     for (const t of this.towers) this.fire(t, dt);
@@ -808,6 +812,7 @@ export class World {
       bossKills: this.bossKills,
       time: Math.round(this.time),
       countdown: this.countdown,
+      settle: this.settle,
       rng: this.rng.s,
     };
   }
@@ -856,7 +861,8 @@ export class World {
       });
     }
     const cd = Number(s.countdown);
-    this.countdown = this.wave > 0 ? (Number.isFinite(cd) && cd > 0 ? Math.min(14, cd) : 14) : -1;
+    this.countdown = this.wave > 0 ? (Number.isFinite(cd) && cd >= 0 ? Math.min(14, cd) : 14) : -1;
+    this.settle = num(s.settle, 0, 60);
     if (Number.isFinite(s.rng)) this.rng.s = (s.rng as number) >>> 0;
   }
 }
