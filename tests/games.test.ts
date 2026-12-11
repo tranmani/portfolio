@@ -8,8 +8,8 @@ import { hardenWall, heatHearts } from "../src/games/brickwild/heat";
 import { gridFor, makeStage } from "../src/games/brickwild/levels";
 import { newRun } from "../src/games/deepwell/logic";
 import { newWorld, step as simStep } from "../src/games/lantern-night/sim";
-import { COLS as RB_COLS, ROWS as RB_ROWS, MAPS, TOWERS, roadCells, blockedCells, type TowerKind } from "../src/games/rune-bastion/content";
-import { World, type Config } from "../src/games/rune-bastion/sim";
+import { bestScore as rbBestScore, enter as rbEnter, newRun as rbNewRun, reroll as rbReroll, toggleHold as rbToggleHold, type Run as RbRun } from "../src/games/rollbound/logic";
+import { playOn, playRun } from "./rollbound-bot";
 
 /**
  * The game rules are plain functions, so the promises the games make
@@ -152,118 +152,69 @@ describe("Lantern Night simulation", () => {
   });
 });
 
-describe("Rune Bastion", () => {
-  const cfg = (i: number, seed = 7, diff: 0 | 1 | 2 = 0): Config => ({ map: MAPS[i]!, mapIdx: i, tier: i, pool: i, diff, mods: [], runes: {}, endless: false, waves: MAPS[i]!.waves, seed, allowed: [] });
+describe("Rollbound", () => {
+  const fightRun = (seed: number) => {
+    const r = rbNewRun(seed, "wanderer", 0);
+    rbEnter(r, r.doors.includes("fight") ? "fight" : r.doors[0]!);
+    expect(r.phase).toBe("fight");
+    return r;
+  };
+  const setFaces = (r: RbRun, ns: number[]) => {
+    r.dice = ns.map((n) => [{ n }, { n }, { n }, { n }, { n }, { n }]);
+  };
 
-  /** A plain greedy player: covers each road in turn, and maxes towers before adding more. */
-  function autoplay(w: World, kinds: TowerKind[], maxTowers: number): void {
-    const perRoad = w.cfg.map.paths.map((p) => {
-      const cells = [...roadCells({ ...w.cfg.map, paths: [p] })].map((k) => k.split(",").map(Number) as [number, number]);
-      const spots: [number, number, number][] = [];
-      for (let r = 0; r < RB_ROWS; r++)
-        for (let c = 0; c < RB_COLS; c++) {
-          if (!w.free(c, r)) continue;
-          spots.push([cells.filter(([x, y]) => Math.hypot(x - c, y - r) <= 2.2).length, c, r]);
-        }
-      return spots.sort((a, b) => b[0] - a[0]);
-    });
-    let next = 0;
-    for (let tick = 0; tick < 60 * 60 * 40 && w.lives > 0 && !w.won; tick++) {
-      if (tick % 30 === 0) {
-        for (let guard = 0; guard < 8; guard++) {
-          const low = [...w.towers].sort((a, b) => a.lvl - b.lvl)[0];
-          const grow = w.towers.length < 2 * w.cfg.map.paths.length || (low !== undefined && low.lvl >= 3);
-          if (grow && w.towers.length < maxTowers) {
-            const spots = perRoad[next % perRoad.length]!;
-            const spot = spots.find(([, c, r]) => w.free(c, r));
-            const kind = kinds[next % kinds.length]!;
-            if (spot && w.build(kind, spot[1], spot[2])) {
-              next++;
-              continue;
-            }
-            break;
-          }
-          const t = w.towers.filter((x) => x.lvl < 5).sort((a, b) => a.lvl - b.lvl)[0];
-          if (!t || !w.upgrade(t, 1)) break;
-        }
-        if (w.wave === 0) w.callWave();
-        // Spells: Gold Rush on cooldown, Meteor on the lead enemy in a crowd, Frost Nova near the gate.
-        w.cast(2);
-        const lead = [...w.enemies].sort((a, b) => b.d / w.roads[b.road]!.len - a.d / w.roads[a.road]!.len)[0];
-        if (lead && w.enemies.length >= 4) w.cast(0, lead.x, lead.y);
-        if (lead && lead.d / w.roads[lead.road]!.len > 0.75) w.cast(1);
-      }
-      w.step(1 / 60);
-    }
-  }
-
-
-  it("keeps every road on the grid and every blocked tile off the road", () => {
-    MAPS.forEach((m, i) => {
-      const road = roadCells(m);
-      expect(road.size).toBeGreaterThan(8);
-      for (const k of road) {
-        const [c, r] = k.split(",").map(Number) as [number, number];
-        expect(c >= 0 && c < RB_COLS && r >= 0 && r < RB_ROWS).toBe(true);
-      }
-      for (const k of blockedCells(m, i)) expect(road.has(k)).toBe(false);
-    });
+  it("deals the same run for the same seed", () => {
+    const a = fightRun(42);
+    const b = fightRun(42);
+    expect(a.fight!.faces).toEqual(b.fight!.faces);
+    expect(a.fight!.foe.id).toBe(b.fight!.foe.id);
   });
 
-  it("plays the same for the same seed", () => {
-    const a = new World(cfg(3, 42));
-    const b = new World(cfg(3, 42));
-    autoplay(a, ["archer", "cannon"], 4);
-    autoplay(b, ["archer", "cannon"], 4);
-    expect(a.snapshot()).toEqual(b.snapshot());
+  it("scores poker hands, and bigger hands hit harder", () => {
+    const r = fightRun(7);
+    const hit = (ns: number[]) => {
+      setFaces(r, ns);
+      return rbBestScore(r)!;
+    };
+    expect(hit([6, 6, 6, 2, 2]).hand).toBe("full");
+    expect(hit([1, 2, 3, 4, 5]).hand).toBe("large");
+    expect(hit([4, 4, 4, 4, 4]).hand).toBe("five");
+    expect(hit([4, 4, 4, 4, 4]).dmg).toBeGreaterThan(hit([6, 6, 6, 2, 2]).dmg);
+    expect(hit([6, 6, 6, 2, 2]).dmg).toBeGreaterThan(hit([6, 6, 3, 2, 1]).dmg);
   });
 
-  it("loses an undefended stage and wins the first stage with a simple build", () => {
-    const empty = new World(cfg(0));
-    empty.callWave();
-    for (let i = 0; i < 60 * 60 * 20 && empty.lives > 0 && !empty.won; i++) empty.step(1 / 60);
-    expect(empty.lives).toBe(0);
-    const w = new World(cfg(0));
-    autoplay(w, ["archer", "cannon", "frost", "arcane"], 8);
-    expect(w.won).toBe(true);
-    expect(w.lives).toBeGreaterThan(0);
+  it("keeps held dice through a reroll", () => {
+    const r = fightRun(11);
+    const f = r.fight!;
+    const before = f.faces.slice();
+    for (let i = 0; i < r.dice.length; i++) if (i !== 0) f.held[i] = false;
+    expect(rbToggleHold(r, 0) || f.chained === 0).toBe(true);
+    if (f.chained === 0) return;
+    expect(rbReroll(r, [])).toBe(true);
+    expect(f.faces[0]).toBe(before[0]);
   });
 
-  it("can win the last stage with a full build, and a weak build cannot", () => {
-    const last = MAPS.length - 1;
-    const strong = new World(cfg(last));
-    autoplay(strong, ["archer", "cannon", "frost", "arcane", "storm", "venom"], 12);
-    expect(strong.won).toBe(true);
-    const weak = new World(cfg(last));
-    autoplay(weak, ["archer"], 2);
-    expect(weak.won).toBe(false);
+  it("resumes a saved run exactly where it left off", () => {
+    const a = rbNewRun(99, "wanderer", 0);
+    for (let i = 0; i < 3 && a.phase === "doors"; i++) rbEnter(a, a.doors[0]!);
+    const b = JSON.parse(JSON.stringify(a)) as RbRun;
+    playOn(a);
+    playOn(b);
+    expect(b.score).toBe(a.score);
+    expect(b.phase).toBe(a.phase);
   });
 
-  it("restores a saved run at a wave break", () => {
-    const w = new World(cfg(2, 9));
-    let built = 0;
-    // Three towers beside the first road cells, so the first waves are held.
-    for (const k of roadCells(w.cfg.map)) {
-      const [c, r] = k.split(",").map(Number) as [number, number];
-      for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const)
-        if (built < 3 && w.free(c + dc, r + dr) && w.build(built === 1 ? "frost" : "archer", c + dc, r + dr)) built++;
-    }
-    w.callWave();
-    for (let i = 0; i < 60 * 60 * 5 && !(w.wave >= 2 && w.calm); i++) {
-      if (w.calm) w.callWave();
-      w.step(1 / 60);
-    }
-    expect(w.calm).toBe(true);
-    expect(w.lives).toBeGreaterThan(0);
-    const snap = w.snapshot();
-    const back = new World(cfg(2, 9));
-    back.restore(JSON.parse(JSON.stringify(snap)));
-    expect(back.snapshot()).toEqual(snap);
-    // The restored world plays on exactly like the original: same timer, same rolls.
-    for (const x of [w, back]) for (let i = 0; i < 60 * 40; i++) x.step(1 / 60);
-    expect(back.wave).toBe(w.wave);
-    expect({ ...back.snapshot(), time: 0 }).toEqual({ ...w.snapshot(), time: 0 });
-    expect(TOWERS.length).toBe(6);
+  it("can be won, and Peril makes it harder", () => {
+    const rate = (peril: number) => {
+      let won = 0;
+      for (let s = 1; s <= 150; s++) if (playRun(s * 7919, peril).phase === "won") won++;
+      return won / 150;
+    };
+    const easy = rate(0);
+    const hard = rate(10);
+    expect(easy).toBeGreaterThan(0.03);
+    expect(easy).toBeLessThan(0.6);
+    expect(hard).toBeLessThan(easy);
   });
 });
 

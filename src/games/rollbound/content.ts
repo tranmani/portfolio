@@ -1,0 +1,252 @@
+/**
+ * Rollbound data: hands, die faces, charms, potions, foes, bosses and shrines.
+ * Pure tables, no drawing and no state, so the rules and the tests share them.
+ */
+
+export type HandId = "high" | "pair" | "two" | "three" | "small" | "full" | "large" | "four" | "five";
+
+export interface Hand {
+  id: HandId;
+  name: string;
+  base: number;
+  mult: number;
+  /** What one Tome level adds. */
+  stepBase: number;
+  stepMult: number;
+  text: string;
+}
+
+export const HANDS: Hand[] = [
+  { id: "high", name: "High Die", base: 0, mult: 1, stepBase: 4, stepMult: 0.5, text: "No combo: your highest die" },
+  { id: "pair", name: "Pair", base: 2, mult: 1.5, stepBase: 3, stepMult: 0.5, text: "Two of a kind" },
+  { id: "two", name: "Two Pair", base: 5, mult: 1.5, stepBase: 4, stepMult: 0.5, text: "Two different pairs" },
+  { id: "three", name: "Three of a Kind", base: 8, mult: 2, stepBase: 5, stepMult: 0.5, text: "Three of a kind" },
+  { id: "small", name: "Small Straight", base: 12, mult: 2, stepBase: 5, stepMult: 0.5, text: "Four in a row" },
+  { id: "full", name: "Full House", base: 15, mult: 2.5, stepBase: 6, stepMult: 0.5, text: "Three of a kind and a pair" },
+  { id: "large", name: "Large Straight", base: 20, mult: 3, stepBase: 7, stepMult: 0.5, text: "Five in a row" },
+  { id: "four", name: "Four of a Kind", base: 25, mult: 3.5, stepBase: 8, stepMult: 1, text: "Four of a kind" },
+  { id: "five", name: "Five of a Kind", base: 40, mult: 5, stepBase: 10, stepMult: 1, text: "Five of a kind" },
+];
+
+export const handById = (id: HandId): Hand => HANDS.find((h) => h.id === id)!;
+
+export type Mod = "gold" | "fire" | "shield" | "wild" | "crit" | "heal" | "ice" | "rune";
+
+export interface ModInfo {
+  id: Mod;
+  name: string;
+  text: string;
+  color: string;
+  /** Darker shade for pips and outlines on that face. */
+  ink: string;
+}
+
+/** Face enchantments. Gold, Fire, Shield, Heal and Ice work when the face shows; Wild, Crit and Rune when it scores. */
+export const MODS: ModInfo[] = [
+  { id: "gold", name: "Gold face", text: "+3 gold when it shows at a strike", color: "#f4c542", ink: "#7a5600" },
+  { id: "fire", name: "Fire face", text: "+3 Burn on the foe when it shows", color: "#f07a3c", ink: "#6e2400" },
+  { id: "shield", name: "Shield face", text: "+5 Armor when it shows", color: "#5aa8e6", ink: "#123d66" },
+  { id: "heal", name: "Heal face", text: "+3 HP when it shows", color: "#6cc070", ink: "#1d5222" },
+  { id: "ice", name: "Ice face", text: "Chill: the foe's next attack deals 30% less", color: "#9fe3f0", ink: "#1f5c69" },
+  { id: "wild", name: "Wild face", text: "Counts as any number for combos", color: "#c58cf0", ink: "#4a1d70" },
+  { id: "crit", name: "Crit face", text: "Guaranteed crit when it scores", color: "#ef5b6b", ink: "#62101c" },
+  { id: "rune", name: "Rune face", text: "+1 mult when it scores", color: "#7d7bf0", ink: "#20206a" },
+];
+
+export const modInfo = (m: Mod): ModInfo => MODS.find((x) => x.id === m)!;
+
+export interface Charm {
+  id: string;
+  name: string;
+  text: string;
+  /** Common charms show in shops; rare ones come from elites and bosses. */
+  rare?: boolean;
+  /** Short mark drawn on the charm token. */
+  mark: string;
+  color: string;
+}
+
+export const CHARMS: Charm[] = [
+  { id: "whet", name: "Whetstone", text: "+10% Crit chance.", mark: "%", color: "#ef5b6b" },
+  { id: "spare", name: "Spare Hand", text: "+1 reroll every turn.", mark: "R", color: "#5aa8e6", rare: true },
+  { id: "sixth", name: "Sixth Die", text: "Roll a sixth die.", mark: "6", color: "#f4c542", rare: true },
+  { id: "fang", name: "Vampire Fang", text: "Heal 10% of strike damage, up to 6.", mark: "V", color: "#b0304a" },
+  { id: "thorns", name: "Thorn Mail", text: "When a foe hits you, it takes 4 damage.", mark: "T", color: "#6b8f3a" },
+  { id: "bulwark", name: "Bulwark", text: "Keep half your Armor between turns.", mark: "B", color: "#3d6fa8" },
+  { id: "piggy", name: "Piggy Bank", text: "After each fight, +1 gold per 5 you hold (max 6).", mark: "$", color: "#f08fb8" },
+  { id: "ember", name: "Ember Heart", text: "Burn deals double damage.", mark: "E", color: "#f07a3c" },
+  { id: "glass", name: "Glass Cannon", text: "+40% damage, -10 max HP.", mark: "G", color: "#9fe3f0", rare: true },
+  { id: "loaded", name: "Loaded Six", text: "Each scoring 6 adds +3 base.", mark: "6+", color: "#e9b53c" },
+  { id: "odd", name: "Odd Fellow", text: "Every scoring die odd: +2 mult.", mark: "1-3", color: "#c58cf0" },
+  { id: "even", name: "Even Keel", text: "Every scoring die even: +2 mult.", mark: "2-4", color: "#7d7bf0" },
+  { id: "twins", name: "Twin Talisman", text: "Pair and Two Pair: +1.5 mult.", mark: "II", color: "#f2c35c" },
+  { id: "edge", name: "Straight Edge", text: "Straights deal 50% more damage.", mark: "/", color: "#8fd18b" },
+  { id: "eye", name: "Third Eye", text: "Three, Full House, Four and Five of a Kind: +10 base.", mark: "III", color: "#6fc3dc" },
+  { id: "under", name: "Underdog", text: "High Die deals triple damage.", mark: "U", color: "#a07a5a" },
+  { id: "tower", name: "Tower Shield", text: "Shield faces give +3 more Armor.", mark: "S", color: "#5aa8e6" },
+  { id: "coin", name: "Lucky Coin", text: "Gold faces give +2 more gold.", mark: "C", color: "#f4c542" },
+  { id: "stand", name: "Last Stand", text: "Below 30% HP: +50% damage.", mark: "!", color: "#e0505a" },
+  { id: "gambit", name: "Opening Gambit", text: "Your first strike each fight deals double.", mark: "1st", color: "#f0a24b", rare: true },
+  { id: "patience", name: "Patience", text: "Each reroll you leave unused: +20% damage.", mark: "P", color: "#5fb58a" },
+  { id: "berserk", name: "Berserker", text: "+1 mult per 10 HP missing.", mark: "Z", color: "#b0304a" },
+  { id: "frost", name: "Frostbite", text: "Chilled foes take 25% more damage.", mark: "F", color: "#9fe3f0" },
+  { id: "midas", name: "Golden Touch", text: "+1 base per 10 gold you hold (max +10).", mark: "M", color: "#e9b53c" },
+  { id: "echo", name: "Echo Bell", text: "15% chance a strike hits twice.", mark: "))", color: "#c58cf0", rare: true },
+];
+
+export const charmById = (id: string): Charm | undefined => CHARMS.find((c) => c.id === id);
+export const MAX_CHARMS = 6;
+
+export interface Potion {
+  id: string;
+  name: string;
+  text: string;
+  color: string;
+}
+
+export const POTIONS: Potion[] = [
+  { id: "heal", name: "Healing Draught", text: "+15 HP.", color: "#6cc070" },
+  { id: "sharp", name: "Keen Oil", text: "Your next strike crits.", color: "#ef5b6b" },
+  { id: "sand", name: "Hourglass Sand", text: "+2 rerolls this turn.", color: "#f2c35c" },
+  { id: "flask", name: "Fire Flask", text: "+8 Burn on the foe.", color: "#f07a3c" },
+  { id: "iron", name: "Iron Skin", text: "+12 Armor.", color: "#5aa8e6" },
+];
+
+export const potionById = (id: string): Potion | undefined => POTIONS.find((p) => p.id === id);
+
+export type IntentKind = "attack" | "guard" | "buff" | "jinx" | "heal" | "burn";
+
+/** A foe move. n is damage, guard, strength, heal or burn; hits repeats an attack. */
+export interface Intent {
+  kind: IntentKind;
+  n: number;
+  hits?: number;
+}
+
+export type Shape = "blob" | "rat" | "bat" | "shroom" | "ogre" | "bones" | "golem" | "wisp" | "cultist" | "blades" | "wraith" | "drake" | "acolyte" | "gargoyle" | "knight" | "warden" | "mirror" | "king";
+
+export interface FoeDef {
+  id: string;
+  name: string;
+  shape: Shape;
+  color: string;
+  hp: number;
+  armor?: number;
+  /** Moves in order; the foe repeats the list. */
+  moves: Intent[];
+  elite?: boolean;
+  boss?: string;
+}
+
+/** Act 1 to 3 foes. Numbers are act 1 strength; later acts and Endless scale them. */
+export const FOES: FoeDef[][] = [
+  [
+    { id: "slime", name: "Moss Slime", shape: "blob", color: "#7cc46a", hp: 85, moves: [{ kind: "attack", n: 6 }, { kind: "attack", n: 8 }, { kind: "guard", n: 6 }] },
+    { id: "rat", name: "Rat Squire", shape: "rat", color: "#a58a6a", hp: 76, moves: [{ kind: "attack", n: 4, hits: 2 }, { kind: "attack", n: 9 }] },
+    { id: "bat", name: "Dusk Bats", shape: "bat", color: "#7a5aa8", hp: 70, moves: [{ kind: "attack", n: 3, hits: 3 }, { kind: "jinx", n: 1 }] },
+    { id: "shroom", name: "Spore Cap", shape: "shroom", color: "#e0705a", hp: 95, moves: [{ kind: "burn", n: 3 }, { kind: "attack", n: 7 }, { kind: "heal", n: 8 }] },
+  ],
+  [
+    { id: "bones", name: "Rattlebones", shape: "bones", color: "#e8e0c8", hp: 240, moves: [{ kind: "attack", n: 11 }, { kind: "guard", n: 10 }, { kind: "attack", n: 6, hits: 2 }] },
+    { id: "golem", name: "Clay Golem", shape: "golem", color: "#b08060", hp: 290, armor: 3, moves: [{ kind: "guard", n: 14 }, { kind: "attack", n: 16 }] },
+    { id: "wisp", name: "Hex Wisp", shape: "wisp", color: "#8fd0f0", hp: 205, moves: [{ kind: "jinx", n: 1 }, { kind: "attack", n: 9 }, { kind: "burn", n: 4 }] },
+    { id: "cultist", name: "Dice Cultist", shape: "cultist", color: "#a04a6a", hp: 220, moves: [{ kind: "buff", n: 3 }, { kind: "attack", n: 8 }, { kind: "attack", n: 10 }] },
+  ],
+  [
+    { id: "wraith", name: "Pale Wraith", shape: "wraith", color: "#b8c8e8", hp: 520, moves: [{ kind: "attack", n: 9, hits: 2 }, { kind: "jinx", n: 1 }, { kind: "attack", n: 16 }] },
+    { id: "drake", name: "Ember Drake", shape: "drake", color: "#e06040", hp: 580, moves: [{ kind: "burn", n: 6 }, { kind: "attack", n: 18 }, { kind: "guard", n: 14 }] },
+    { id: "acolyte", name: "Grave Acolyte", shape: "acolyte", color: "#6a8a5a", hp: 480, moves: [{ kind: "heal", n: 18 }, { kind: "attack", n: 14 }, { kind: "buff", n: 4 }] },
+    { id: "gargoyle", name: "Gargoyle", shape: "gargoyle", color: "#8a8a9a", hp: 610, armor: 6, moves: [{ kind: "guard", n: 20 }, { kind: "attack", n: 22 }] },
+  ],
+];
+
+export const ELITES: FoeDef[] = [
+  { id: "ogre", name: "Bridge Ogre", shape: "ogre", color: "#8aa060", hp: 170, armor: 2, elite: true, moves: [{ kind: "attack", n: 14 }, { kind: "buff", n: 2 }, { kind: "attack", n: 5, hits: 3 }] },
+  { id: "blades", name: "Twin Blades", shape: "blades", color: "#c0c8d8", hp: 420, elite: true, moves: [{ kind: "attack", n: 7, hits: 3 }, { kind: "guard", n: 12 }, { kind: "buff", n: 3 }] },
+  { id: "knight", name: "Thorn Knight", shape: "knight", color: "#5a7a4a", hp: 860, armor: 5, elite: true, moves: [{ kind: "attack", n: 20 }, { kind: "burn", n: 6 }, { kind: "attack", n: 11, hits: 2 }, { kind: "guard", n: 18 }] },
+];
+
+export interface BossRule {
+  id: string;
+  name: string;
+  text: string;
+}
+
+export const BOSS_RULES: BossRule[] = [
+  { id: "chain", name: "Chains", text: "After each first roll, your highest die is chained: it cannot be rerolled." },
+  { id: "mirror", name: "Mirror", text: "Pair and Two Pair deal half damage." },
+  { id: "hollow", name: "Hollow", text: "One fewer reroll each turn, and the boss heals 4% of its HP every turn." },
+  { id: "thorny", name: "Thorns", text: "Every strike costs you 2 HP." },
+  { id: "fog", name: "Fog", text: "Face enchantments do nothing." },
+  { id: "tithe", name: "Tithe", text: "Each turn the boss takes 2 of your gold and gains 1 Armor per gold." },
+];
+
+export const ruleById = (id: string): BossRule | undefined => BOSS_RULES.find((r) => r.id === id);
+
+export const BOSSES: FoeDef[] = [
+  { id: "warden", name: "The Warden", shape: "warden", color: "#c08a3a", hp: 300, armor: 2, boss: "chain", moves: [{ kind: "attack", n: 10 }, { kind: "guard", n: 14 }, { kind: "attack", n: 5, hits: 3 }, { kind: "buff", n: 2 }] },
+  { id: "mirror", name: "Mirror Mage", shape: "mirror", color: "#8fd0f0", hp: 600, armor: 3, boss: "mirror", moves: [{ kind: "jinx", n: 1 }, { kind: "attack", n: 15 }, { kind: "burn", n: 5 }, { kind: "attack", n: 7, hits: 3 }] },
+  { id: "king", name: "The Hollow King", shape: "king", color: "#9a7ad0", hp: 1150, armor: 5, boss: "hollow", moves: [{ kind: "attack", n: 20 }, { kind: "buff", n: 3 }, { kind: "attack", n: 9, hits: 3 }, { kind: "guard", n: 30 }, { kind: "burn", n: 6 }] },
+];
+
+/** Rooms a door can lead to. */
+export type Room = "fight" | "elite" | "shop" | "rest" | "shrine" | "boss";
+
+export const ROOM_INFO: Record<Room, { name: string; text: string }> = {
+  fight: { name: "Fight", text: "A foe. Gold and a reward." },
+  elite: { name: "Elite", text: "A tough foe. More gold and a charm." },
+  shop: { name: "Shop", text: "Spend gold on charms, faces and Tomes." },
+  rest: { name: "Campfire", text: "Heal 30% HP, or upgrade a die." },
+  shrine: { name: "Shrine", text: "A choice with a price." },
+  boss: { name: "Boss", text: "The guardian of this act." },
+};
+
+/** Rooms per act: five picks through doors, then the boss. */
+export const ROOMS_PER_ACT = 6;
+export const ACTS = 3;
+
+export const PERIL_RULES = [
+  "Normal",
+  "Foes have 10% more HP",
+  "Shop prices +15%",
+  "Foes hit 10% harder",
+  "Start with 8 less max HP",
+  "Elites appear more often",
+  "Campfires heal 20%, not 30%",
+  "Foes have 15% more HP again",
+  "Two potion slots, not three",
+  "Foes start each fight with Guard",
+  "Bosses have 25% more HP",
+];
+export const MAX_PERIL = PERIL_RULES.length - 1;
+
+export interface Shrine {
+  id: string;
+  name: string;
+  text: string;
+}
+
+export const SHRINES: Shrine[] = [
+  { id: "altar", name: "Gambler's Altar", text: "A stone hand holds out a charm. It asks for blood." },
+  { id: "fountain", name: "Quiet Fountain", text: "Clear water in a ring of old dice." },
+  { id: "forge", name: "Pip Forge", text: "An anvil, still warm, sized for dice." },
+  { id: "purse", name: "Lost Purse", text: "A fat purse by the road. Its owner may come looking." },
+  { id: "scribe", name: "Wandering Scribe", text: "A scribe offers to bind a Tome, for a price." },
+];
+
+/** Starting kits. The first is open from the start; each other one opens with an achievement. */
+export interface Kit {
+  id: string;
+  name: string;
+  text: string;
+  /** Achievement id that opens it. */
+  feat?: string;
+}
+
+export const KITS: Kit[] = [
+  { id: "wanderer", name: "Wanderer", text: "60 HP, five plain dice and a Healing Draught." },
+  { id: "smith", name: "Smith", text: "55 HP and 30 gold. Two loaded dice: their 1 is a second 6.", feat: "warden" },
+  { id: "mystic", name: "Mystic", text: "50 HP. Two dice have a Wild face, one a Rune face.", feat: "mirror" },
+  { id: "knight", name: "Knight", text: "70 HP, three Shield faces and Bulwark, but no base Crit.", feat: "king" },
+  { id: "gambler", name: "Gambler", text: "45 HP, no gold, a Spare Hand and a Crit face.", feat: "five" },
+];

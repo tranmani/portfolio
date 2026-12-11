@@ -14,7 +14,8 @@
     { "source": "/experience", "destination": "/#experience", "permanent": true },
     { "source": "/contact", "destination": "/#contact", "permanent": true },
     { "source": "/stack", "destination": "/#work", "permanent": true },
-    { "source": "/games/orbit-leap", "destination": "/games/rune-bastion", "permanent": true }
+    { "source": "/games/orbit-leap", "destination": "/games/rollbound", "permanent": true },
+    { "source": "/games/rune-bastion", "destination": "/games/rollbound", "permanent": true }
   ],
   "headers": [
     {

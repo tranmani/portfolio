@@ -16,7 +16,7 @@ const require = createRequire(import.meta.url);
 const axePath = require.resolve("axe-core/axe.min.js");
 const axeSource = await readFile(axePath, "utf8");
 
-const ROUTES = ["/", "/cv", "/games", "/games/lantern-night", "/games/deepwell", "/games/bloom-drop", "/games/petal-grid", "/games/rune-bastion", "/games/brickwild"];
+const ROUTES = ["/", "/cv", "/games", "/games/lantern-night", "/games/deepwell", "/games/bloom-drop", "/games/petal-grid", "/games/rollbound", "/games/brickwild"];
 const TYPES = {
   ".html": "text/html",
   ".css": "text/css",
