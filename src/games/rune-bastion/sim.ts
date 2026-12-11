@@ -52,6 +52,8 @@ export class World {
   countdown = -1;
   /** Seconds the field has been clear of enemies, shells, meteors and burning ground. */
   settle = 0;
+  /** Early-call bonus promised when Next Wave was pressed while shells landed; paid by the next call. */
+  quote = 0;
   queue: Spawn[] = [];
   waveClock = 0;
   time = 0;
@@ -193,18 +195,23 @@ export class World {
 
   /** Gold for calling the next wave now instead of waiting. */
   earlyBonus(): number {
-    if (this.wave === 0 || this.countdown <= 0 || this.queue.length) return 0;
-    return Math.round(this.countdown * (2 + this.wave * 0.2));
+    if (this.wave === 0 || this.queue.length) return 0;
+    return Math.max(this.quote, this.countdown > 0 ? Math.round(this.countdown * (2 + this.wave * 0.2)) : 0);
   }
 
   canCall(): boolean {
     return this.wave < this.total && this.queue.length === 0 && this.lives > 0;
   }
 
-  /** Starts the next wave. `quoted` is a bonus already promised on the button, for calls queued while shells land. */
-  callWave(quoted = 0): void {
+  /** Holds the bonus shown right now for a call that must wait for the field to clear. */
+  promise(): void {
+    this.quote = this.earlyBonus();
+  }
+
+  callWave(): void {
     if (!this.canCall()) return;
-    const bonus = Math.max(quoted, this.earlyBonus());
+    const bonus = this.earlyBonus();
+    this.quote = 0;
     if (bonus > 0) {
       this.gold += bonus;
       this.score += bonus * 2;
@@ -821,6 +828,7 @@ export class World {
       time: Math.round(this.time),
       countdown: this.countdown,
       settle: this.settle,
+      quote: this.quote,
       rng: this.rng.s,
     };
   }
@@ -871,6 +879,7 @@ export class World {
     const cd = Number(s.countdown);
     this.countdown = this.wave > 0 ? (Number.isFinite(cd) && cd >= 0 ? Math.min(14, cd) : 14) : -1;
     this.settle = num(s.settle, 0, 60);
+    this.quote = num(s.quote, 0, 1e5) | 0;
     if (Number.isFinite(s.rng)) this.rng.s = (s.rng as number) >>> 0;
   }
 }

@@ -72,10 +72,10 @@ let kcur: { c: number; r: number } | null = null;
 /** Highest wave already counted in the journal for this run. */
 let counted = 0;
 /**
- * Next Wave was pressed while the last shells landed: the gold bonus the button
- * showed, or null when nothing is queued. The wave starts once the break is saved.
+ * Next Wave was pressed while the last shells landed. The world holds the quoted
+ * bonus (saved with the checkpoint); the wave starts once the break is saved.
  */
-let callSoon: number | null = null;
+let callSoon = false;
 let btns: Btn[] = [];
 let clock = 0;
 /** Painted ground for the current map at the current scale. */
@@ -145,7 +145,7 @@ function start(m: Mode, r: RunCfg, snap?: Snapshot): void {
   dirty = !snap;
   wasCalm = true;
   counted = world.wave;
-  callSoon = null;
+  callSoon = false;
   kcur = null;
   pendingKills = 0;
   ui.armed = null;
@@ -531,7 +531,11 @@ function press(id: string): void {
   if (id === "wave") {
     // Right after the last kill, shells may still be landing: wait for the break and
     // its save, then start the wave.
-    if (w.canCall() && !w.enemies.length && !w.calm) callSoon = w.earlyBonus();
+    if (w.canCall() && !w.enemies.length && !w.calm) {
+      // Keep the first quote: a repeat press while queued changes nothing.
+      if (!callSoon) w.promise();
+      callSoon = true;
+    }
     else if (w.canCall()) {
       w.callWave();
       dirty = false;
@@ -788,9 +792,9 @@ function update(dt: number): void {
     dirty = false;
     persist();
   }
-  if (calm && callSoon !== null) {
-    w.callWave(callSoon);
-    callSoon = null;
+  if (calm && callSoon) {
+    callSoon = false;
+    w.callWave();
   }
   if (w.gold >= 1500) journal.check(sh, ctx(false));
 }
