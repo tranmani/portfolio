@@ -6,7 +6,7 @@ import { load, save, remove, buzz } from "../core/store";
 import { tone, chime, noise } from "../core/audio";
 import { best } from "../core/scores";
 import { forControl, pointer } from "../core/input";
-import { shell, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, renderPageBoards, toast, focusStage, type Mode } from "../core/ui";
+import { shell, boot, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, renderPageBoards, toast, focusStage, type Mode } from "../core/ui";
 import {
   COLS,
   ROWS,
@@ -918,5 +918,5 @@ function render(): boolean {
 }
 
 renderPageBoards(GAME, info.modes);
-showMenu();
+boot(sh, showMenu);
 void loadArt().then(() => loop.wake());

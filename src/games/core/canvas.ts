@@ -156,6 +156,23 @@ export function shortNum(n: number): string {
   return `${(n / 1e6).toFixed(n < 1e7 ? 2 : 1)}M`;
 }
 
+/**
+ * Loads and decodes every picture, calling onEach as each one settles. Decoding up front means
+ * the first frame that draws a picture does not stall on it. Never rejects.
+ */
+export function preloadEach(urls: readonly string[], onEach: () => void): Promise<void> {
+  return Promise.all(
+    urls.map((u) =>
+      preload([u])
+        .then(() => {
+          const im = pics.get(u);
+          return im && im.naturalWidth > 0 && im.decode ? im.decode().catch(() => undefined) : undefined;
+        })
+        .then(onEach),
+    ),
+  ).then(() => undefined);
+}
+
 /** Starts loading pictures and resolves when all have loaded or failed. */
 export function preload(urls: readonly string[]): Promise<void> {
   return Promise.all(

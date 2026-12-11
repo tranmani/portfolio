@@ -8,7 +8,7 @@ import { best } from "../core/scores";
 import { forControl, pointer } from "../core/input";
 import { Journal } from "../core/journal";
 import { GARDENS, GOLD, garden, goldLeft, starsFor, FEATS, RECORDS, type Ctx } from "./trail";
-import { shell, h, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, renderPageBoards, toast, focusStage, type Mode, type Action } from "../core/ui";
+import { shell, boot, h, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, renderPageBoards, toast, focusStage, type Mode, type Action } from "../core/ui";
 import { N, type Grid, type Piece, type Cells, emptyGrid, size, rotate, fits, fitsAnywhere, fitsTurned, place, gain, deal, isEmpty, makePiece } from "./logic";
 import { Fx } from "../core/fx";
 import { backdrop, loadArt, tileArt } from "./paint";
@@ -980,5 +980,5 @@ function render(): boolean {
 }
 
 renderPageBoards(GAME, BOARD_MODES);
-showMenu();
+boot(sh, showMenu);
 void loadArt().then(() => layout(view));

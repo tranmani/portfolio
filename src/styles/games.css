@@ -771,3 +771,44 @@ html.gx-immersive .gx-stage {
 .gx[data-game="deepwell"] .gx-toast {
   top: 4.2rem;
 }
+
+/* Loading screen: in the page HTML so it shows before any script runs (see boot in core/ui.ts).
+   It fades in late, so a cached visit goes straight to the menu without a flash. */
+.gx-loading {
+  animation: gx-load-in 0.3s ease 0.25s both;
+}
+.gx-load-title {
+  margin: 0 0 0.9rem;
+}
+.gx-meter {
+  height: 0.7rem;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.14);
+  border: 1px solid currentColor;
+  overflow: hidden;
+}
+.gx-meter span {
+  display: block;
+  height: 100%;
+  width: var(--p, 4%);
+  min-width: 4%;
+  border-radius: inherit;
+  background: currentColor;
+  transition: width 0.2s ease;
+}
+@keyframes gx-load-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gx-loading {
+    animation: none;
+  }
+  .gx-meter span {
+    transition: none;
+  }
+}

@@ -6,7 +6,7 @@ import { load, save, remove, buzz } from "../core/store";
 import { tone, chime, noise } from "../core/audio";
 import { best } from "../core/scores";
 import { forControl, pointer } from "../core/input";
-import { shell, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, recordRun, renderPageBoards, toast, focusStage, type EndOpts, type Mode } from "../core/ui";
+import { shell, boot, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, recordRun, renderPageBoards, toast, focusStage, type EndOpts, type Mode } from "../core/ui";
 import type { Result } from "../core/scores";
 import { FEATS, HEROES, MAX_PRESSURE, MONS } from "./content";
 import { DIRS, GH, GW, bfs, idx, monAt, type Ev, type Phase, type Run } from "./state";
@@ -530,5 +530,5 @@ window.addEventListener("keydown", (e) => {
 
 // ---- Start ----
 renderPageBoards(GAME, info.modes);
-showMenu();
+boot(sh, showMenu);
 

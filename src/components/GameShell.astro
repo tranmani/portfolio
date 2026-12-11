@@ -3,6 +3,8 @@ import Postcards from "../layouts/Postcards.astro";
 import GameArt from "./GameArt.astro";
 import { games, type GameInfo } from "../games/catalog";
 import { site } from "../lib/site";
+import { readdirSync } from "node:fs";
+import { publicDir } from "astro:config/server";
 import "../styles/games.css";
 import "../styles/game-skins.css";
 
@@ -16,6 +18,16 @@ interface Props {
 }
 const { game } = Astro.props;
 const others = games.filter((g) => g.slug !== game.slug);
+// Every picture the game can show, read at build time, so the game can load (and decode) all of
+// it behind the loading screen instead of art popping in mid-run. Menu cover first.
+const cover = `/games/covers/${game.slug}-s.webp`;
+let files: string[] = [];
+try {
+  files = readdirSync(new URL(`games/${game.slug}/`, publicDir)).filter((f) => f.endsWith(".webp")).sort();
+} catch {
+  files = [];
+}
+const assets = JSON.stringify([cover, ...files.map((f) => `/games/${game.slug}/${f}`)]);
 const schema = {
   "@context": "https://schema.org",
   "@type": "VideoGame",
@@ -34,7 +46,7 @@ const schema = {
 
 <Postcards title={`${game.title} - free ${game.genre.toLowerCase()} game | ${site.name}`} description={game.description} schema={[schema]}>
   <main id="main" class="gx-page">
-    <section class="gx" data-game={game.slug} data-title={game.title} aria-labelledby="gx-title">
+    <section class="gx" data-game={game.slug} data-title={game.title} data-assets={assets} aria-labelledby="gx-title">
       <div class="gx-bar">
         <a class="gx-back" href="/games">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg>
@@ -51,8 +63,11 @@ const schema = {
       <div class="gx-stage" style={`--hue: ${game.hue}`}>
         <canvas class="gx-canvas" role="img" aria-label={game.canvasLabel}></canvas>
         <div class="gx-overlay">
-          <div class="gx-panel" role="dialog" aria-labelledby="gx-title">
-            <p class="gx-blurb">Loading {game.title}...</p>
+          <div class="gx-panel gx-loading" role="dialog" aria-labelledby="gx-title">
+            <img class="gx-hero" src={cover} alt="" width="600" height="400" decoding="async" fetchpriority="high" />
+            <p class="gx-kicker">Loading</p>
+            <p class="gx-h gx-load-title">{game.title}</p>
+            <div class="gx-meter" role="progressbar" aria-label="Loading game art" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span></span></div>
             <noscript><p class="gx-blurb">This game needs JavaScript to run.</p></noscript>
           </div>
         </div>

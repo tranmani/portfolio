@@ -1,7 +1,7 @@
 import { getBoard, findEntry, rename, submit, playerName, addStats, type Result } from "./scores";
 import { settings, setSettings } from "./store";
 import { unlock, chime } from "./audio";
-import { shortNum } from "./canvas";
+import { preloadEach, shortNum } from "./canvas";
 import { todayKey } from "./rng";
 
 /**
@@ -44,6 +44,40 @@ export function h<K extends keyof HTMLElementTagNameMap>(
   if (attrs) for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
   for (const c of children) if (c) el.append(c);
   return el;
+}
+
+/**
+ * Shows the loading screen (already in the page HTML) until every picture of this game is loaded
+ * and decoded and the web fonts are ready. Gives up waiting after 12 s on a very slow network; the
+ * rest keeps loading in the background and the game draws simple shapes until it arrives.
+ */
+export function boot(sh: Shell, show: () => void): void {
+  const root = sh.stage.closest<HTMLElement>("[data-game]");
+  let urls: string[] = [];
+  try {
+    const list: unknown = JSON.parse(root?.dataset.assets ?? "[]");
+    if (Array.isArray(list)) urls = list.filter((u): u is string => typeof u === "string");
+  } catch {
+    urls = [];
+  }
+  const meter = sh.panel.querySelector<HTMLElement>(".gx-meter");
+  let done = 0;
+  const step = () => {
+    done++;
+    if (!meter) return;
+    const p = Math.round((done / Math.max(1, urls.length)) * 100);
+    meter.style.setProperty("--p", `${p}%`);
+    meter.setAttribute("aria-valuenow", String(p));
+  };
+  const fonts = document.fonts ? document.fonts.ready.then(() => undefined, () => undefined) : Promise.resolve();
+  const all = Promise.all([preloadEach(urls, step), fonts]).then(() => undefined);
+  void Promise.race([all, new Promise<void>((ok) => setTimeout(ok, 12000))]).then(() => {
+    // A player who tabbed away from the loader (to the sound button, a link below) keeps that focus.
+    const was = document.activeElement;
+    const moved = was instanceof HTMLElement && was !== document.body && !sh.panel.contains(was);
+    show();
+    if (moved && was.isConnected) was.focus({ preventScroll: true });
+  });
 }
 
 export function shell(): Shell {
@@ -206,6 +240,7 @@ export function showPanel(sh: Shell, o: PanelOpts): void {
     ...(o.body ?? []),
     h("div", { class: o.grid ? "gx-acts gx-grid" : "gx-acts" }, ...o.actions.map(button)),
   ];
+  sh.panel.classList.remove("gx-loading");
   sh.panel.replaceChildren(...kids.filter((k): k is Node | string => !!k));
   sh.panel.setAttribute("aria-labelledby", id);
   sh.overlay.hidden = false;
