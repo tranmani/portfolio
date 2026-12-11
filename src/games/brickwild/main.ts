@@ -11,10 +11,9 @@ import { shell, boot, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, 
 import {
   W,
   H,
-  BCOLS,
-  BW,
-  BH,
   TOP,
+  grid as G,
+  setGrid,
   type Brick,
   type Drop,
   type Levels,
@@ -143,11 +142,12 @@ function fresh(m: Mode, ht = 0): void {
 function beginStage(): void {
   live = true;
   persist();
+  setGrid(stage);
   bricks = makeStage(runSeed === undefined ? rng : new Rand(hashString(`${runSeed}:${stage}`)), stage);
   hardenWall(bricks, new Rand(hashString(`${runSeed ?? 0}:${stage}:heat${heat}`)), heat);
   hurt = false;
   grid = [];
-  for (const b of bricks) grid[b.r * BCOLS + b.c] = b;
+  for (const b of bricks) grid[b.r * G.cols + b.c] = b;
   boss = isBoss(stage) ? { kind: bossKind(stage), x: W / 2 - 60, y: TOP + 6, w: 120, h: 38, hp: Math.round(bossHp(stage) * heatBossHp(heat)), max: Math.round(bossHp(stage) * heatBossHp(heat)), vx: 40 + stage * 3, flash: 0, shoot: 2.5 } : null;
   shots = [];
   falls = [];
@@ -266,7 +266,7 @@ function stageClear(): void {
     hearts++;
     toast(sh, `Boss defeated! +${bonus} and 1UP`, 1800);
   } else toast(sh, `Stage clear +${bonus}`, 1400);
-  for (const b of bricks) if (b.hp > 0) burst(b.c * BW + BW / 2, b.r * BH + TOP + BH / 2, 6, COLORS[b.c % COLORS.length]!);
+  for (const b of bricks) if (b.hp > 0) burst(b.c * G.bw + G.bw / 2, b.r * G.bh + TOP + G.bh / 2, 6, COLORS[b.c % COLORS.length]!);
   record(stage);
   persist(true);
 }
@@ -458,8 +458,8 @@ function burst(x: number, y: number, n: number, color: string, speed = 120): voi
 }
 
 function brickAt(c: number, r: number): Brick | null {
-  if (c < 0 || c >= BCOLS || r < 0) return null;
-  const b = grid[r * BCOLS + c];
+  if (c < 0 || c >= G.cols || r < 0) return null;
+  const b = grid[r * G.cols + c];
   return b && b.hp > 0 ? b : null;
 }
 
@@ -467,8 +467,8 @@ function damage(b: Brick, n: number, depth = 0): boolean {
   if (b.hp <= 0) return false;
   b.hp = Math.max(0, b.hp - n);
   b.flash = 0.12;
-  const x = b.c * BW + BW / 2;
-  const y = b.r * BH + TOP + BH / 2;
+  const x = b.c * G.bw + G.bw / 2;
+  const y = b.r * G.bh + TOP + G.bh / 2;
   if (b.hp > 0) {
     tone(b.kind === "steel" ? 880 : 640, 0.04, { type: "square", vol: 0.04, vary: 0.05 });
     return false;
@@ -490,9 +490,11 @@ function damage(b: Brick, n: number, depth = 0): boolean {
     noise(0.25, 0.12, 900);
     burst(x, y, 14, "#ffb35c", 200);
     fx.burst(x, y, 10, "#ffb35c", { speed: 90, kind: 1, size: 5, life: 0.5 });
-    fx.ring(x, y, "#ffd08a", BW * 1.6, 0.35, 3);
-    for (let dc = -1; dc <= 1; dc++)
-      for (let dr = -1; dr <= 1; dr++) {
+    // The blast covers about the same area on every grid: two cells each way once bricks are small.
+    const reach = G.cols >= 18 ? 2 : 1;
+    fx.ring(x, y, "#ffd08a", G.bw * (0.6 + reach), 0.35, 3);
+    for (let dc = -reach; dc <= reach; dc++)
+      for (let dr = -reach; dr <= reach; dr++) {
         const nb = brickAt(b.c + dc, b.r + dr);
         if (nb) damage(nb, nb.kind === "steel" ? 2 : 99, depth + 1);
       }
@@ -625,17 +627,17 @@ function moveBall(b: Ball, dt: number): boolean {
       }
     }
     // Bricks: check the cells around the ball and react to the closest hit.
-    const c0 = Math.floor((b.x - BALL_R) / BW);
-    const c1 = Math.floor((b.x + BALL_R) / BW);
-    const r0 = Math.floor((b.y - BALL_R - TOP) / BH);
-    const r1 = Math.floor((b.y + BALL_R - TOP) / BH);
+    const c0 = Math.floor((b.x - BALL_R) / G.bw);
+    const c1 = Math.floor((b.x + BALL_R) / G.bw);
+    const r0 = Math.floor((b.y - BALL_R - TOP) / G.bh);
+    const r1 = Math.floor((b.y + BALL_R - TOP) / G.bh);
     let hit: Brick | null = null;
     let hn: [number, number] | null = null;
     for (let r = r0; r <= r1; r++)
       for (let c = c0; c <= c1; c++) {
         const br = brickAt(c, r);
         if (!br) continue;
-        const nrm = hitBox(b.x, b.y, BALL_R, c * BW, r * BH + TOP, BW, BH);
+        const nrm = hitBox(b.x, b.y, BALL_R, c * G.bw, r * G.bh + TOP, G.bw, G.bh);
         if (nrm && !hit) {
           hit = br;
           hn = nrm;
@@ -726,9 +728,13 @@ function update(dt: number): void {
   }
   for (let i = shots.length - 1; i >= 0; i--) {
     const s = shots[i]!;
+    const from = s.y;
     s.y -= 620 * dt;
     let gone = s.y < WALL_TOP;
-    const br = brickAt(Math.floor(s.x / BW), Math.floor((s.y - TOP) / BH));
+    // A shot can cross more than one short row per tick: check each row it passed, nearest first.
+    let br: Brick | null = null;
+    const col = Math.floor(s.x / G.bw);
+    for (let r = Math.floor((from - TOP) / G.bh); r >= Math.floor((s.y - TOP) / G.bh) && !br; r--) br = brickAt(col, r);
     if (br) {
       damage(br, 1);
       gone = true;
@@ -837,22 +843,23 @@ function render(): boolean {
   // Bricks drop in row by row when a wall appears.
   for (const b of bricks) {
     if (b.hp <= 0) continue;
-    const k = Math.max(0, Math.min(1, (enterT - b.r * 0.035) / 0.28));
+    const k = Math.max(0, Math.min(1, (enterT - b.r * G.bh * 0.0023) / 0.28));
     if (k <= 0) continue;
-    const x = b.c * BW;
-    const y = b.r * BH + TOP - (1 - k) * (1 - k) * 36;
+    const x = b.c * G.bw;
+    const y = b.r * G.bh + TOP - (1 - k) * (1 - k) * 36;
     if (k < 1) c.globalAlpha = k;
-    c.drawImage(spriteFor(b), x, y, BW, BH);
+    c.drawImage(spriteFor(b), x, y, G.bw, G.bh);
     c.globalAlpha = 1;
     if (b.flash > 0) {
       c.fillStyle = `rgba(255,255,255,${Math.min(0.7, b.flash * 6)})`;
-      c.fillRect(x + 1, y + 1, BW - 2, BH - 2);
+      c.fillRect(x + 1, y + 1, G.bw - 2, G.bh - 2);
     }
-    if (b.kind === "plain" && b.hp > 1) {
+    // Small bricks show their HP by shade only; a number would not fit.
+    if (b.kind === "plain" && b.hp > 1 && G.bh >= 11) {
       c.fillStyle = "rgba(40,20,10,0.55)";
       c.font = `800 9px Nunito, system-ui, sans-serif`;
       c.textAlign = "center";
-      c.fillText(String(b.hp), x + BW / 2, y + BH / 2 + 1);
+      c.fillText(String(b.hp), x + G.bw / 2, y + G.bh / 2 + 1);
     }
   }
 

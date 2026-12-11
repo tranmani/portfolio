@@ -5,7 +5,7 @@ import { COLS, ROWS, WEED, drop, emptyBoard, makeTile, sprout, step, weeds } fro
 import { N } from "../src/games/petal-grid/logic";
 import { GARDENS, GOLD, garden, goldLeft, starsFor } from "../src/games/petal-grid/trail";
 import { hardenWall, heatHearts } from "../src/games/brickwild/heat";
-import { makeStage } from "../src/games/brickwild/levels";
+import { gridFor, makeStage } from "../src/games/brickwild/levels";
 import { newRun } from "../src/games/deepwell/logic";
 import { newWorld, step as simStep } from "../src/games/lantern-night/sim";
 import { COLS as RB_COLS, ROWS as RB_ROWS, MAPS, TOWERS, roadCells, blockedCells, type TowerKind } from "../src/games/rune-bastion/content";
@@ -93,6 +93,26 @@ describe("Brickwild heat", () => {
       if (base[i]!.kind !== "gold") expect(b.hp).toBeGreaterThan(base[i]!.hp);
     });
     expect(heatHearts(5)).toBe(2);
+  });
+});
+
+describe("Brickwild walls", () => {
+  it("grow into more, smaller bricks as the stages go up", () => {
+    expect(gridFor(1).cols).toBe(12);
+    expect(gridFor(30).cols).toBe(24);
+    expect(gridFor(30).bw).toBeLessThan(gridFor(1).bw);
+    // Averaged over seeds, since each wall picks a pattern that cuts its own holes.
+    const count = (stage: number) => [1, 2, 3, 4, 5, 6, 7, 8].reduce((n, s) => n + makeStage(new Rand(s), stage).length, 0);
+    expect(count(24)).toBeGreaterThan(count(2) * 3);
+    for (const stage of [1, 7, 13, 26, 40]) {
+      const g = gridFor(stage);
+      for (const b of makeStage(new Rand(stage), stage)) {
+        expect(b.c).toBeGreaterThanOrEqual(0);
+        expect(b.c).toBeLessThan(g.cols);
+        // The wall stays in the top half of the field, clear of the paddle.
+        expect((b.r + 1) * g.bh).toBeLessThan(300);
+      }
+    }
   });
 });
 

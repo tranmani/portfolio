@@ -7,10 +7,36 @@ import type { Rand } from "../core/rng";
  */
 export const W = 360;
 export const H = 600;
-export const BCOLS = 12;
-export const BW = W / BCOLS;
-export const BH = 15;
 export const TOP = 64;
+
+/**
+ * The brick grid grows with the stage: two more columns every three stages, up
+ * to 24, so later walls hold many more, smaller bricks in the same space.
+ */
+export interface Grid {
+  cols: number;
+  /** Brick width and height in field units. */
+  bw: number;
+  bh: number;
+}
+
+export function gridFor(stage: number): Grid {
+  const cols = Math.min(24, 12 + 2 * Math.floor((Math.max(1, stage) - 1) / 3));
+  const bw = W / cols;
+  return { cols, bw, bh: Math.max(8, bw / 2) };
+}
+
+/** The grid of the stage being played. The game sets it when a wall is built; the art reads it. */
+export const grid: Grid = gridFor(1);
+
+export function setGrid(stage: number): Grid {
+  return Object.assign(grid, gridFor(stage));
+}
+
+/** How many bricks a stage aims for before its pattern cuts holes: 60 at stage 1, up to 560. */
+export function brickTarget(stage: number): number {
+  return Math.min(560, 60 + (Math.max(1, stage) - 1) * 16);
+}
 
 export type Kind = "plain" | "steel" | "bomb" | "gold";
 
@@ -28,34 +54,45 @@ export function isBoss(stage: number): boolean {
   return stage % 5 === 0;
 }
 
-const PATTERNS: ((c: number, r: number, rows: number, rng: Rand) => boolean)[] = [
+type Pattern = (c: number, r: number, cols: number, rows: number, rng: Rand) => boolean;
+
+// Each pattern sees the whole grid size, so it keeps its shape on a 12 or a 24 column wall.
+const PATTERNS: Pattern[] = [
   () => true,
   (c, r) => (c + r) % 2 === 0 || r % 3 === 0,
-  (c, r, rows) => Math.abs(c - 5.5) < rows - r + 1,
+  (c, r, cols, rows) => Math.abs(c - (cols - 1) / 2) / ((cols - 1) / 2) < (rows - r) / rows + 0.15,
   (c, r) => r % 2 === 0 || c % 3 === 1,
-  (c, r, rows) => Math.abs(c - 5.5) > r - 1 || r === rows - 1,
-  (c) => c !== 2 && c !== 9,
-  (c, r) => !((c === 5 || c === 6) && r > 1),
-  (c, r) => Math.hypot(c - 5.5, (r - 3) * 1.6) < 6,
-  (_c, r, rows, rng) => rng.chance(0.75) || r === 0 || r === rows - 1,
+  (c, r, cols, rows) => Math.abs(c - (cols - 1) / 2) / ((cols - 1) / 2) > r / rows - 0.1 || r === rows - 1,
+  (c, _r, cols) => c !== Math.round(cols * 0.17),
+  (c, r, cols) => !(Math.abs(c - (cols - 1) / 2) < 1 && r > 1),
+  (c, r, cols, rows) => Math.hypot((c - (cols - 1) / 2) / (cols / 2), (r - (rows - 1) / 2) / (rows / 2)) < 1.02,
+  (_c, r, _cols, rows, rng) => rng.chance(0.75) || r === 0 || r === rows - 1,
+  (c, r) => (Math.floor(c / 2) + Math.floor(r / 2)) % 2 === 0,
+  (c, r, cols, rows) => Math.floor(Math.hypot(c - (cols - 1) / 2, (r - (rows - 1) / 2) * 1.6) / 2) % 2 === 0,
+  (c, r) => (r + Math.abs((c % 8) - 4)) % 4 < 2,
 ];
 
 /** Builds the wall for a stage. Layouts are mirrored left to right so they read as designed. */
 export function makeStage(rng: Rand, stage: number): Brick[] {
   const boss = isBoss(stage);
-  const rows = boss ? 3 : Math.min(12, 5 + Math.floor(stage / 2));
+  const g = gridFor(stage);
+  const cols = g.cols;
+  const maxRows = Math.floor(250 / g.bh);
+  const rows = boss ? Math.ceil(45 / g.bh) : Math.max(5, Math.min(maxRows, Math.ceil(brickTarget(stage) / cols)));
   const pat = PATTERNS[boss || stage === 1 ? 0 : rng.int(1, PATTERNS.length - 1)]!;
   const tough = Math.min(4, 1 + Math.floor(stage / 4));
   const steelP = boss ? 0.25 : Math.min(0.22, 0.02 + stage * 0.012);
-  const bombP = 0.05;
+  // Bigger walls carry a few more bombs, so a lucky hit still opens a real hole.
+  const bombP = 0.05 + (cols - 12) * 0.002;
   const goldP = 0.03;
   const out: Brick[] = [];
-  const top = boss ? 6 : 0;
+  // A boss wall starts below the boss, about 90 units down whatever the brick height.
+  const top = boss ? Math.ceil(90 / g.bh) : 0;
   for (let r = 0; r < rows; r++) {
     const kinds: (Kind | null)[] = [];
     const hps: number[] = [];
-    for (let c = 0; c < BCOLS / 2; c++) {
-      if (!pat(c, r, rows, rng)) {
+    for (let c = 0; c < cols / 2; c++) {
+      if (!pat(c, r, cols, rows, rng)) {
         kinds.push(null);
         hps.push(0);
         continue;
@@ -65,14 +102,14 @@ export function makeStage(rng: Rand, stage: number): Brick[] {
       kinds.push(kind);
       hps.push(kind === "steel" ? 3 + Math.floor(stage / 6) : kind === "plain" ? 1 + Math.min(tough - 1, Math.floor(((rows - r) / rows) * tough)) : 1);
     }
-    for (let c = 0; c < BCOLS; c++) {
-      const m = c < BCOLS / 2 ? c : BCOLS - 1 - c;
+    for (let c = 0; c < cols; c++) {
+      const m = c < cols / 2 ? c : cols - 1 - c;
       const kind = kinds[m];
       if (!kind) continue;
       out.push({ c, r: r + top, kind, hp: hps[m]!, max: hps[m]!, flash: 0 });
     }
   }
-  if (!out.length) out.push({ c: 5, r: 0, kind: "plain", hp: 1, max: 1, flash: 0 });
+  if (!out.length) out.push({ c: Math.floor(cols / 2), r: 0, kind: "plain", hp: 1, max: 1, flash: 0 });
   return out;
 }
 
