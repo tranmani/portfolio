@@ -1,0 +1,508 @@
+/*
+ * Game skins. Each game dresses its own top bar, menus, buttons, toasts and
+ * score tables, so a menu reads as part of that game and not as a web page.
+ * The shared rules below only read variables; every skin sets its variables
+ * and then adds the touches that give it its own shape: a lantern-lit frame,
+ * bevelled stone, jelly buttons, washi paper, a cut-corner space HUD and an
+ * arcade cabinet with hard shadows.
+ */
+
+.gx[data-game] {
+  --sk-scrim: rgb(20 14 12 / 0.45);
+  --sk-bar: var(--card);
+  --sk-bar-ink: var(--ink);
+  --sk-bar-line: transparent;
+  --sk-back: var(--sea);
+  --sk-hover: rgb(0 0 0 / 0.08);
+  --sk-title-font: 700 1.15rem/1 var(--soft-serif);
+  --sk-panel: var(--card);
+  --sk-ink: var(--ink);
+  --sk-soft: var(--soft);
+  --sk-line: var(--line);
+  --sk-panel-border: 0;
+  --sk-panel-shadow: 0 20px 40px -16px rgb(0 0 0 / 0.6);
+  --sk-r: 10px;
+  --sk-kicker: var(--rose);
+  --sk-kicker-font: 800 0.75rem/1.3 var(--round);
+  --sk-h: var(--ink);
+  --sk-h-font: 800 1.7rem/1.1 var(--soft-serif);
+  --sk-h-shadow: none;
+  --sk-big: var(--sea);
+  --sk-accent: var(--sea);
+  --sk-accent-ink: #fff;
+  --sk-well: #f5ebdf;
+  --sk-me: #fde7dc;
+  --sk-btn: #fff;
+  --sk-btn-ink: var(--ink);
+  --sk-btn-soft: var(--soft);
+  --sk-btn-border: 2px solid var(--line);
+  --sk-btn-r: 12px;
+  --sk-btn-shadow: none;
+  --sk-btn-font: 800 1.02rem/1.2 var(--round);
+  --sk-btn-case: none;
+  --sk-btn-track: normal;
+  --sk-pri: var(--sea);
+  --sk-pri-ink: #fff;
+  --sk-pri-soft: #e6f2f3;
+  --sk-pri-line: var(--sea);
+  --sk-pri-shadow: none;
+  --sk-press: scale(0.97);
+  --sk-toast: var(--card);
+  --sk-toast-ink: var(--ink);
+  --sk-toast-border: 0;
+  --sk-toast-r: 999px;
+  background: var(--sk-bar);
+}
+.gx[data-game] .gx-bar {
+  background: var(--sk-bar);
+  color: var(--sk-bar-ink);
+  border-bottom: var(--sk-bar-line);
+}
+.gx[data-game] .gx-back {
+  color: var(--sk-back);
+}
+.gx[data-game] .gx-title {
+  font: var(--sk-title-font);
+  letter-spacing: var(--sk-title-track, normal);
+  text-transform: var(--sk-title-case, none);
+}
+.gx[data-game] .gx-icon {
+  color: inherit;
+}
+.gx[data-game] .gx-icon:hover,
+.gx[data-game] .gx-back:hover {
+  background: var(--sk-hover);
+}
+.gx[data-game] .gx-overlay {
+  background: var(--sk-scrim);
+}
+.gx[data-game] .gx-panel {
+  background: var(--sk-panel);
+  color: var(--sk-ink);
+  border: var(--sk-panel-border);
+  border-radius: var(--sk-r);
+  box-shadow: var(--sk-panel-shadow);
+}
+.gx[data-game] .gx-kicker {
+  color: var(--sk-kicker);
+  font: var(--sk-kicker-font);
+}
+.gx[data-game] .gx-h {
+  color: var(--sk-h);
+  font: var(--sk-h-font);
+  text-shadow: var(--sk-h-shadow);
+  letter-spacing: var(--sk-h-track, normal);
+  text-transform: var(--sk-h-case, none);
+}
+.gx[data-game] .gx-blurb,
+.gx[data-game] .gx-empty,
+.gx[data-game] .gx-facts dt,
+.gx[data-game] .gx-board th,
+.gx[data-game] .gx-board small,
+.gx[data-game] .gx-board td:first-child,
+.gx[data-game] :is(.dw-list, .ln-list) {
+  color: var(--sk-soft);
+}
+.gx[data-game] .gx-big {
+  color: var(--sk-big);
+  text-shadow: var(--sk-h-shadow);
+}
+.gx[data-game] .gx-flag {
+  background: var(--sk-accent);
+  color: var(--sk-accent-ink);
+}
+.gx[data-game] .gx-facts {
+  background: var(--sk-well);
+}
+.gx[data-game] .gx-board td,
+.gx[data-game] :is(.dw-list, .ln-list) li {
+  border-top-color: var(--sk-line);
+}
+.gx[data-game] .gx-board .gx-me td {
+  background: var(--sk-me);
+}
+.gx[data-game] :is(.dw-list, .ln-list) b {
+  color: var(--sk-ink);
+}
+.gx[data-game] :is(.dw-list .dw-done, .ln-list .ln-done) b {
+  color: var(--sk-accent);
+}
+.gx[data-game] .gx-act {
+  background: var(--sk-btn);
+  color: var(--sk-btn-ink);
+  border: var(--sk-btn-border);
+  border-radius: var(--sk-btn-r);
+  box-shadow: var(--sk-btn-shadow);
+  font: var(--sk-btn-font);
+  text-transform: var(--sk-btn-case);
+  letter-spacing: var(--sk-btn-track);
+}
+.gx[data-game] .gx-act small {
+  color: var(--sk-btn-soft);
+  text-transform: none;
+  letter-spacing: normal;
+  font-family: var(--round);
+}
+.gx[data-game] .gx-act:hover {
+  border-color: var(--sk-accent);
+}
+.gx[data-game] .gx-act:active {
+  transform: var(--sk-press);
+}
+.gx[data-game] .gx-act.gx-primary {
+  background: var(--sk-pri);
+  color: var(--sk-pri-ink);
+  border-color: var(--sk-pri-line);
+  box-shadow: var(--sk-pri-shadow);
+}
+.gx[data-game] .gx-act.gx-primary small {
+  color: var(--sk-pri-soft);
+}
+.gx[data-game] .gx-act.gx-primary:hover {
+  background: var(--sk-pri);
+  filter: brightness(1.08);
+}
+.gx[data-game] .gx-act:focus-visible,
+.gx[data-game] .gx-name input:focus-visible {
+  outline: 3px solid var(--sk-focus, var(--sk-accent));
+  outline-offset: 2px;
+}
+.gx[data-game] .gx-name input {
+  background: var(--sk-btn);
+  color: var(--sk-btn-ink);
+  border: var(--sk-btn-border);
+}
+.gx[data-game] .gx-toast {
+  background: var(--sk-toast);
+  color: var(--sk-toast-ink);
+  border: var(--sk-toast-border);
+  border-radius: var(--sk-toast-r);
+}
+
+/* ---- Lantern Night: a gold-framed card lit from above, out in the dark ---- */
+.gx[data-game="lantern-night"] {
+  --sk-scrim: radial-gradient(circle at 50% 40%, rgb(30 22 50 / 0.35), rgb(6 4 16 / 0.82));
+  --sk-bar: #151126;
+  --sk-bar-ink: #ffe9b0;
+  --sk-bar-line: 1px solid rgb(255 215 122 / 0.25);
+  --sk-back: #ffd77a;
+  --sk-hover: rgb(255 215 122 / 0.12);
+  --sk-panel: radial-gradient(ellipse 120% 70% at 50% -10%, rgb(255 190 100 / 0.28), transparent 60%), linear-gradient(#211b3d, #141029);
+  --sk-ink: #fff4e0;
+  --sk-soft: #c9bfdc;
+  --sk-line: rgb(255 215 122 / 0.18);
+  --sk-panel-border: 1px solid rgb(255 215 122 / 0.55);
+  --sk-panel-shadow: inset 0 0 0 5px #181330, inset 0 0 0 6px rgb(255 215 122 / 0.3), 0 0 60px -10px rgb(255 190 100 / 0.35), 0 24px 50px -18px #000;
+  --sk-r: 16px;
+  --sk-kicker: #ffb36b;
+  --sk-h: #ffe9b0;
+  --sk-h-font: italic 800 1.8rem/1.1 var(--soft-serif);
+  --sk-h-shadow: 0 0 18px rgb(255 200 110 / 0.55);
+  --sk-big: #ffd77a;
+  --sk-accent: #ffcf6b;
+  --sk-accent-ink: #2a1a08;
+  --sk-well: rgb(0 0 0 / 0.28);
+  --sk-me: rgb(255 215 122 / 0.18);
+  --sk-btn: rgb(42 35 70 / 0.9);
+  --sk-btn-ink: #fff4e0;
+  --sk-btn-soft: #c9bfdc;
+  --sk-btn-border: 1px solid rgb(255 215 122 / 0.35);
+  --sk-btn-r: 8px;
+  --sk-pri: linear-gradient(#ffd98a, #e89a3c);
+  --sk-pri-ink: #2a1a08;
+  --sk-pri-soft: #5a3a10;
+  --sk-pri-line: #ffe9b0;
+  --sk-pri-shadow: 0 0 22px -4px rgb(255 190 100 / 0.7);
+  --sk-toast: rgb(21 17 38 / 0.92);
+  --sk-toast-ink: #ffe9b0;
+  --sk-toast-border: 1px solid rgb(255 215 122 / 0.5);
+}
+
+/* ---- Deepwell: a bevelled stone slab, square corners, torch-red button ---- */
+.gx[data-game="deepwell"] {
+  --sk-scrim: rgb(10 8 6 / 0.62);
+  --sk-bar: #1e1c18;
+  --sk-bar-ink: #e8dcc0;
+  --sk-bar-line: 3px solid #0e0d0b;
+  --sk-back: #f0c674;
+  --sk-hover: rgb(240 198 116 / 0.12);
+  --sk-title-font: 400 1.1rem/1 Georgia, "Times New Roman", serif;
+  --sk-title-track: 0.14em;
+  --sk-title-case: uppercase;
+  --sk-panel: repeating-linear-gradient(0deg, transparent 0 22px, rgb(0 0 0 / 0.14) 22px 24px), #2c2a24;
+  --sk-ink: #f3e8cf;
+  --sk-soft: #b8ab8c;
+  --sk-line: #4a4538;
+  --sk-panel-border: 4px solid #4a4538;
+  --sk-panel-shadow: inset 0 0 0 2px #1a1814, inset 0 4px 0 2px #57513f, 0 0 0 3px #0e0d0b, 0 22px 40px -16px #000;
+  --sk-r: 3px;
+  --sk-kicker: #e0825a;
+  --sk-kicker-font: 700 0.75rem/1.3 ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+  --sk-h: #f0c674;
+  --sk-h-font: 400 1.75rem/1.1 Georgia, "Times New Roman", serif;
+  --sk-h-track: 0.06em;
+  --sk-h-shadow: 0 2px 0 #0e0d0b;
+  --sk-big: #f0c674;
+  --sk-accent: #e0825a;
+  --sk-accent-ink: #1a1410;
+  --sk-well: #221f1a;
+  --sk-me: #4a3a26;
+  --sk-btn: #3b372d;
+  --sk-btn-ink: #f3e8cf;
+  --sk-btn-soft: #b8ab8c;
+  --sk-btn-border: 2px solid #1a1814;
+  --sk-btn-r: 2px;
+  --sk-btn-shadow: inset 0 2px 0 #57513f, inset 0 -3px 0 #24211b;
+  --sk-btn-font: 700 0.95rem/1.25 ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace;
+  --sk-btn-case: uppercase;
+  --sk-btn-track: 0.04em;
+  --sk-pri: #9a4422;
+  --sk-pri-ink: #fff3dc;
+  --sk-pri-soft: #ffe9d9;
+  --sk-pri-line: #1a1814;
+  --sk-pri-shadow: inset 0 2px 0 #e07a4c, inset 0 -3px 0 #7a3418;
+  --sk-press: translateY(2px);
+  --sk-toast: #2c2a24;
+  --sk-toast-ink: #f3e8cf;
+  --sk-toast-border: 2px solid #4a4538;
+  --sk-toast-r: 3px;
+}
+
+/* ---- Bloom Drop: a round cream card and squishy jelly buttons ---- */
+.gx[data-game="bloom-drop"] {
+  --sk-scrim: rgb(40 70 40 / 0.35);
+  --sk-bar: #eaf6e4;
+  --sk-bar-ink: #2f5d3a;
+  --sk-back: #2e6b3b;
+  --sk-hover: rgb(63 138 79 / 0.12);
+  --sk-title-font: 900 1.2rem/1 var(--round);
+  --sk-panel: radial-gradient(circle at 15% 0%, #ffe3ec 0 18%, transparent 19%), radial-gradient(circle at 92% 8%, #e1f5d8 0 14%, transparent 15%), #fffaf0;
+  --sk-ink: #34402e;
+  --sk-soft: #5f6d56;
+  --sk-line: #e6e0cc;
+  --sk-panel-border: 3px solid #bfe5b8;
+  --sk-panel-shadow: 0 10px 0 -2px #a7d79e, 0 26px 40px -18px rgb(30 60 30 / 0.6);
+  --sk-r: 28px;
+  --sk-kicker: #b8335c;
+  --sk-kicker-font: 900 0.78rem/1.3 var(--round);
+  --sk-h: #2f5d3a;
+  --sk-h-font: 900 1.9rem/1.05 var(--round);
+  --sk-big: #e0567f;
+  --sk-accent: #ff7fa3;
+  --sk-accent-ink: #3a0d1f;
+  /* The pink accent is too light for a focus ring on cream. */
+  --sk-focus: #b8335c;
+  --sk-well: #f3f8ea;
+  --sk-me: #ffe3ec;
+  --sk-btn: #fff;
+  --sk-btn-ink: #34402e;
+  --sk-btn-soft: #6b7a62;
+  --sk-btn-border: 2px solid #ffd0dc;
+  --sk-btn-r: 999px;
+  --sk-btn-shadow: 0 4px 0 #ffd0dc;
+  --sk-btn-font: 900 1.05rem/1.2 var(--round);
+  --sk-pri: linear-gradient(#c93f6c, #b0305a);
+  --sk-pri-ink: #fff;
+  --sk-pri-soft: #fffafc;
+  --sk-pri-line: #9c2850;
+  --sk-pri-shadow: 0 5px 0 #8a2448, inset 0 3px 0 rgb(255 255 255 / 0.45);
+  --sk-press: translateY(3px);
+  --sk-toast: #fff;
+  --sk-toast-ink: #2f5d3a;
+  --sk-toast-border: 2px solid #bfe5b8;
+}
+.gx[data-game="bloom-drop"] .gx-act:active {
+  box-shadow: 0 1px 0 #ffd0dc;
+}
+.gx[data-game="bloom-drop"] .gx-act.gx-primary:active {
+  box-shadow: 0 2px 0 #c94a72;
+}
+
+/* ---- Petal Grid: washi paper, a red seal stripe, ink-line buttons ---- */
+.gx[data-game="petal-grid"] {
+  --sk-scrim: rgb(60 30 36 / 0.4);
+  --sk-bar: #f6f0e4;
+  --sk-bar-ink: #2b2622;
+  --sk-bar-line: 1px solid #2b2622;
+  --sk-back: #b5333a;
+  --sk-hover: rgb(43 38 34 / 0.07);
+  --sk-title-font: 400 1.15rem/1 Georgia, "Times New Roman", serif;
+  --sk-title-track: 0.18em;
+  --sk-title-case: uppercase;
+  --sk-panel: repeating-linear-gradient(90deg, transparent 0 3px, rgb(120 90 60 / 0.035) 3px 4px), linear-gradient(#fbf7ef, #f3ecdf);
+  --sk-ink: #2b2622;
+  --sk-soft: #6d6259;
+  --sk-line: #d9cfbf;
+  --sk-panel-border: 0;
+  --sk-panel-shadow: inset 0 6px 0 #b5333a, 0 1px 0 #d9cfbf, 0 24px 40px -20px rgb(40 20 20 / 0.6);
+  --sk-r: 2px;
+  --sk-kicker: #b5333a;
+  --sk-kicker-font: 400 0.75rem/1.3 Georgia, "Times New Roman", serif;
+  --sk-h: #2b2622;
+  --sk-h-font: 400 1.85rem/1.15 Georgia, "Times New Roman", serif;
+  --sk-h-track: 0.02em;
+  --sk-big: #b5333a;
+  --sk-accent: #b5333a;
+  --sk-accent-ink: #fff;
+  --sk-well: rgb(181 51 58 / 0.06);
+  --sk-me: rgb(181 51 58 / 0.12);
+  --sk-btn: transparent;
+  --sk-btn-ink: #2b2622;
+  --sk-btn-soft: #6d6259;
+  --sk-btn-border: 1px solid #2b2622;
+  --sk-btn-r: 0;
+  --sk-btn-font: 400 0.95rem/1.25 Georgia, "Times New Roman", serif;
+  --sk-btn-case: uppercase;
+  --sk-btn-track: 0.14em;
+  --sk-pri: #2b2622;
+  --sk-pri-ink: #fbf7ef;
+  --sk-pri-soft: #d9cfbf;
+  --sk-pri-line: #2b2622;
+  --sk-toast: #fbf7ef;
+  --sk-toast-ink: #2b2622;
+  --sk-toast-border: 1px solid #2b2622;
+  --sk-toast-r: 0;
+}
+.gx[data-game="petal-grid"] .gx-panel {
+  padding-top: 1.6rem;
+}
+.gx[data-game="petal-grid"] .gx-h::after {
+  content: "";
+  display: block;
+  width: 2.2rem;
+  height: 1px;
+  margin: 0.55rem auto 0;
+  background: #b5333a;
+}
+
+/* ---- Orbit Leap: a glass HUD with cut corners and a cyan glow ---- */
+.gx[data-game="orbit-leap"] {
+  --sk-scrim: rgb(2 6 18 / 0.55);
+  --sk-bar: #070b1a;
+  --sk-bar-ink: #bfefff;
+  --sk-bar-line: 1px solid rgb(70 224 255 / 0.3);
+  --sk-back: #46e0ff;
+  --sk-hover: rgb(70 224 255 / 0.12);
+  --sk-title-font: 900 1rem/1 var(--round);
+  --sk-title-track: 0.28em;
+  --sk-title-case: uppercase;
+  --sk-panel: linear-gradient(160deg, rgb(20 40 80 / 0.82), rgb(6 12 30 / 0.9));
+  --sk-ink: #e6f8ff;
+  --sk-soft: #94b8cc;
+  --sk-line: rgb(70 224 255 / 0.2);
+  --sk-panel-border: 1px solid rgb(70 224 255 / 0.55);
+  --sk-panel-shadow: 0 0 40px -8px rgb(70 224 255 / 0.35);
+  --sk-r: 0;
+  --sk-kicker: #ffcf5a;
+  --sk-kicker-font: 800 0.72rem/1.3 var(--round);
+  --sk-h: #ffffff;
+  --sk-h-font: 900 1.5rem/1.15 var(--round);
+  --sk-h-track: 0.14em;
+  --sk-h-case: uppercase;
+  --sk-h-shadow: 0 0 16px rgb(70 224 255 / 0.7);
+  --sk-big: #46e0ff;
+  --sk-accent: #46e0ff;
+  --sk-accent-ink: #04121f;
+  --sk-well: rgb(70 224 255 / 0.07);
+  --sk-me: rgb(70 224 255 / 0.16);
+  --sk-btn: rgb(70 224 255 / 0.05);
+  --sk-btn-ink: #e6f8ff;
+  --sk-btn-soft: #94b8cc;
+  --sk-btn-border: 1px solid rgb(70 224 255 / 0.5);
+  --sk-btn-r: 0;
+  --sk-btn-font: 800 0.95rem/1.2 var(--round);
+  --sk-btn-case: uppercase;
+  --sk-btn-track: 0.14em;
+  --sk-pri: #46e0ff;
+  --sk-pri-ink: #04121f;
+  --sk-pri-soft: #0c3a52;
+  --sk-pri-line: #46e0ff;
+  --sk-pri-shadow: 0 0 24px -4px rgb(70 224 255 / 0.8);
+  --sk-toast: rgb(6 12 30 / 0.85);
+  --sk-toast-ink: #bfefff;
+  --sk-toast-border: 1px solid rgb(70 224 255 / 0.55);
+  --sk-toast-r: 0;
+}
+.gx[data-game="orbit-leap"] .gx-panel,
+.gx[data-game="orbit-leap"] .gx-act {
+  clip-path: polygon(14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%, 0 14px);
+}
+.gx[data-game="orbit-leap"] .gx-act {
+  clip-path: polygon(9px 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%, 0 9px);
+}
+/* The cut corners would clip the focus ring, so a focused button drops them. */
+.gx[data-game="orbit-leap"] .gx-act:focus-visible {
+  clip-path: none;
+}
+.gx[data-game="orbit-leap"] .gx-panel {
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+/* ---- Brickwild: an arcade cabinet, thick outlines and hard drop shadows ---- */
+.gx[data-game="brickwild"] {
+  --sk-scrim: rgb(30 10 0 / 0.5);
+  --sk-bar: #ffd23f;
+  --sk-bar-ink: #111;
+  --sk-bar-line: 3px solid #111;
+  --sk-back: #111;
+  --sk-hover: rgb(0 0 0 / 0.1);
+  --sk-title-font: italic 900 1.2rem/1 var(--round);
+  --sk-title-track: 0.04em;
+  --sk-title-case: uppercase;
+  --sk-panel: #fff7e0;
+  --sk-ink: #111;
+  --sk-soft: #4d4433;
+  --sk-line: #e3d6b4;
+  --sk-panel-border: 3px solid #111;
+  --sk-panel-shadow: 8px 8px 0 #111;
+  --sk-r: 12px;
+  --sk-kicker: #b81d68;
+  --sk-kicker-font: 900 0.78rem/1.3 var(--round);
+  --sk-h: #111;
+  --sk-h-font: italic 900 2rem/1 var(--round);
+  --sk-h-case: uppercase;
+  --sk-h-shadow: 3px 3px 0 #ff4fa0;
+  --sk-big: #111;
+  --sk-accent: #ff4fa0;
+  --sk-accent-ink: #1f0612;
+  --sk-well: #ffeeb8;
+  --sk-me: #ffd23f;
+  --sk-btn: #fff;
+  --sk-btn-ink: #111;
+  --sk-btn-soft: #4d4433;
+  --sk-btn-border: 3px solid #111;
+  --sk-btn-r: 8px;
+  --sk-btn-shadow: 4px 4px 0 #111;
+  --sk-btn-font: 900 1.02rem/1.2 var(--round);
+  --sk-btn-case: uppercase;
+  --sk-pri: #c21f6c;
+  --sk-pri-ink: #fff;
+  --sk-pri-soft: #ffe9f3;
+  --sk-pri-line: #111;
+  --sk-pri-shadow: 4px 4px 0 #111;
+  --sk-press: translate(3px, 3px);
+  --sk-toast: #ffd23f;
+  --sk-toast-ink: #111;
+  --sk-toast-border: 3px solid #111;
+  --sk-toast-r: 8px;
+}
+.gx[data-game="brickwild"] .gx-act:active {
+  box-shadow: 1px 1px 0 #111;
+}
+.gx[data-game="brickwild"] .gx-panel {
+  margin: 0 8px 8px 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gx[data-game] .gx-act:active {
+    transform: none;
+  }
+}
+
+/* Wide letter-spacing on a narrow phone pushes the title under the buttons. */
+@media (max-width: 380px) {
+  .gx:is([data-game="deepwell"], [data-game="petal-grid"], [data-game="orbit-leap"]) {
+    --sk-title-track: 0.06em;
+  }
+}

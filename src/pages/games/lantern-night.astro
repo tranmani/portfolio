@@ -1,0 +1,10 @@
+---
+import GameShell from "../../components/GameShell.astro";
+import { gameBySlug } from "../../games/catalog";
+---
+
+<GameShell game={gameBySlug("lantern-night")}>
+  <script>
+    import "../../games/lantern-night/main";
+  </script>
+</GameShell>

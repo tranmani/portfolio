@@ -1,0 +1,38 @@
+---
+import { site } from "../lib/site";
+
+/**
+ * The bar at the top of every page. It sits on a strip of the same paper as the
+ * cards, so it reads the same on the light and the dark page. The current
+ * section is marked with aria-current, which is also what styles it.
+ */
+const path = Astro.url.pathname.replace(/\/+$/, "") || "/";
+const links = [
+  { href: "/#work", label: "Work", on: false },
+  { href: "/games", label: "Games", on: path === "/games" || path.startsWith("/games/") },
+  { href: "/cv", label: "CV", on: path === "/cv" },
+  { href: "/#contact", label: "Contact", on: false },
+];
+---
+
+<header class="site-head">
+  <div class="sh-in">
+    <a class="sh-brand" href="/" aria-current={path === "/" ? "page" : undefined}>
+      <span class="sh-mark" aria-hidden="true">HT</span>
+      <span class="sh-name">{site.name}</span>
+    </a>
+    <nav aria-label="Main">
+      <ul class="sh-links">
+        {
+          links.map((l) => (
+            <li>
+              <a href={l.href} aria-current={l.on ? "page" : undefined}>
+                {l.label}
+              </a>
+            </li>
+          ))
+        }
+      </ul>
+    </nav>
+  </div>
+</header>

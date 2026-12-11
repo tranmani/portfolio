@@ -1,0 +1,628 @@
+/* Games: the library grid, the game page shell, and the cards that sit over a
+   game's canvas. Tokens come from postcards.css. Everything that carries text
+   sits on the card paper, which stays light in dark mode. */
+
+/* ---- Library ---- */
+.gl {
+  max-width: 64rem;
+  margin: 0 auto;
+  padding: 0 0.75rem;
+}
+.gl-head {
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: clamp(2rem, 7vw, 4.5rem) 0.5rem 1.5rem;
+  text-align: center;
+}
+.gl-kicker {
+  margin: 0;
+  font: italic 400 clamp(1.3rem, 4vw, 1.8rem) / 1.1 var(--soft-serif);
+  font-variation-settings: "SOFT" 100, "WONK" 1;
+  color: var(--rose);
+}
+.gl-head h1 {
+  margin: 0.35rem 0 0.9rem;
+  font: 800 clamp(2.2rem, 9vw, 4rem) / 1 var(--soft-serif);
+  font-variation-settings: "SOFT" 100, "opsz" 144;
+  color: var(--sea);
+}
+.gl-intro {
+  margin: 0;
+  font-size: 1.05rem;
+}
+@media (prefers-color-scheme: dark) {
+  .gl-head h1 {
+    color: #9fd3dc;
+  }
+  .gl-kicker {
+    color: #f0a7ae;
+  }
+}
+.gl-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
+  gap: 1.1rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.gl-card {
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 1px 2px rgb(60 40 30 / 0.12), 0 14px 30px -14px rgb(60 40 30 / 0.35);
+  overflow: hidden;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+.gl-card:focus-within {
+  outline: 3px solid var(--sea);
+  outline-offset: 3px;
+}
+.gl-card:hover {
+  transform: translateY(-3px) rotate(-0.4deg);
+  box-shadow: 0 1px 2px rgb(60 40 30 / 0.12), 0 20px 36px -14px rgb(60 40 30 / 0.45);
+}
+.pc .gl-link {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  color: inherit;
+  text-decoration: none;
+}
+.gart {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  height: auto;
+}
+.gl-body {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  gap: 0.3rem;
+  padding: 0.9rem 1rem 1rem;
+}
+.gl-genre {
+  font: 800 0.75rem/1.3 var(--round);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--rose);
+}
+.gl-title {
+  font: 700 1.45rem/1.15 var(--soft-serif);
+  font-variation-settings: "SOFT" 100;
+}
+.gl-tag {
+  color: var(--soft);
+}
+.gl-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.2rem 0.8rem;
+  margin-top: auto;
+  padding-top: 0.4rem;
+  font-size: 0.875rem;
+  color: var(--soft);
+}
+.gl-best:not(:empty) {
+  color: var(--sea);
+  font-weight: 700;
+}
+.gl-play {
+  align-self: flex-start;
+  margin-top: 0.5rem;
+  padding: 0.45rem 1.2rem;
+  border-radius: 999px;
+  background: var(--sea);
+  color: #fff;
+  font-weight: 800;
+}
+.gl-link:hover .gl-play {
+  background: var(--ink);
+}
+
+/* ---- Game page ---- */
+.gx-page {
+  max-width: 64rem;
+  margin: 0 auto;
+  padding: 0.6rem 0.75rem 0;
+}
+.gx {
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 1px 2px rgb(60 40 30 / 0.12), 0 14px 34px -14px rgb(60 40 30 / 0.35);
+}
+.gx-bar {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  height: 3rem;
+  padding: 0 0.3rem;
+}
+.pc .gx-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.1rem;
+  min-height: 2.75rem;
+  padding: 0 0.6rem 0 0.2rem;
+  border-radius: 999px;
+  color: var(--sea);
+  font-weight: 800;
+  text-decoration: none;
+}
+.gx-back svg,
+.gx-icon svg {
+  width: 1.35rem;
+  height: 1.35rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.gx-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 700 1.15rem/1 var(--soft-serif);
+  font-variation-settings: "SOFT" 100;
+  text-align: center;
+}
+.gx-icon {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--ink);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.gx-icon:hover {
+  background: #f3e6d8;
+}
+.gx-icon[hidden] {
+  display: none;
+}
+.gx-sound[aria-pressed="true"] .off,
+.gx-sound[aria-pressed="false"] .on {
+  display: none;
+}
+.gx-stage {
+  position: relative;
+  height: calc(100svh - 3rem);
+  min-height: 27rem;
+  max-height: 58rem;
+  background: var(--hue, #222);
+  overflow: hidden;
+  /* The canvas owns every touch: no scrolling, no zoom, no pull to refresh. */
+  touch-action: none;
+  overscroll-behavior: contain;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+/* A phone on its side: the whole stage and its toolbar fit the screen, so no control hides below it. */
+@media (max-height: 30rem) {
+  .gx-stage {
+    min-height: 15rem;
+  }
+}
+.gx-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  outline: none;
+}
+.gx-overlay {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 0.75rem;
+  background: rgb(20 14 12 / 0.45);
+  touch-action: pan-y;
+}
+.gx-overlay[hidden] {
+  display: none;
+}
+.gx-panel {
+  width: min(100%, 24rem);
+  max-height: 100%;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 1.25rem 1.1rem 1.1rem;
+  border-radius: 10px;
+  background: var(--card);
+  color: var(--ink);
+  text-align: center;
+  box-shadow: 0 20px 40px -16px rgb(0 0 0 / 0.6);
+  animation: gx-pop 0.22s ease-out;
+}
+@keyframes gx-pop {
+  from {
+    transform: translateY(10px) scale(0.97);
+    opacity: 0;
+  }
+}
+.gx-kicker {
+  margin: 0;
+  font: 800 0.75rem/1.3 var(--round);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--rose);
+}
+.gx-h {
+  margin: 0.2rem 0 0.4rem;
+  font: 800 1.7rem/1.1 var(--soft-serif);
+  font-variation-settings: "SOFT" 100;
+}
+.gx-blurb {
+  margin: 0 0 0.6rem;
+  color: var(--soft);
+  font-size: 0.98rem;
+  line-height: 1.5;
+}
+.gx-big {
+  margin: 0.2rem 0 0;
+  font: 900 2.8rem/1 var(--soft-serif);
+  font-variation-settings: "SOFT" 100;
+  color: var(--sea);
+}
+.gx-flag {
+  display: inline-block;
+  margin: 0.5rem 0 0;
+  padding: 0.15rem 0.7rem;
+  border-radius: 999px;
+  background: var(--rose);
+  color: #fff;
+  font-weight: 800;
+  font-size: 0.9rem;
+}
+.gx-facts {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.15rem 0.8rem;
+  margin: 0.8rem 0 0.4rem;
+  padding: 0.6rem 0.8rem;
+  border-radius: 8px;
+  background: #f5ebdf;
+  text-align: left;
+  font-size: 0.95rem;
+}
+.gx-facts dt {
+  color: var(--soft);
+}
+.gx-facts dd {
+  margin: 0;
+  font-weight: 800;
+  text-align: right;
+}
+.gx-acts {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.9rem;
+}
+.gx-acts.gx-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.gx-acts.gx-grid .gx-act {
+  padding-inline: 0.3rem;
+}
+.gx-act {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.9rem;
+  padding: 0.45rem 1rem;
+  border: 2px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  color: var(--ink);
+  font: 800 1.02rem/1.2 var(--round);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.1s ease, background 0.15s ease;
+}
+.gx-act small {
+  font-weight: 600;
+  font-size: 0.8rem;
+  color: var(--soft);
+}
+.gx-act:hover {
+  border-color: var(--sea);
+}
+.gx-act:active {
+  transform: scale(0.97);
+}
+.gx-act.gx-primary {
+  border-color: var(--sea);
+  background: var(--sea);
+  color: #fff;
+}
+.gx-act.gx-primary small {
+  color: #e6f2f3;
+}
+.gx-act.gx-primary:hover {
+  background: #255a63;
+}
+.gx-choice {
+  text-align: left;
+  align-items: flex-start;
+}
+.gx-choice small {
+  text-align: left;
+}
+.gx-name {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0.8rem 0 0.4rem;
+  font-weight: 700;
+}
+.gx-name input {
+  flex: 1;
+  min-width: 0;
+  min-height: 2.5rem;
+  padding: 0.3rem 0.6rem;
+  border: 2px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 700;
+}
+.gx-board {
+  width: 100%;
+  margin-top: 0.5rem;
+  border-collapse: collapse;
+  font-size: 0.92rem;
+  text-align: left;
+}
+.gx-board th {
+  padding: 0.25rem 0.4rem;
+  font-size: 0.75rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--soft);
+}
+.gx-board td {
+  padding: 0.3rem 0.4rem;
+  border-top: 1px solid var(--line);
+  vertical-align: top;
+}
+.gx-board td:first-child {
+  width: 2rem;
+  color: var(--soft);
+}
+.gx-board td:last-child,
+.gx-board th:last-child {
+  text-align: right;
+  font-weight: 800;
+}
+.gx-board .gx-nm {
+  font-weight: 700;
+}
+.gx-board small {
+  display: block;
+  color: var(--soft);
+  font-size: 0.8rem;
+}
+.gx-board .gx-me td {
+  background: #fde7dc;
+}
+.gx-empty {
+  margin: 0.5rem 0 0;
+  color: var(--soft);
+}
+.gx-toast {
+  position: absolute;
+  left: 50%;
+  top: 0.75rem;
+  /* Narrow enough to stay over the play field, clear of side panels on wide screens. */
+  width: max-content;
+  max-width: min(calc(100% - 2rem), 22rem);
+  text-align: center;
+  margin: 0;
+  padding: 0.4rem 0.9rem;
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--ink);
+  font-weight: 800;
+  box-shadow: 0 6px 18px -6px rgb(0 0 0 / 0.5);
+  transform: translate(-50%, -1rem);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 0.25s ease, opacity 0.25s ease;
+}
+.gx-toast.on {
+  transform: translate(-50%, 0);
+  opacity: 1;
+}
+
+/* ---- Under the stage ---- */
+.gx-info {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: 1rem;
+  margin-top: 1.25rem;
+}
+.gx-card {
+  padding: 1.2rem 1.1rem;
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--ink);
+  box-shadow: 0 1px 2px rgb(60 40 30 / 0.12), 0 12px 28px -14px rgb(60 40 30 / 0.3);
+}
+.gx-wide {
+  grid-column: 1 / -1;
+}
+.gx-card h2 {
+  margin: 0 0 0.5rem;
+  font: 700 1.4rem/1.2 var(--soft-serif);
+  font-variation-settings: "SOFT" 100;
+}
+.gx-card h3 {
+  margin: 1rem 0 0.4rem;
+  font: 800 0.8rem/1.3 var(--round);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--rose);
+}
+.gx-card p {
+  margin: 0 0 0.6rem;
+}
+.gx-tag {
+  font-style: italic;
+  color: var(--soft);
+}
+.gx-how,
+.gx-free {
+  margin: 0;
+  padding-left: 1.2rem;
+}
+.gx-how li,
+.gx-free li {
+  margin: 0.3rem 0;
+}
+.gx-ctl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.3rem 0.8rem;
+  margin: 0;
+}
+.gx-ctl dt {
+  font-weight: 800;
+}
+.gx-ctl dd {
+  margin: 0;
+}
+.gx-boards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  gap: 1rem;
+}
+.gx-board-card h3 {
+  margin-top: 0.4rem;
+}
+.gx-board-card h3 small {
+  font-size: inherit;
+  color: var(--soft);
+}
+.gx-more {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 9rem), 1fr));
+  gap: 0.75rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.pc .gx-more a {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  color: var(--ink);
+  text-decoration: none;
+  font-weight: 800;
+}
+.gx-more .gart {
+  border-radius: 6px;
+}
+.gx-more small {
+  font-weight: 600;
+  color: var(--soft);
+}
+.pc .gx-more a:hover span {
+  color: var(--rose);
+}
+
+@media (min-width: 60rem) {
+  .gx-stage {
+    height: min(calc(100svh - 8rem), 52rem);
+  }
+}
+
+/* Orbit Leap draws with WebGL, so its score line is plain DOM over the canvas. */
+.ol-hud {
+  position: absolute;
+  inset: 0.6rem 0.8rem auto;
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  color: #fff;
+  font-family: var(--round);
+  pointer-events: none;
+  text-shadow: 0 1px 3px rgb(0 0 0 / 0.6);
+}
+.ol-hud b {
+  font-size: 1.6rem;
+  font-family: var(--soft-serif);
+}
+.ol-mult {
+  color: #ffe28a;
+  font-weight: 800;
+}
+.ol-info {
+  margin-left: auto;
+  font-size: 0.85rem;
+  opacity: 0.85;
+}
+.gx-stage:has(.ol-hud) .gx-toast {
+  top: 3.2rem;
+}
+
+/* Deepwell: shop buttons that cannot be bought, and the bestiary and feat lists. */
+.gx-act:disabled {
+  opacity: 0.45;
+  cursor: default;
+  transform: none;
+}
+.dw-list,
+.ln-list {
+  margin: 0.6rem 0 0;
+  padding: 0;
+  list-style: none;
+  text-align: left;
+  font-size: 0.9rem;
+  line-height: 1.4;
+  color: var(--soft);
+}
+.dw-list li,
+.ln-list li {
+  padding: 0.4rem 0;
+  border-top: 1px solid var(--line);
+}
+.dw-list b,
+.ln-list b {
+  color: var(--ink);
+}
+.dw-list .dw-done b,
+.ln-list .ln-done b {
+  color: var(--sea);
+}
+.dw-mon {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+}
+.dw-icon {
+  flex: none;
+  width: 2.4rem;
+  height: 2.4rem;
+  border-radius: 8px;
+  background: #2c2a24;
+}
+.gx[data-game="deepwell"] .gx-toast {
+  top: 4.2rem;
+}

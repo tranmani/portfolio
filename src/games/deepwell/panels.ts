@@ -1,0 +1,265 @@
+import { shortNum } from "../core/canvas";
+import { load, save } from "../core/store";
+import { h, showPanel, toast, type Action, type Shell } from "../core/ui";
+import { FEATS, HEROES, ITEMS, MAX_PRESSURE, MONS, PERKS, PRESSURE, RELICS, type HeroId, type MonKind } from "./content";
+import { canBuy, healSize, offeredPerks, offeredRelics } from "./logic";
+import { monSprite } from "./art";
+import type { Ev, Phase, Run } from "./state";
+
+/**
+ * Deepwell's menus and between-floor panels, plus the progress kept across
+ * runs: unlocked pressure, wins per hero, the bestiary and feats. Everything
+ * is unlocked by playing; nothing is sold.
+ */
+
+const G = "deepwell";
+
+export interface Meta {
+  /** Highest pressure the player may pick. Winning at the top level opens the next. */
+  pressure: number;
+  wins: Partial<Record<HeroId, number>>;
+  dex: MonKind[];
+  feats: string[];
+  bestDepth: number;
+}
+
+export function loadMeta(): Meta {
+  const m = load<Partial<Meta>>(`${G}:meta`, {});
+  return {
+    pressure: Number.isInteger(m.pressure) ? Math.max(0, Math.min(MAX_PRESSURE, m.pressure!)) : 0,
+    wins: m.wins && typeof m.wins === "object" ? m.wins : {},
+    dex: Array.isArray(m.dex) ? m.dex.filter((k): k is MonKind => k in MONS) : [],
+    feats: Array.isArray(m.feats) ? m.feats.filter((f) => typeof f === "string") : [],
+    bestDepth: Number(m.bestDepth) || 0,
+  };
+}
+
+export function saveMeta(m: Meta): void {
+  save(`${G}:meta`, m);
+}
+
+// ---- Feats ----
+
+/** Checks a turn's outcome for feats and returns the names of any newly earned. */
+export function checkFeats(meta: Meta, r: Run, ev: Ev[], before: Phase): string[] {
+  const got: string[] = [];
+  const earn = (id: string) => {
+    if (meta.feats.includes(id)) return;
+    meta.feats.push(id);
+    got.push(FEATS.find((f) => f.id === id)?.name ?? id);
+  };
+  for (const k of r.seen) if (!meta.dex.includes(k)) meta.dex.push(k);
+  meta.bestDepth = Math.max(meta.bestDepth, r.depth);
+  if (r.depth >= 5) earn("f5");
+  const deaths = ev.filter((e) => e.t === "die");
+  for (const e of deaths) {
+    if (e.t !== "die") continue;
+    if (e.kind === "ratking") earn("b1");
+    if (e.kind === "boneknight") earn("b2");
+    if (e.kind === "sporemother") earn("b3");
+    if (e.kind === "serpent") earn("b4");
+  }
+  if (deaths.length >= 3) earn("triple");
+  if (r.p.coins >= 300) earn("rich");
+  if (r.abyss && r.depth >= 40) earn("abyss");
+  if (before === "play" && (r.phase === "perk" || r.phase === "relic" || r.phase === "won") && r.depth >= 6 && r.floorHits === 0) earn("clean");
+  if (r.phase === "won" && before === "play") {
+    earn("win");
+    earn(`w${r.hero}`);
+    if (r.pressure >= 5) earn("p5");
+    if (r.pressure >= 10) earn("p10");
+  }
+  if (Object.keys(MONS).every((k) => meta.dex.includes(k as MonKind))) earn("dex");
+  return got;
+}
+
+// ---- Run setup ----
+
+export function heroPanel(sh: Shell, meta: Meta, onPick: (id: HeroId) => void, onBack: () => void): void {
+  const actions: Action[] = HEROES.map((x, i) => ({
+    label: `${x.name}${meta.wins[x.id] ? ` · ${meta.wins[x.id]} ${meta.wins[x.id] === 1 ? "win" : "wins"}` : ""}`,
+    sub: `${x.text} ${x.hp} health, ${x.atk} attack. ${x.ability}: ${x.abilityText}`,
+    primary: i === 0,
+    onClick: () => onPick(x.id),
+  }));
+  actions.push({ label: "Back", onClick: onBack });
+  showPanel(sh, { kicker: "New dive", title: "Choose a hero", actions });
+}
+
+export function pressurePanel(sh: Shell, meta: Meta, onPick: (p: number) => void, onBack: () => void): void {
+  const actions: Action[] = [];
+  for (let p = meta.pressure; p >= 0; p--) {
+    actions.push({
+      label: p === 0 ? "No pressure" : `Pressure ${p}`,
+      sub: p === 0 ? "The dungeon as it was meant to be." : `${PRESSURE[p - 1]}${p > 1 ? " Plus every level below." : ""}`,
+      primary: p === meta.pressure,
+      onClick: () => onPick(p),
+    });
+  }
+  actions.push({ label: "Back", onClick: onBack });
+  showPanel(sh, {
+    kicker: "Pressure",
+    title: "How hard?",
+    body: [h("p", { class: "gx-blurb" }, "Win at your highest pressure to open the next one. Each level adds a twist and is worth more points.")],
+    actions,
+  });
+}
+
+// ---- Between floors ----
+
+const roman = ["", "I", "II", "III", "IV", "V", "VI"];
+
+export function perkPanel(sh: Shell, r: Run, onChoose: (id: string | null) => void): void {
+  const offers = offeredPerks(r);
+  const actions: Action[] = offers.map((x, i) => {
+    const lv = (r.p.perks[x.id] ?? 0) + 1;
+    return { label: `${x.name}${x.max > 1 ? ` ${roman[lv] ?? lv}` : ""}`, sub: x.text, primary: i === 0, onClick: () => onChoose(x.id) };
+  });
+  if (!actions.length) actions.push({ label: "Continue", primary: true, onClick: () => onChoose(null) });
+  showPanel(sh, {
+    kicker: `Floor ${r.depth} cleared`,
+    title: offers.length ? "Choose a perk" : "You know every trick",
+    body: [h("p", { class: "gx-blurb" }, `${Math.max(0, r.p.hp)} of ${r.p.max} health · ${r.p.coins} coins`)],
+    actions,
+  });
+}
+
+export function relicPanel(sh: Shell, r: Run, onChoose: (id: string | null) => void): void {
+  const offers = offeredRelics(r);
+  const actions: Action[] = offers.map((x, i) => ({ label: x.name, sub: x.text, primary: i === 0, onClick: () => onChoose(x.id) }));
+  if (!actions.length) actions.push({ label: "Continue", primary: true, onClick: () => onChoose(null) });
+  showPanel(sh, {
+    kicker: r.abyss && r.depth === 25 ? "Into the Abyss" : "Boss defeated",
+    title: offers.length ? "Choose a relic" : "Every relic is yours",
+    body: [h("p", { class: "gx-blurb" }, "Relics last for the whole run.")],
+    actions,
+  });
+}
+
+/** Rest heals to full unless pressure or the idol cut it down; say what it really gives. */
+function restText(r: Run): string {
+  const n = Math.min(healSize(r, r.p.max, true), r.p.max - r.p.hp);
+  return r.p.hp + n >= r.p.max ? "Heal to full." : `Heal ${n} health.`;
+}
+
+export function shopPanel(sh: Shell, r: Run, onBuy: (i: number) => void, onLeave: () => void): void {
+  const actions: Action[] = r.shop.map((w, i) => ({
+    label: w.sold ? `${w.name} · sold` : `${w.name} · ${w.cost} coins`,
+    sub: w.id === "rest" ? restText(r) : w.text,
+    onClick: () => {
+      shopPick = i;
+      shopAt = r.depth;
+      onBuy(i);
+    },
+  }));
+  actions.push({ label: "Take the stairs", primary: true, onClick: () => { shopPick = -1; onLeave(); } });
+  showPanel(sh, {
+    kicker: `Shop · floor ${r.depth}`,
+    title: `${r.p.coins} coins`,
+    body: [h("p", { class: "gx-blurb" }, `${Math.max(0, r.p.hp)} of ${r.p.max} health · bag ${r.p.items.length} of ${r.p.slots}`)],
+    actions,
+  });
+  const btns = sh.panel.querySelectorAll<HTMLButtonElement>(".gx-act");
+  r.shop.forEach((w, i) => {
+    const b = btns[i];
+    if (b && !canBuy(r, w)) b.disabled = true;
+  });
+  // After a purchase, stay on that ware (or the next one still for sale); a fresh shop starts on the exit.
+  // Focusing without preventScroll scrolls a tall shop so the focused button is always in view.
+  const list = [...btns];
+  const ware = shopPick >= 0 && shopAt === r.depth ? (list.slice(shopPick, r.shop.length).find((b) => !b.disabled) ?? list.slice(0, shopPick).find((b) => !b.disabled)) : undefined;
+  (ware ?? sh.panel.querySelector<HTMLButtonElement>(".gx-primary"))?.focus();
+}
+let shopPick = -1;
+let shopAt = 0;
+
+export function wonPanel(sh: Shell, r: Run, onAbyss: () => void, onEnd: () => void): void {
+  showPanel(sh, {
+    kicker: "Victory",
+    title: "The Well Heart is still",
+    body: [
+      h("p", { class: "gx-big" }, shortNum(r.score)),
+      h("p", { class: "gx-blurb" }, `You reached the bottom in ${r.turns} turns. Below it lies the Abyss: endless floors that turn harder every three, and spikes that crack through the floor if you linger.`),
+    ],
+    actions: [
+      { label: "Descend into the Abyss", sub: "Your score keeps counting", primary: true, onClick: onAbyss },
+      { label: "End the run here", sub: "Bank your score now", onClick: onEnd },
+    ],
+  });
+}
+
+// ---- Collection screens ----
+
+export function buildPanel(sh: Shell, r: Run, onBack: () => void): void {
+  const rows: Node[] = [];
+  const add = (k: string, v: string) => rows.push(h("dt", null, k), h("dd", null, v));
+  const hero = HEROES.find((x) => x.id === r.hero)!;
+  add("Hero", `${hero.name}, pressure ${r.pressure}`);
+  add("Health", `${Math.max(0, r.p.hp)} / ${r.p.max}`);
+  add("Attack", String(r.p.atk));
+  add("Bag", `${r.p.items.length} of ${r.p.slots}`);
+  const list: Node[] = [];
+  for (const id of r.relics) {
+    const x = RELICS.find((o) => o.id === id);
+    if (x) list.push(h("li", null, h("b", null, x.name), ` ${x.text}`));
+  }
+  for (const [id, n] of Object.entries(r.p.perks)) {
+    const x = PERKS.find((o) => o.id === id);
+    if (x && n > 0) list.push(h("li", null, h("b", null, `${x.name}${n > 1 ? ` ×${n}` : ""}`), ` ${x.text}`));
+  }
+  for (const it of r.p.items) list.push(h("li", null, h("b", null, ITEMS[it].name), ` ${ITEMS[it].text}`));
+  showPanel(sh, {
+    kicker: `Floor ${r.depth}`,
+    title: "Your build",
+    body: [h("dl", { class: "gx-facts" }, ...rows), list.length ? h("ul", { class: "dw-list" }, ...list) : h("p", { class: "gx-blurb" }, "No perks or relics yet.")],
+    actions: [{ label: "Back to the dive", primary: true, onClick: onBack }],
+  });
+}
+
+export function dexPanel(sh: Shell, meta: Meta, onBack: () => void): void {
+  const items: Node[] = [];
+  for (const k of Object.keys(MONS) as MonKind[]) {
+    const m = MONS[k];
+    const known = meta.dex.includes(k);
+    const icon = monSprite(k, false, 40);
+    const img = h("canvas", { class: "dw-icon", width: String(icon.width), height: String(icon.height), "aria-hidden": "true" });
+    img.getContext("2d")?.drawImage(icon, 0, 0);
+    if (!known) img.style.filter = "brightness(0)";
+    items.push(
+      h(
+        "li",
+        { class: "dw-mon" },
+        img,
+        h("span", null, h("b", null, known ? m.name : "Unknown"), known ? ` ${m.hp} health, hits for ${m.dmg}. ${m.text}` : " Not met yet."),
+      ),
+    );
+  }
+  const seen = meta.dex.length;
+  showPanel(sh, {
+    kicker: `${seen} of ${Object.keys(MONS).length} met`,
+    title: "Bestiary",
+    body: [h("ul", { class: "dw-list" }, ...items)],
+    actions: [{ label: "Back", primary: true, onClick: onBack }],
+  });
+}
+
+export function featsPanel(sh: Shell, meta: Meta, onBack: () => void): void {
+  const items = FEATS.map((f) => {
+    const done = meta.feats.includes(f.id);
+    return h("li", { class: done ? "dw-done" : "" }, h("b", null, `${done ? "✓ " : ""}${f.name}`), ` ${f.text}`);
+  });
+  const wins = HEROES.map((x) => `${x.name} ${meta.wins[x.id] ?? 0}`).join(" · ");
+  showPanel(sh, {
+    kicker: `${meta.feats.length} of ${FEATS.length} feats`,
+    title: "Feats",
+    body: [
+      h("dl", { class: "gx-facts" }, h("dt", null, "Deepest floor"), h("dd", null, String(meta.bestDepth)), h("dt", null, "Pressure open"), h("dd", null, `${meta.pressure} of ${MAX_PRESSURE}`), h("dt", null, "Wins"), h("dd", null, wins)),
+      h("ul", { class: "dw-list" }, ...items),
+    ],
+    actions: [{ label: "Back", primary: true, onClick: onBack }],
+  });
+}
+
+export function announce(sh: Shell, names: string[]): void {
+  if (names.length) toast(sh, `Feat: ${names.join(", ")}`, 2400);
+}

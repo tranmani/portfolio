@@ -1,6 +1,8 @@
 ---
 import "../styles/postcards.css";
 import Seo from "../components/Seo.astro";
+import SiteHeader from "../components/SiteHeader.astro";
+import SiteFooter from "../components/SiteFooter.astro";
 import { site } from "../lib/site";
 
 /**
@@ -37,6 +39,8 @@ const {
   <body class="pc">
     <a href="#main" class="pc-skip">Skip to content</a>
     <div class="blobs" aria-hidden="true"><span></span><span></span><span></span></div>
+    <SiteHeader />
     <slot />
+    <SiteFooter />
   </body>
 </html>

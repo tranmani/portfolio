@@ -1,0 +1,62 @@
+/**
+ * Fixed-step game loop. The simulation always advances in 1/60 s steps, so a
+ * 120 Hz phone and a 60 Hz laptop play the same game; rendering runs once per
+ * display frame. When render() returns false the loop goes to sleep, so a puzzle
+ * board that is not animating costs no battery. wake() starts it again.
+ */
+export class Loop {
+  private raf = 0;
+  private last = 0;
+  private acc = 0;
+  running = false;
+  readonly dt: number;
+
+  constructor(
+    private step: (dt: number) => void,
+    private render: (alpha: number) => boolean | void,
+    hz = 60,
+  ) {
+    this.dt = 1 / hz;
+  }
+
+  wake(): void {
+    if (this.running) return;
+    this.running = true;
+    this.last = performance.now();
+    this.acc = 0;
+    this.raf = requestAnimationFrame(this.tick);
+  }
+
+  sleep(): void {
+    this.running = false;
+    cancelAnimationFrame(this.raf);
+  }
+
+  private tick = (t: number): void => {
+    if (!this.running) return;
+    // A tab that comes back after minutes must not try to simulate all of them.
+    this.acc += Math.min(0.1, Math.max(0, (t - this.last) / 1000));
+    this.last = t;
+    let steps = 0;
+    while (this.acc >= this.dt && steps < 6) {
+      this.step(this.dt);
+      this.acc -= this.dt;
+      steps++;
+    }
+    if (steps === 6) this.acc = 0;
+    const keep = this.render(this.acc / this.dt);
+    if (keep === false) {
+      this.running = false;
+      return;
+    }
+    this.raf = requestAnimationFrame(this.tick);
+  };
+}
+
+/** Calls fn when the page is hidden or the window loses focus: the place to auto-pause. */
+export function onLeave(fn: () => void): void {
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) fn();
+  });
+  window.addEventListener("blur", fn);
+}
