@@ -3,7 +3,7 @@
  * per map), towers, enemies, shots and spell effects. The HUD and the build
  * tray live in hud.ts.
  */
-import { picAt, preloadEach, sprite } from "../core/canvas";
+import { picAt, picLoading, preloadEach, sprite } from "../core/canvas";
 import { glowSprite } from "../core/fx";
 import { CELL, COLS, ROWS, TOWERS, ENEMIES, type Biome, type MapDef } from "./content";
 import type { Enemy, Shot, Tower, World, Zap } from "./sim";
@@ -45,11 +45,12 @@ export const BIOME_TINT: Record<Biome, { sky: string; road: string; rock: string
  * Paints the whole field once into a canvas at the drawn size: tiled ground,
  * the road, rocks and trees on blocked cells, the portals and the gate.
  * The hot loop then draws it with one drawImage. Missing art falls back to
- * flat colours, and `full` is false so the caller can repaint once it loads.
+ * flat colours, and `waiting` says whether any of it is still loading, so the
+ * caller repaints only while there is a chance the art arrives.
  */
 const GROUND_FALLBACK: Record<Biome, string> = { meadow: "#4f7a36", desert: "#c8a466", snow: "#d6e0ea", ash: "#4a3530" };
 
-export function paintField(m: MapDef, blocked: Set<string>, road: Set<string>, px: number): { cv: HTMLCanvasElement; full: boolean } {
+export function paintField(m: MapDef, blocked: Set<string>, road: Set<string>, px: number): { cv: HTMLCanvasElement; waiting: boolean } {
   const W = COLS * CELL;
   const H = ROWS * CELL;
   const ground = picAt(url(`g-${m.biome}`), CELL * 2 * px);
@@ -129,7 +130,7 @@ export function paintField(m: MapDef, blocked: Set<string>, road: Set<string>, p
     c.fillStyle = "#c9b48a";
     c.fillRect(end[0] * CELL + 4, end[1] * CELL - CELL * 0.2, CELL - 8, CELL * 1.1);
   }
-  return { cv, full: !!(ground && roadTile && portal && gate) };
+  return { cv, waiting: ["g-" + m.biome, "g-road", "portal", "gate"].some((n) => picLoading(url(n))) };
 }
 
 function drawRock(c: CanvasRenderingContext2D, x: number, y: number, col: string): void {

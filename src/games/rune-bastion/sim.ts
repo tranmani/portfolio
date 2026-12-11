@@ -174,7 +174,8 @@ export class World {
 
   /** True between waves with nothing on the field: the moment a run is saved. */
   get calm(): boolean {
-    return this.queue.length === 0 && this.enemies.length === 0 && this.meteors.length === 0 && this.wave < this.total;
+    // Shells and meteors still in flight roll the combat RNG, so a break waits for them to land.
+    return this.queue.length === 0 && this.enemies.length === 0 && this.meteors.length === 0 && this.shots.length === 0 && this.wave < this.total;
   }
 
   get won(): boolean {
@@ -384,7 +385,7 @@ export class World {
         if (this.countdown < 0) this.countdown = 14;
         this.countdown -= dt;
         // Never roll into the next wave while the field is busy: hold 5 s back for a real wave break.
-        if (this.enemies.length && this.countdown < 5) this.countdown = 5;
+        if ((this.enemies.length || this.meteors.length || this.shots.length) && this.countdown < 5) this.countdown = 5;
         if (this.countdown <= 0) this.callWave();
       }
     }
@@ -797,7 +798,7 @@ export class World {
       gold: this.gold,
       lives: this.lives,
       score: this.score,
-      towers: this.towers.map((t) => ({ c: t.c, r: t.r, kind: t.def.kind, lvl: t.lvl, branch: t.branch, target: t.target, spent: t.spent, kills: t.kills, dmg: Math.round(t.dmg) })),
+      towers: this.towers.map((t) => ({ c: t.c, r: t.r, kind: t.def.kind, lvl: t.lvl, branch: t.branch, target: t.target, spent: t.spent, kills: t.kills, dmg: Math.round(t.dmg), cd: t.cd, off: t.off, strikes: t.strikes })),
       cds: [...this.cds],
       kills: this.kills,
       leaks: this.leaks,
@@ -841,15 +842,14 @@ export class World {
         lvl: lvl >= 4 && !branch ? 3 : lvl,
         branch,
         target: ts.target ?? "first",
-        // Idle towers sit at a spent cooldown, so a restored one fires on the same tick.
-        cd: 0,
+        cd: num(ts.cd, -1e6, 10),
         spent: ts.spent | 0,
         kills: ts.kills | 0,
         dmg: ts.dmg || 0,
-        off: 0,
+        off: num(ts.off, 0, 30),
         rampId: 0,
         rampT: 0,
-        strikes: 0,
+        strikes: num(ts.strikes, 0, 1e6) | 0,
         recoil: 0,
         aim: -Math.PI / 2,
         beam: null,
@@ -859,4 +859,10 @@ export class World {
     this.countdown = this.wave > 0 ? (Number.isFinite(cd) && cd > 0 ? Math.min(14, cd) : 14) : -1;
     if (Number.isFinite(s.rng)) this.rng.s = (s.rng as number) >>> 0;
   }
+}
+
+/** A saved number clamped to [lo, hi]; missing or broken values from older saves read as 0. */
+function num(v: unknown, lo: number, hi: number): number {
+  const n = Number(v);
+  return Number.isFinite(n) ? Math.max(lo, Math.min(hi, n)) : 0;
 }

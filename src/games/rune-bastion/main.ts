@@ -76,7 +76,8 @@ let clock = 0;
 /** Painted ground for the current map at the current scale. */
 let field: HTMLCanvasElement | null = null;
 let fieldKey = "";
-let fieldFull = false;
+/** True while the field was painted before all of its art had finished loading. */
+let fieldWaiting = false;
 let fieldRetry = 0;
 
 // ---- Layout ----
@@ -580,7 +581,7 @@ function moveCursor(k: string): void {
     if (k === "ArrowLeft") cur.c--;
     else if (k === "ArrowRight") cur.c++;
     else if (k === "ArrowUp") cur.r--;
-    else cur.r++;
+    else if (k === "ArrowDown") cur.r++;
   }
   cur.c = Math.max(0, Math.min(COLS - 1, cur.c));
   cur.r = Math.max(0, Math.min(ROWS - 1, cur.r));
@@ -597,8 +598,11 @@ function handleKeys(): void {
     else if (k === "KeyW") press("s:1");
     else if (k === "KeyE") press("s:2");
     else if (k.startsWith("Arrow")) moveCursor(k);
-    else if (k === "Enter" && kcur) tapField((kcur.c + 0.5) * CELL, (kcur.r + 0.5) * CELL);
-    else if (k === "Space" || k === "Enter") press("wave");
+    else if (k === "Enter") {
+      // Enter only confirms a tile; with no cursor showing it brings the cursor back.
+      if (kcur) tapField((kcur.c + 0.5) * CELL, (kcur.r + 0.5) * CELL);
+      else moveCursor(k);
+    } else if (k === "Space") press("wave");
     else if (k === "KeyF") press("speed");
     else if (k === "KeyU" && ui.sel) press(ui.sel.lvl === 3 ? "branch1" : "up");
     else if (k === "KeyT" && ui.sel) press("target");
@@ -786,14 +790,14 @@ const depth = (o: Tower | Enemy) => ("lvl" in o ? o.y + CELL * 0.42 : o.y + o.de
 function ensureField(px: number): void {
   const idx = run ? run.mapIdx : 0;
   const key = `${idx}|${px.toFixed(2)}`;
-  // A field painted with fallback colours retries once a second until the art arrives.
-  if (key === fieldKey && field && (fieldFull || clock < fieldRetry)) return;
+  // A field painted while art is still loading repaints once a second until it settles.
+  if (key === fieldKey && field && (!fieldWaiting || clock < fieldRetry)) return;
   const m = MAPS[idx]!;
   const w = world;
   const made = paintField(m, w ? w.blocked : new Set(), w ? w.road : roadFor(m), px);
   field = made.cv;
   fieldKey = key;
-  fieldFull = made.full;
+  fieldWaiting = made.waiting;
   fieldRetry = clock + 1;
 }
 

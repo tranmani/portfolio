@@ -156,6 +156,10 @@ export interface TowerSave {
   spent: number;
   kills: number;
   dmg: number;
+  /** Combat timers, so a resumed tower fires on the same tick as before. Missing in older saves. */
+  cd?: number;
+  off?: number;
+  strikes?: number;
 }
 
 export interface Snapshot {

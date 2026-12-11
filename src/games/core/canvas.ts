@@ -91,6 +91,12 @@ export function pic(url: string): HTMLImageElement | null {
   return im.complete && im.naturalWidth > 0 ? im : null;
 }
 
+/** True while the picture at url has been requested and is still downloading. */
+export function picLoading(url: string): boolean {
+  const im = pics.get(url);
+  return !!im && !im.complete;
+}
+
 /** The picture at url, scaled to h pixels tall (any width), or null while it loads. */
 export function picAt(url: string, h: number, tint?: string): HTMLCanvasElement | null {
   const px = Math.max(4, Math.round(h));
