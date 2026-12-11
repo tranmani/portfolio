@@ -111,6 +111,24 @@ describe("Lantern Night simulation", () => {
     expect(w.t).toBeGreaterThan(59);
     expect(Number.isFinite(w.hp)).toBe(true);
   });
+
+  it("brings every Paper Kite boomerang back to the player, even while running", () => {
+    const w = newWorld("dusk", "wren", 0, 7);
+    w.weapons = { kite: 3 };
+    let caught = 0;
+    let lost = 0;
+    let last = new Map<object, number>();
+    for (let i = 0; i < 30 * 20; i++) {
+      w.enemies = [];
+      simStep(w, 1 / 30, i < 300 ? 1 : 0, 0);
+      const now = new Map<object, number>();
+      for (const s of w.shots) if (s.k === "kite") now.set(s, Math.hypot(s.x - w.x, s.y - w.y));
+      for (const [s, d] of last) if (!now.has(s)) d < 40 ? caught++ : lost++;
+      last = now;
+    }
+    expect(caught).toBeGreaterThan(3);
+    expect(lost).toBe(0);
+  });
 });
 
 describe("Orbit Leap planets", () => {

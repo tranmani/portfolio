@@ -187,6 +187,8 @@ function paddleW(): number {
 }
 
 function launch(): void {
+  // A stage-clear or game-over animation must not restart play (that paid the stage bonus twice).
+  if (phase !== "serve" && phase !== "play") return;
   let any = false;
   for (const b of balls) {
     if (!b.stuck) continue;

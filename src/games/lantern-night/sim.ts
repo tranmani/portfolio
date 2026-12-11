@@ -86,6 +86,8 @@ export interface Shot {
   r: number;
   tgt: number;
   back: boolean;
+  /** Seconds a boomerang has spent flying home. */
+  ret?: number;
   hits: number[];
 }
 
@@ -564,7 +566,6 @@ function fire(w: World, id: WeaponId, dt: number): void {
       for (let i = 0; i < s.count; i++) {
         w.rings.push({ k: "bell", x: w.x, y: w.y, r: -i * 60, max: s.area, spd: s.speed, dmg: s.dmg, knock: s.knock, hits: [], life: 1 });
       }
-      if (awake) w.hp = Math.min(ST.maxHp, w.hp + 4);
       break;
     }
     case "fireflies": {
@@ -792,13 +793,17 @@ function stepShots(w: World, dt: number): void {
         s.hits = [];
       }
       if (s.back) {
+        // A boomerang always comes home: it homes on the player, a little faster than they can
+        // run, and only ends when caught (or after a long safety cap if the player outruns it).
         const dx = w.x - s.x;
         const dy = w.y - s.y;
         const d = Math.hypot(dx, dy) || 1;
-        const sp = Math.hypot(s.vx, s.vy);
-        s.vx += ((dx / d) * sp - s.vx) * Math.min(1, dt * 5);
-        s.vy += ((dy / d) * sp - s.vy) * Math.min(1, dt * 5);
-        if (d < 14) s.life = 0;
+        const sp = Math.max(Math.hypot(s.vx, s.vy), 105 * ST.speed * 1.4, 200);
+        s.vx += ((dx / d) * sp - s.vx) * Math.min(1, dt * 7);
+        s.vy += ((dy / d) * sp - s.vy) * Math.min(1, dt * 7);
+        s.ret = (s.ret ?? 0) + dt;
+        if (s.ret < 4) s.life = Math.max(s.life, 0.25);
+        if (d < 16) s.life = 0;
       }
     }
     s.x += s.vx * dt;
@@ -840,6 +845,8 @@ function stepRings(w: World, dt: number): void {
         if (d + e.r < Math.max(0, before) - 4) return;
         r.hits.push(e.id);
         hit(w, e, r.dmg, r.knock, r.x, r.y);
+        // Cathedral Bell: every hit heals, capped per wave so a dense crowd is not full HP.
+        if (w.awake.includes("bell") && r.hits.length <= 8) w.hp = Math.min(ST.maxHp, w.hp + 1);
       });
     }
     if (r.r >= r.max) r.life = 0;

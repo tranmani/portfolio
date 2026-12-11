@@ -231,6 +231,8 @@ function handle(): void {
   // The Eclipse fell in the tick the player died: the death stands, so no victory. Cleared before
   // either event runs, so finish() scores a loss; a win earned in an earlier tick is untouched.
   if (died && ev.some((e) => e.t === "dawn")) w.dawn = false;
+  // A win in this tick owns the screen: an evolution that lands with it is a toast, not a panel.
+  const won = !died && ev.some((e) => e.t === "dawn");
   for (const e of ev) {
     switch (e.t) {
       case "kill": {
@@ -281,7 +283,11 @@ function handle(): void {
         kick(8);
         break;
       case "awake":
-        if (!died) awakened(e.id);
+        if (died) break;
+        if (won) {
+          toast(sh, `${weaponById(e.id).awake} evolved!`, 2200);
+          checkFeats();
+        } else awakened(e.id);
         break;
       case "dawn":
         if (!died) dawn();
@@ -349,7 +355,9 @@ function finish(): void {
   setLive(false);
   remove(SAVE);
   for (const [k, n] of Object.entries(ww.codex)) meta.codex[k] = (meta.codex[k] ?? 0) + (n ?? 0);
-  meta.bestTime = Math.max(meta.bestTime, ww.t);
+  // Endless starts its clock at 5:00 for difficulty; records and results use real time played.
+  const played = Math.max(0, ww.mode === "endless" ? ww.t - 300 : ww.t);
+  meta.bestTime = Math.max(meta.bestTime, played);
   const score = moonScore(baseScore(ww), ww.moon);
   const embers = embersFor(score);
   meta.embers += embers;
@@ -360,12 +368,12 @@ function finish(): void {
     ...WEAPONS.filter((x) => lv(ww.weapons, x.id)).map((x) => `${ww.awake.includes(x.id) ? x.awake : x.name} ${lv(ww.weapons, x.id)}`),
     ...CHARMS.filter((x) => lv(ww.charms, x.id)).map((x) => `${x.name} ${lv(ww.charms, x.id)}`),
   ];
-  const t = Math.floor(ww.t);
+  const t = Math.floor(played);
   endRun(sh, {
     mode,
     modes: info.modes,
     score,
-    seconds: Math.floor(ww.mode === "endless" ? ww.t - 300 : ww.t),
+    seconds: t,
     started: dayOf(runDate),
     detail: `${keeper.name} · ${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}${ww.dawn ? " · win" : ""}`,
     title: ww.dawn ? "Victory!" : "Game Over",

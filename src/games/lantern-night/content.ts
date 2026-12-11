@@ -81,7 +81,7 @@ export const WEAPONS: Weapon[] = [
     ups: [{ dmg: 7 }, { area: 25 }, { cd: -0.4 }, { count: 1 }, { dmg: 9 }, { area: 30 }, { cd: -0.5, dmg: 10 }],
     charm: "heart",
     awake: "Cathedral Bell",
-    awakeText: "Double range, and every hit heals you.",
+    awakeText: "Double range, and every hit heals 1 HP (up to 8 per wave).",
     color: "#ffe6a8",
   },
   {

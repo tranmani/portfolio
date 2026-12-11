@@ -663,7 +663,15 @@ function dragOrigin(): [number, number] {
   const p = drag && tray[drag.i];
   if (!drag || !p) return [0, 0];
   const [w, h] = size(p.cells);
-  const lift = drag.touch ? L.cell * 1.4 + h * L.cell * 0.5 : 0;
+  let lift = drag.touch ? L.cell * 1.4 + h * L.cell * 0.5 : 0;
+  // Near the bottom edge the lift shrinks, so a finger at the canvas edge still reaches the last row.
+  const edge = L.h - 4;
+  const room = edge - (L.by + (N - h) * L.cell + (h * L.cell) / 2);
+  if (lift > room) {
+    const from = edge - 3 * L.cell;
+    const k = Math.min(1, Math.max(0, (drag.y - from) / (edge - from)));
+    lift += (Math.max(0, room) - lift) * k;
+  }
   return [drag.x - (w * L.cell) / 2, drag.y - (h * L.cell) / 2 - lift];
 }
 
