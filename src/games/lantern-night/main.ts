@@ -136,7 +136,8 @@ function start(): void {
 
 function persist(): void {
   if (!w || w.dead || ended) return;
-  const s: Saved = { w: snapshot(w), date: runDate, offered: w.pending > 0 ? offered : undefined };
+  // Offers are saved only while their panel is up; a level not yet shown gets fresh choices on resume.
+  const s: Saved = { w: snapshot(w), date: runDate, offered: w.pending > 0 && offerShown ? offered : undefined };
   save(SAVE, s);
 }
 
@@ -168,6 +169,7 @@ function fitView(ww: World): void {
 
 // ---- Level-ups ----
 let offered: Offer[] = [];
+let offerShown = false;
 
 function levelPanel(fresh = true): void {
   if (!w) return;
@@ -175,6 +177,7 @@ function levelPanel(fresh = true): void {
   live = false;
   keys.enabled = false;
   if (fresh || !offered.length) offered = withRng(ww, (r) => offers(r, ww.weapons, ww.charms, statsOf(ww).luck));
+  offerShown = true;
   persist();
   chime(660, 3, 0.06);
   const actions: Action[] = offered.map((o, i) => ({ label: offerName(o), sub: offerText(o), icon: offerIcon(o), primary: i === 0, onClick: () => take(o) }));
@@ -198,9 +201,10 @@ function offerIcon(o: Offer): string {
 
 function take(o: Offer): void {
   if (!w) return;
-  if (o.t === "weapon") w.weapons[o.id] = o.level;
+  // Never lower a rank, even if a stale offer slipped through.
+  if (o.t === "weapon") w.weapons[o.id] = Math.max(lv(w.weapons, o.id), o.level);
   else if (o.t === "charm") {
-    w.charms[o.id] = o.level;
+    w.charms[o.id] = Math.max(lv(w.charms, o.id), o.level);
     if (o.id === "heart") w.hp += 20;
   } else if (o.t === "heal") w.hp = Math.min(statsOf(w).maxHp, w.hp + 40);
   else w.gold += 500;
@@ -210,6 +214,7 @@ function take(o: Offer): void {
 
 function after(): void {
   if (!w) return;
+  offerShown = false;
   w.pending = Math.max(0, w.pending - 1);
   checkFeats();
   if (w.pending > 0) levelPanel(true);
@@ -276,7 +281,9 @@ function handle(): void {
         if (!died) awakened(e.id);
         break;
       case "dawn":
+        // The Eclipse fell in the tick the player died: the death stands, so no victory.
         if (!died) dawn();
+        else w.dawn = false;
         break;
       case "dead":
         finish();

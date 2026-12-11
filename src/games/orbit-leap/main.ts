@@ -6,7 +6,8 @@ import { tone, chime, noise } from "../core/audio";
 import { best } from "../core/scores";
 import { forControl, pointer } from "../core/input";
 import { shortNum } from "../core/canvas";
-import { shell, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, renderPageBoards, toast, focusStage, h, type Mode } from "../core/ui";
+import { shell, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, recordRun, renderPageBoards, toast, focusStage, h, type Mode } from "../core/ui";
+import type { Result } from "../core/scores";
 import { OrbitScene, TRAILS } from "./scene";
 import { Journal } from "../core/journal";
 import { FEATS, RECORDS, type Ctx } from "./feats";
@@ -136,6 +137,7 @@ function clearSave(id: string): void {
 }
 
 function resume(s: Saved): void {
+  recorded = undefined;
   mode = info.modes.find((m) => m.id === s.mode) ?? info.modes[0]!;
   rng = new Rand(1);
   rng.s = s.rng;
@@ -179,6 +181,7 @@ function planet(i: number): Planet {
 
 function fresh(m: Mode): void {
   mode = m;
+  recorded = undefined;
   rng = new Rand(m.id === "daily" ? dailySeed(GAME) : randomSeed());
   runDate = todayKey();
   head = m.id === "deep" ? DEEP_START : 0;
@@ -294,8 +297,11 @@ function check(): void {
 function die(): void {
   // Closing the tab now cannot undo the fall: the save either spends the second chance or ends.
   const s = savedRun(mode.id);
-  if (secondUsed || !s) clearSave(mode.id);
-  else {
+  if (secondUsed || !s) {
+    clearSave(mode.id);
+    // The run is over for good: file the score now, so leaving during the fall cannot lose it.
+    recorded = recordRun(sh, runResult());
+  } else {
     save(saveKey(mode.id), { ...s, secondUsed: true, mult: 1 });
     dropLegacy(mode.id);
   }
@@ -339,17 +345,22 @@ function secondChance(): void {
   loop.wake();
 }
 
+let recorded: Result | undefined;
+
+function runResult() {
+  return { mode, score, seconds, detail: `Planet ${height()} · ${stars} stars`, started: mode.id === "daily" ? dayOf(runDate) : undefined };
+}
+
 function finish(): void {
   clearSave(mode.id);
   live = false;
   setLive(false);
+  const done = recorded;
+  recorded = undefined;
   endRun(sh, {
-    mode,
+    ...runResult(),
+    recorded: done,
     modes: info.modes,
-    score,
-    seconds,
-    detail: `Planet ${height()} · ${stars} stars`,
-    started: mode.id === "daily" ? dayOf(runDate) : undefined,
     title: "Game Over",
     facts: [
       ["Planets", String(cur)],

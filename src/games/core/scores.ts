@@ -110,9 +110,10 @@ export function rename(game: string, mode: string, rank: number, raw: string, no
 }
 
 function pruneDaily(game: string, keep: string): void {
-  // A run dealt yesterday may finish today: keep both boards.
+  // A run dealt yesterday may finish today (dailyStillOpen): keep today's and yesterday's boards.
   const today = boardKey(game, "daily");
-  for (const k of keys(`board:${game}:daily:`)) if (k !== keep && k !== today) remove(k);
+  const yesterday = boardKey(game, "daily", new Date(Date.now() - 86400000));
+  for (const k of keys(`board:${game}:daily:`)) if (k !== keep && k !== today && k !== yesterday) remove(k);
 }
 
 /** Lifetime counters per game, shown on the library page. */

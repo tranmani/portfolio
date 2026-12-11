@@ -212,7 +212,8 @@ export function draw(c: CanvasRenderingContext2D, w: World, S: Screen, stick: St
   c.lineWidth = 1.5;
   for (const st of w.strikes) {
     c.beginPath();
-    c.arc(st.x, st.y, st.r * (1 - st.t), 0, Math.PI * 2);
+    // Delays can exceed a second (Meteor Shower), so t is clamped: arc throws on a negative radius.
+    c.arc(st.x, st.y, st.r * Math.max(0.05, 1 - Math.min(1, st.t)), 0, Math.PI * 2);
     c.stroke();
   }
 
