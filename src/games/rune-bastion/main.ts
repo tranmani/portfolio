@@ -26,7 +26,7 @@ const sh = shell();
 const GAME = info.slug;
 const journal = new Journal<Ctx>(GAME, FEATS, RECORDS);
 const fx = new Fx(260, 24, 22);
-const keys = new Keys(["Space", "Digit1", "Digit2", "Digit3", "Digit4", "Digit5", "Digit6"]);
+const keys = new Keys(["Space", "Enter", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Digit1", "Digit2", "Digit3", "Digit4", "Digit5", "Digit6"]);
 
 interface RunCfg {
   mapIdx: number;
@@ -67,11 +67,17 @@ let over = false;
 const ui: UiState = { armed: null, aiming: -1, sel: null, speed: 1, hint: "" };
 let hintT = 0;
 let hover: { x: number; y: number } | null = null;
+/** Keyboard tile cursor; null until an arrow key is pressed. */
+let kcur: { c: number; r: number } | null = null;
+/** Highest wave already counted in the journal for this run. */
+let counted = 0;
 let btns: Btn[] = [];
 let clock = 0;
 /** Painted ground for the current map at the current scale. */
 let field: HTMLCanvasElement | null = null;
 let fieldKey = "";
+let fieldFull = false;
+let fieldRetry = 0;
 
 // ---- Layout ----
 const L = { s: 1, ox: 0, oy: 0, w: 1, h: 1, dpr: 1 };
@@ -132,6 +138,8 @@ function start(m: Mode, r: RunCfg, snap?: Snapshot): void {
   over = false;
   dirty = !snap;
   wasCalm = true;
+  counted = world.wave;
+  kcur = null;
   pendingKills = 0;
   ui.armed = null;
   ui.aiming = -1;
@@ -220,10 +228,15 @@ function flushKills(): void {
 }
 
 /** A wave break: the field is clear and the next wave has not started. */
+/** Credit every wave up to `wave` once, so re-entering calm never double counts. */
+function countWave(wave: number): void {
+  for (; counted < wave; counted++) journal.add("waves");
+}
+
 function waveBreak(): void {
   const w = world!;
-  if (w.wave > 0) {
-    journal.add("waves");
+  if (w.wave > counted) {
+    countWave(w.wave);
     if (run!.endless) journal.max("endless", w.wave);
     hint(`Wave ${w.wave} cleared${w.lives === w.maxLives ? " · no lives lost" : ""}`, 2.4);
     chime(523, 2, 0.08);
@@ -243,6 +256,7 @@ function finish(won: boolean): void {
   keys.enabled = false;
   setLive(false);
   remove(saveKey(mode.id));
+  if (won) countWave(w.wave);
   flushKills();
   const mul = [1, 1.5, 2.2][r.diff]!;
   let bonus = 0;
@@ -411,12 +425,14 @@ pointer(sh.canvas, {
     downAt = [x, y];
     const [wx, wy] = toWorld(x, y);
     hover = wy >= HUD_H && wy < TRAY_Y ? { x: wx, y: wy - HUD_H } : null;
+    kcur = null;
     loop.wake();
   },
   move: (x, y) => {
     if (!live) return;
     const [wx, wy] = toWorld(x, y);
     hover = wy >= HUD_H && wy < TRAY_Y ? { x: wx, y: wy - HUD_H } : null;
+    kcur = null;
   },
   up: (x, y, e) => {
     if (!live || panelOpen(sh) || !downAt) return;
@@ -440,6 +456,7 @@ function tapField(x: number, y: number): void {
   const w = world!;
   if (ui.aiming >= 0) {
     if (w.cast(ui.aiming, x, y)) {
+      dirty = true;
       tone(140, 0.4, { type: "sawtooth", vol: 0.12, to: 60 });
       ui.aiming = -1;
     }
@@ -497,7 +514,7 @@ function press(id: string): void {
       ui.aiming = ui.aiming === i ? -1 : i;
       return;
     }
-    w.cast(i);
+    if (w.cast(i)) dirty = true;
     return;
   }
   if (id === "speed") {
@@ -556,6 +573,21 @@ function upgraded(t: Tower): void {
   journal.check(sh, ctx(false));
 }
 
+/** Arrow keys move a tile cursor; Enter then builds, selects or aims there like a tap. */
+function moveCursor(k: string): void {
+  const cur = kcur ?? (ui.sel ? { c: ui.sel.c, r: ui.sel.r } : { c: COLS >> 1, r: ROWS >> 1 });
+  if (kcur) {
+    if (k === "ArrowLeft") cur.c--;
+    else if (k === "ArrowRight") cur.c++;
+    else if (k === "ArrowUp") cur.r--;
+    else cur.r++;
+  }
+  cur.c = Math.max(0, Math.min(COLS - 1, cur.c));
+  cur.r = Math.max(0, Math.min(ROWS - 1, cur.r));
+  kcur = cur;
+  hover = { x: (cur.c + 0.5) * CELL, y: (cur.r + 0.5) * CELL };
+}
+
 function handleKeys(): void {
   for (const k of keys.take()) {
     if (k.startsWith("Digit")) {
@@ -564,12 +596,15 @@ function handleKeys(): void {
     } else if (k === "KeyQ") press("s:0");
     else if (k === "KeyW") press("s:1");
     else if (k === "KeyE") press("s:2");
+    else if (k.startsWith("Arrow")) moveCursor(k);
+    else if (k === "Enter" && kcur) tapField((kcur.c + 0.5) * CELL, (kcur.r + 0.5) * CELL);
     else if (k === "Space" || k === "Enter") press("wave");
     else if (k === "KeyF") press("speed");
     else if (k === "KeyU" && ui.sel) press(ui.sel.lvl === 3 ? "branch1" : "up");
     else if (k === "KeyT" && ui.sel) press("target");
     else if ((k === "Delete" || k === "Backspace") && ui.sel) press("sell");
     else if (k === "KeyX") {
+      kcur = null;
       ui.armed = null;
       ui.aiming = -1;
       ui.sel = null;
@@ -751,14 +786,15 @@ const depth = (o: Tower | Enemy) => ("lvl" in o ? o.y + CELL * 0.42 : o.y + o.de
 function ensureField(px: number): void {
   const idx = run ? run.mapIdx : 0;
   const key = `${idx}|${px.toFixed(2)}`;
-  if (key === fieldKey && field) return;
+  // A field painted with fallback colours retries once a second until the art arrives.
+  if (key === fieldKey && field && (fieldFull || clock < fieldRetry)) return;
   const m = MAPS[idx]!;
   const w = world;
   const made = paintField(m, w ? w.blocked : new Set(), w ? w.road : roadFor(m), px);
-  if (made) {
-    field = made;
-    fieldKey = key;
-  }
+  field = made.cv;
+  fieldKey = key;
+  fieldFull = made.full;
+  fieldRetry = clock + 1;
 }
 
 const roads = new Map<MapDef, Set<string>>();
@@ -828,6 +864,13 @@ function drawPlay(c: CanvasRenderingContext2D, w: World, px: number): void {
     }
   }
   if (ui.sel) drawRange(c, ui.sel.x, ui.sel.y, w.stats(ui.sel).range * CELL, true);
+  if (kcur && !ui.armed) {
+    c.strokeStyle = "#ffe9a8";
+    c.lineWidth = 2;
+    c.setLineDash([6, 4]);
+    c.strokeRect(kcur.c * CELL + 2, kcur.r * CELL + 2, CELL - 4, CELL - 4);
+    c.setLineDash([]);
+  }
   drawWorldFx(c, w, clock);
   order.length = 0;
   for (const t of w.towers) order.push(t);

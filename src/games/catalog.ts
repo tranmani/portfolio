@@ -147,7 +147,7 @@ export const games: readonly GameInfo[] = [
       "Clear a stage for up to three stars, then beat it on Heroic and Nightmare for two more. Stars buy permanent runes.",
     ],
     touch: "Tap a tower in the tray, then tap an open tile. Tap a tower on the field to manage it.",
-    keys: "1 to 6 pick a tower, Q W E cast spells, Space calls the next wave, F changes speed, U upgrades, T changes target, X cancels.",
+    keys: "1 to 6 pick a tower, arrow keys move the tile cursor and Enter builds, selects or aims there. Q W E cast spells, Space calls the next wave, F changes speed, U upgrades, T changes target, X cancels.",
     free: ["All six towers and all twelve paths", "Every stage, unlocked by playing", "The full Rune Tree, paid for with stars you earn", "Endless siege and a daily battlefield", "Your run is saved at every wave break"],
     modes: [
       { id: "campaign", label: "Campaign", blurb: "12 stages, 3 bosses" },

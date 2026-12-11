@@ -239,6 +239,10 @@ describe("Rune Bastion", () => {
     const back = new World(cfg(2, 9));
     back.restore(JSON.parse(JSON.stringify(snap)));
     expect(back.snapshot()).toEqual(snap);
+    // The restored world plays on exactly like the original: same timer, same rolls.
+    for (const x of [w, back]) for (let i = 0; i < 60 * 40; i++) x.step(1 / 60);
+    expect(back.wave).toBe(w.wave);
+    expect({ ...back.snapshot(), time: 0 }).toEqual({ ...w.snapshot(), time: 0 });
     expect(TOWERS.length).toBe(6);
   });
 });

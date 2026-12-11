@@ -383,6 +383,8 @@ export class World {
       if (!this.queue.length && this.wave < this.total) {
         if (this.countdown < 0) this.countdown = 14;
         this.countdown -= dt;
+        // Never roll into the next wave while the field is busy: hold 5 s back for a real wave break.
+        if (this.enemies.length && this.countdown < 5) this.countdown = 5;
         if (this.countdown <= 0) this.callWave();
       }
     }
@@ -420,7 +422,13 @@ export class World {
       if (e.poisonT > 0) {
         e.poisonT -= dt;
         this.hurt(e, e.poisonDps * e.stacks * dt, "magic", e.poisoner);
-        if (e.poisonT <= 0) e.stacks = 0;
+        if (e.poisonT <= 0) {
+          e.stacks = 0;
+          e.poisonDps = 0;
+          e.corrode = false;
+          e.plague = false;
+          e.poisoner = null;
+        }
         if (!e.alive) continue;
       }
       this.ability(e, dt);
@@ -798,6 +806,8 @@ export class World {
       built: [...this.built],
       bossKills: this.bossKills,
       time: Math.round(this.time),
+      countdown: this.countdown,
+      rng: this.rng.s,
     };
   }
 
@@ -831,7 +841,8 @@ export class World {
         lvl: lvl >= 4 && !branch ? 3 : lvl,
         branch,
         target: ts.target ?? "first",
-        cd: 0.2,
+        // Idle towers sit at a spent cooldown, so a restored one fires on the same tick.
+        cd: 0,
         spent: ts.spent | 0,
         kills: ts.kills | 0,
         dmg: ts.dmg || 0,
@@ -844,6 +855,8 @@ export class World {
         beam: null,
       });
     }
-    this.countdown = this.wave > 0 ? 14 : -1;
+    const cd = Number(s.countdown);
+    this.countdown = this.wave > 0 ? (Number.isFinite(cd) && cd > 0 ? Math.min(14, cd) : 14) : -1;
+    if (Number.isFinite(s.rng)) this.rng.s = (s.rng as number) >>> 0;
   }
 }

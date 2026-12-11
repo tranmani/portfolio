@@ -172,6 +172,10 @@ export interface Snapshot {
   built: string[];
   bossKills: number;
   time: number;
+  /** Seconds left before the next wave calls itself. */
+  countdown?: number;
+  /** Combat RNG state, so crits and procs replay the same after a resume. */
+  rng?: number;
 }
 
 export interface Stats {

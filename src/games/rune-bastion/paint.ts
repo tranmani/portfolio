@@ -44,21 +44,27 @@ export const BIOME_TINT: Record<Biome, { sky: string; road: string; rock: string
 /**
  * Paints the whole field once into a canvas at the drawn size: tiled ground,
  * the road, rocks and trees on blocked cells, the portals and the gate.
- * The hot loop then draws it with one drawImage.
+ * The hot loop then draws it with one drawImage. Missing art falls back to
+ * flat colours, and `full` is false so the caller can repaint once it loads.
  */
-export function paintField(m: MapDef, blocked: Set<string>, road: Set<string>, px: number): HTMLCanvasElement | null {
+const GROUND_FALLBACK: Record<Biome, string> = { meadow: "#4f7a36", desert: "#c8a466", snow: "#d6e0ea", ash: "#4a3530" };
+
+export function paintField(m: MapDef, blocked: Set<string>, road: Set<string>, px: number): { cv: HTMLCanvasElement; full: boolean } {
   const W = COLS * CELL;
   const H = ROWS * CELL;
   const ground = picAt(url(`g-${m.biome}`), CELL * 2 * px);
   const roadTile = picAt(url("g-road"), CELL * px);
-  if (!ground || !roadTile) return null;
   const cv = document.createElement("canvas");
   cv.width = Math.ceil(W * px);
   cv.height = Math.ceil(H * px);
   const c = cv.getContext("2d")!;
   c.scale(px, px);
   const tint = BIOME_TINT[m.biome];
-  for (let y = 0; y < H; y += CELL * 2) for (let x = 0; x < W; x += CELL * 2) c.drawImage(ground, x, y, CELL * 2, CELL * 2);
+  if (ground) for (let y = 0; y < H; y += CELL * 2) for (let x = 0; x < W; x += CELL * 2) c.drawImage(ground, x, y, CELL * 2, CELL * 2);
+  else {
+    c.fillStyle = GROUND_FALLBACK[m.biome];
+    c.fillRect(0, 0, W, H);
+  }
   // Soft vignette so the field reads as a place, not a grid.
   const vg = c.createRadialGradient(W / 2, H / 2, H * 0.25, W / 2, H / 2, H * 0.75);
   vg.addColorStop(0, "rgba(0,0,0,0)");
@@ -82,7 +88,11 @@ export function paintField(m: MapDef, blocked: Set<string>, road: Set<string>, p
   }
   for (const k of road) {
     const [col, r] = k.split(",").map(Number) as [number, number];
-    c.drawImage(roadTile, col * CELL, r * CELL, CELL, CELL);
+    if (roadTile) c.drawImage(roadTile, col * CELL, r * CELL, CELL, CELL);
+    else {
+      c.fillStyle = "#a9895f";
+      c.fillRect(col * CELL, r * CELL, CELL, CELL);
+    }
   }
   c.fillStyle = tint.road;
   for (const k of road) {
@@ -106,10 +116,20 @@ export function paintField(m: MapDef, blocked: Set<string>, road: Set<string>, p
     if (starts.has(key)) continue;
     starts.add(key);
     if (portal) c.drawImage(portal, (c0 + 0.5) * CELL - portal.width / px / 2, (r0 + 0.5) * CELL - portal.height / px / 2, portal.width / px, portal.height / px);
+    else {
+      c.fillStyle = "#8a4fe0";
+      c.beginPath();
+      c.arc((c0 + 0.5) * CELL, (r0 + 0.5) * CELL, CELL * 0.42, 0, Math.PI * 2);
+      c.fill();
+    }
   }
   const end = m.paths[0]![m.paths[0]!.length - 1]!;
   if (gate) c.drawImage(gate, (end[0] + 0.5) * CELL - gate.width / px / 2, (end[1] + 0.5) * CELL - gate.height / px * 0.62, gate.width / px, gate.height / px);
-  return cv;
+  else {
+    c.fillStyle = "#c9b48a";
+    c.fillRect(end[0] * CELL + 4, end[1] * CELL - CELL * 0.2, CELL - 8, CELL * 1.1);
+  }
+  return { cv, full: !!(ground && roadTile && portal && gate) };
 }
 
 function drawRock(c: CanvasRenderingContext2D, x: number, y: number, col: string): void {
