@@ -51,6 +51,9 @@ export function h<K extends keyof HTMLElementTagNameMap>(
  * and decoded and the web fonts are ready. Gives up waiting after 12 s on a very slow network; the
  * rest keeps loading in the background and the game draws simple shapes until it arrives.
  */
+/** True while the first menu opens behind a control the player moved focus to, so the menu does not steal it. */
+let quiet = false;
+
 export function boot(sh: Shell, show: () => void): void {
   const root = sh.stage.closest<HTMLElement>("[data-game]");
   let urls: string[] = [];
@@ -74,9 +77,11 @@ export function boot(sh: Shell, show: () => void): void {
   void Promise.race([all, new Promise<void>((ok) => setTimeout(ok, 12000))]).then(() => {
     // A player who tabbed away from the loader (to the sound button, a link below) keeps that focus.
     const was = document.activeElement;
-    const moved = was instanceof HTMLElement && was !== document.body && !sh.panel.contains(was);
+    quiet = was instanceof HTMLElement && was !== document.body && !sh.panel.contains(was);
     show();
-    if (moved && was.isConnected) was.focus({ preventScroll: true });
+    // Someone who moved away never sees the menu appear, so it is said out loud instead.
+    if (quiet) toast(sh, `${sh.title} is ready to play`, 2400);
+    quiet = false;
   });
 }
 
@@ -245,6 +250,7 @@ export function showPanel(sh: Shell, o: PanelOpts): void {
   sh.panel.setAttribute("aria-labelledby", id);
   sh.overlay.hidden = false;
   sh.panel.scrollTop = 0;
+  if (quiet) return;
   const first = sh.panel.querySelector<HTMLButtonElement>(".gx-primary, .gx-act");
   const box = sh.panel.getBoundingClientRect();
   const r = first?.getBoundingClientRect();

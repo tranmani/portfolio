@@ -682,35 +682,6 @@ html.gx-immersive .gx-stage {
   }
 }
 
-/* Orbit Leap draws with WebGL, so its score line is plain DOM over the canvas. */
-.ol-hud {
-  position: absolute;
-  inset: 0.6rem 0.8rem auto;
-  display: flex;
-  align-items: baseline;
-  gap: 0.6rem;
-  color: #fff;
-  font-family: var(--round);
-  pointer-events: none;
-  text-shadow: 0 1px 3px rgb(0 0 0 / 0.6);
-}
-.ol-hud b {
-  font-size: 1.6rem;
-  font-family: var(--soft-serif);
-}
-.ol-mult {
-  color: #ffe28a;
-  font-weight: 800;
-}
-.ol-info {
-  margin-left: auto;
-  font-size: 0.85rem;
-  opacity: 0.85;
-}
-.gx-stage:has(.ol-hud) .gx-toast {
-  top: 3.2rem;
-}
-
 /* Deepwell: shop buttons that cannot be bought, and the bestiary and feat lists. */
 .gx-act:disabled {
   opacity: 0.45;

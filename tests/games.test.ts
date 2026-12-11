@@ -8,7 +8,8 @@ import { hardenWall, heatHearts } from "../src/games/brickwild/heat";
 import { makeStage } from "../src/games/brickwild/levels";
 import { newRun } from "../src/games/deepwell/logic";
 import { newWorld, step as simStep } from "../src/games/lantern-night/sim";
-import { DEEP_START, makePlanet, zoneAt, type Planet } from "../src/games/orbit-leap/world";
+import { COLS as RB_COLS, ROWS as RB_ROWS, MAPS, TOWERS, roadCells, blockedCells, type TowerKind } from "../src/games/rune-bastion/content";
+import { World, type Config } from "../src/games/rune-bastion/sim";
 
 /**
  * The game rules are plain functions, so the promises the games make
@@ -131,19 +132,114 @@ describe("Lantern Night simulation", () => {
   });
 });
 
-describe("Orbit Leap planets", () => {
-  it("starts Deep start in the Ember reach with a still first planet", () => {
-    const rng = new Rand(5);
-    let prev: Planet | null = null;
-    const list: Planet[] = [];
-    for (let i = 0; i < 40; i++) {
-      prev = makePlanet(rng, i, prev, DEEP_START);
-      list.push(prev);
+describe("Rune Bastion", () => {
+  const cfg = (i: number, seed = 7, diff: 0 | 1 | 2 = 0): Config => ({ map: MAPS[i]!, mapIdx: i, tier: i, pool: i, diff, mods: [], runes: {}, endless: false, waves: MAPS[i]!.waves, seed, allowed: [] });
+
+  /** A plain greedy player: covers each road in turn, and maxes towers before adding more. */
+  function autoplay(w: World, kinds: TowerKind[], maxTowers: number): void {
+    const perRoad = w.cfg.map.paths.map((p) => {
+      const cells = [...roadCells({ ...w.cfg.map, paths: [p] })].map((k) => k.split(",").map(Number) as [number, number]);
+      const spots: [number, number, number][] = [];
+      for (let r = 0; r < RB_ROWS; r++)
+        for (let c = 0; c < RB_COLS; c++) {
+          if (!w.free(c, r)) continue;
+          spots.push([cells.filter(([x, y]) => Math.hypot(x - c, y - r) <= 2.2).length, c, r]);
+        }
+      return spots.sort((a, b) => b[0] - a[0]);
+    });
+    let next = 0;
+    for (let tick = 0; tick < 60 * 60 * 40 && w.lives > 0 && !w.won; tick++) {
+      if (tick % 30 === 0) {
+        for (let guard = 0; guard < 8; guard++) {
+          const low = [...w.towers].sort((a, b) => a.lvl - b.lvl)[0];
+          const grow = w.towers.length < 2 * w.cfg.map.paths.length || (low !== undefined && low.lvl >= 3);
+          if (grow && w.towers.length < maxTowers) {
+            const spots = perRoad[next % perRoad.length]!;
+            const spot = spots.find(([, c, r]) => w.free(c, r));
+            const kind = kinds[next % kinds.length]!;
+            if (spot && w.build(kind, spot[1], spot[2])) {
+              next++;
+              continue;
+            }
+            break;
+          }
+          const t = w.towers.filter((x) => x.lvl < 5).sort((a, b) => a.lvl - b.lvl)[0];
+          if (!t || !w.upgrade(t, 1)) break;
+        }
+        if (w.wave === 0) w.callWave();
+        // Spells: Gold Rush on cooldown, Meteor on the lead enemy in a crowd, Frost Nova near the gate.
+        w.cast(2);
+        const lead = [...w.enemies].sort((a, b) => b.d / w.roads[b.road]!.len - a.d / w.roads[a.road]!.len)[0];
+        if (lead && w.enemies.length >= 4) w.cast(0, lead.x, lead.y);
+        if (lead && lead.d / w.roads[lead.road]!.len > 0.75) w.cast(1);
+      }
+      w.step(1 / 60);
     }
-    expect(zoneAt(list[0]!.k)).toBe(3);
-    expect(list[0]!.amp).toBe(0);
-    expect(list.every((p) => p.laps >= 1)).toBe(true);
-    expect(zoneAt(200)).toBe(6);
+  }
+
+
+  it("keeps every road on the grid and every blocked tile off the road", () => {
+    MAPS.forEach((m, i) => {
+      const road = roadCells(m);
+      expect(road.size).toBeGreaterThan(8);
+      for (const k of road) {
+        const [c, r] = k.split(",").map(Number) as [number, number];
+        expect(c >= 0 && c < RB_COLS && r >= 0 && r < RB_ROWS).toBe(true);
+      }
+      for (const k of blockedCells(m, i)) expect(road.has(k)).toBe(false);
+    });
+  });
+
+  it("plays the same for the same seed", () => {
+    const a = new World(cfg(3, 42));
+    const b = new World(cfg(3, 42));
+    autoplay(a, ["archer", "cannon"], 4);
+    autoplay(b, ["archer", "cannon"], 4);
+    expect(a.snapshot()).toEqual(b.snapshot());
+  });
+
+  it("loses an undefended stage and wins the first stage with a simple build", () => {
+    const empty = new World(cfg(0));
+    empty.callWave();
+    for (let i = 0; i < 60 * 60 * 20 && empty.lives > 0 && !empty.won; i++) empty.step(1 / 60);
+    expect(empty.lives).toBe(0);
+    const w = new World(cfg(0));
+    autoplay(w, ["archer", "cannon", "frost", "arcane"], 8);
+    expect(w.won).toBe(true);
+    expect(w.lives).toBeGreaterThan(0);
+  });
+
+  it("can win the last stage with a full build, and a weak build cannot", () => {
+    const last = MAPS.length - 1;
+    const strong = new World(cfg(last));
+    autoplay(strong, ["archer", "cannon", "frost", "arcane", "storm", "venom"], 12);
+    expect(strong.won).toBe(true);
+    const weak = new World(cfg(last));
+    autoplay(weak, ["archer"], 2);
+    expect(weak.won).toBe(false);
+  });
+
+  it("restores a saved run at a wave break", () => {
+    const w = new World(cfg(2, 9));
+    let built = 0;
+    // Three towers beside the first road cells, so the first waves are held.
+    for (const k of roadCells(w.cfg.map)) {
+      const [c, r] = k.split(",").map(Number) as [number, number];
+      for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const)
+        if (built < 3 && w.free(c + dc, r + dr) && w.build(built === 1 ? "frost" : "archer", c + dc, r + dr)) built++;
+    }
+    w.callWave();
+    for (let i = 0; i < 60 * 60 * 5 && !(w.wave >= 2 && w.calm); i++) {
+      if (w.calm) w.callWave();
+      w.step(1 / 60);
+    }
+    expect(w.calm).toBe(true);
+    expect(w.lives).toBeGreaterThan(0);
+    const snap = w.snapshot();
+    const back = new World(cfg(2, 9));
+    back.restore(JSON.parse(JSON.stringify(snap)));
+    expect(back.snapshot()).toEqual(snap);
+    expect(TOWERS.length).toBe(6);
   });
 });
 
