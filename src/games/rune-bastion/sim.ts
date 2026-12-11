@@ -50,7 +50,7 @@ export class World {
   wave = 0;
   /** Seconds until the next wave starts by itself; -1 before the first wave. */
   countdown = -1;
-  /** Seconds the field has been clear of enemies, shells and meteors. */
+  /** Seconds the field has been clear of enemies, shells, meteors and burning ground. */
   settle = 0;
   queue: Spawn[] = [];
   waveClock = 0;
@@ -176,8 +176,15 @@ export class World {
 
   /** True between waves with nothing on the field: the moment a run is saved. */
   get calm(): boolean {
-    // Shells and meteors still in flight roll the combat RNG, so a break waits for them to land.
-    return this.queue.length === 0 && this.enemies.length === 0 && this.meteors.length === 0 && this.shots.length === 0 && this.wave < this.total;
+    return this.queue.length === 0 && !this.busy && this.wave < this.total;
+  }
+
+  /**
+   * Anything still acting on the field. Shells, meteors and burning ground are
+   * not saved, so a break (and its checkpoint) waits for them to finish.
+   */
+  get busy(): boolean {
+    return this.enemies.length > 0 || this.meteors.length > 0 || this.shots.length > 0 || this.fires.length > 0;
   }
 
   get won(): boolean {
@@ -194,9 +201,10 @@ export class World {
     return this.wave < this.total && this.queue.length === 0 && this.lives > 0;
   }
 
-  callWave(): void {
+  /** Starts the next wave. `quoted` is a bonus already promised on the button, for calls queued while shells land. */
+  callWave(quoted = 0): void {
     if (!this.canCall()) return;
-    const bonus = this.earlyBonus();
+    const bonus = Math.max(quoted, this.earlyBonus());
     if (bonus > 0) {
       this.gold += bonus;
       this.score += bonus * 2;
@@ -377,6 +385,7 @@ export class World {
   step(dt: number): void {
     this.time += dt;
     for (let i = 0; i < 3; i++) this.cds[i] = Math.max(0, this.cds[i]! - dt);
+    this.settle = this.busy ? 0 : Math.min(60, this.settle + dt);
     if (this.wave > 0) {
       this.waveClock += dt;
       while (this.queue.length && this.queue[0]!.at <= this.waveClock) {
@@ -389,10 +398,9 @@ export class World {
         // The next wave waits for a clear field plus one second, so every wave ends in
         // a break the game can save. The timer itself keeps running, so the early-call
         // bonus is not inflated by the wait.
-        if (this.countdown <= 0 && this.settle >= 1) this.callWave();
+        if (this.countdown <= 0 && this.settle >= 1 && !this.busy) this.callWave();
       }
     }
-    this.settle = this.enemies.length || this.meteors.length || this.shots.length ? 0 : Math.min(60, this.settle + dt);
     this.auras();
     this.moveEnemies(dt);
     for (const t of this.towers) this.fire(t, dt);
