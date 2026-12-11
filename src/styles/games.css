@@ -206,8 +206,11 @@
 .gx[data-game="bloom-drop"] {
   --gx-min: 24rem;
 }
-.gx[data-game="petal-grid"] {
-  --gx-min: 29rem;
+/* A short landscape screen puts the tray beside the board instead (petal-grid layout), so no minimum there. */
+@media (orientation: portrait), (min-height: 501px) {
+  .gx[data-game="petal-grid"] {
+    --gx-min: 29rem;
+  }
 }
 .gx-stage {
   position: relative;
@@ -272,6 +275,11 @@ html.gx-immersive .gx {
 }
 html.gx-immersive .gx-bar {
   flex: none;
+  /* Stays on screen when a short stage scrolls, so Pause and the swipe back up are always reachable. */
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: inherit;
 }
 html.gx-immersive .gx-stage {
   flex: 1 1 auto;

@@ -228,6 +228,9 @@ function handle(): void {
   w.ev = [];
   // Death and dawn can land in the same tick; death wins and ends the run once.
   const died = ev.some((e) => e.t === "dead");
+  // The Eclipse fell in the tick the player died: the death stands, so no victory. Cleared before
+  // either event runs, so finish() scores a loss; a win earned in an earlier tick is untouched.
+  if (died && ev.some((e) => e.t === "dawn")) w.dawn = false;
   for (const e of ev) {
     switch (e.t) {
       case "kill": {
@@ -281,9 +284,7 @@ function handle(): void {
         if (!died) awakened(e.id);
         break;
       case "dawn":
-        // The Eclipse fell in the tick the player died: the death stands, so no victory.
         if (!died) dawn();
-        else w.dawn = false;
         break;
       case "dead":
         finish();

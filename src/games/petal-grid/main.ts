@@ -116,7 +116,7 @@ let floats: Float[] = [];
 let shake = 0;
 
 // ---- Layout ----
-const L = { w: 0, h: 0, cell: 40, bx: 0, by: 0, hud: 60, toolY: 0, toolH: 44, trayY: 0, trayH: 120, tools: [] as { k: keyof Charges; x: number; w: number }[] };
+const L = { w: 0, h: 0, cell: 40, bx: 0, by: 0, px: 0, pw: 0, hud: 60, toolY: 0, toolH: 44, trayY: 0, trayH: 120, tools: [] as { k: keyof Charges; x: number; w: number }[] };
 let tiles: HTMLCanvasElement[] = [];
 let mini: HTMLCanvasElement[] = [];
 
@@ -130,15 +130,35 @@ function layout(v: View): void {
   L.toolH = 44;
   const trayH = Math.min(150, Math.max(96, v.h * 0.17));
   const avail = v.h - L.hud - L.toolH - trayH - 28;
-  L.cell = Math.floor(Math.min((v.w - 20) / N, avail / N, 64));
-  L.bx = Math.round((v.w - L.cell * N) / 2);
-  L.by = Math.round(L.hud + Math.max(0, (avail - L.cell * N) / 2));
-  L.toolY = L.by + L.cell * N + 12;
-  L.trayY = L.toolY + L.toolH + 8;
-  L.trayH = Math.max(80, v.h - L.trayY - 6);
-  // A short screen shrinks the board, not the buttons: their labels need about 100px each.
-  const tw = Math.min(120, (Math.min(v.w, Math.max(L.cell * N + 40, 340)) - 24) / 3);
-  const tx = (v.w - tw * 3 - 16) / 2;
+  const tall = Math.floor(Math.min((v.w - 20) / N, avail / N, 64));
+  // A short, wide screen (a phone on its side) puts the tools and tray beside the board.
+  const sideAvail = v.h - L.hud - 12;
+  const side = Math.floor(Math.min(sideAvail / N, (v.w - 340) / N, 64));
+  let tw: number;
+  if (v.w > v.h * 1.25 && side > tall + 3) {
+    L.cell = side;
+    const gap = Math.max(16, (v.w - side * N - 340) / 3);
+    L.bx = Math.round(gap);
+    L.by = Math.round(L.hud + Math.max(0, (sideAvail - side * N) / 2));
+    L.px = L.bx + side * N + gap;
+    L.pw = Math.min(420, v.w - L.px - gap);
+    L.toolY = L.by;
+    L.trayY = L.toolY + L.toolH + 10;
+    L.trayH = Math.max(80, Math.min(L.by + side * N, v.h - 6) - L.trayY);
+    tw = Math.min(120, (L.pw - 16) / 3);
+  } else {
+    L.cell = tall;
+    L.bx = Math.round((v.w - L.cell * N) / 2);
+    L.by = Math.round(L.hud + Math.max(0, (avail - L.cell * N) / 2));
+    L.toolY = L.by + L.cell * N + 12;
+    L.trayY = L.toolY + L.toolH + 8;
+    L.trayH = Math.max(80, v.h - L.trayY - 6);
+    L.pw = Math.min(v.w, L.cell * N + 60);
+    L.px = (v.w - L.pw) / 2;
+    // A short screen shrinks the board, not the buttons: their labels need about 100px each.
+    tw = Math.min(120, (Math.min(v.w, Math.max(L.cell * N + 40, 340)) - 24) / 3);
+  }
+  const tx = L.px + (L.pw - tw * 3 - 16) / 2;
   L.tools = (["rotate", "refresh", "undo"] as const).map((k, i) => ({ k, x: tx + i * (tw + 8), w: tw }));
   tiles = PAL.map((c, i) => (c ? sprite(L.cell, (g, s) => tile(g, s, c, i), v.dpr) : document.createElement("canvas")));
   const m = trayCell();
@@ -174,13 +194,12 @@ function tile(g: CanvasRenderingContext2D, s: number, c: string, i: number): voi
 }
 
 function trayCell(): number {
-  return Math.max(10, Math.floor(Math.min((Math.min(L.w, L.cell * N + 60) / 3 - 12) / 5, (L.trayH - 16) / 5, L.cell * 0.72)));
+  return Math.max(10, Math.floor(Math.min((L.pw / 3 - 12) / 5, (L.trayH - 16) / 5, L.cell * 0.72)));
 }
 
 function slotCenter(i: number): [number, number] {
-  const sw = Math.min(L.w, L.cell * N + 60) / 3;
-  const x0 = (L.w - sw * 3) / 2;
-  return [x0 + sw * (i + 0.5), L.trayY + L.trayH / 2];
+  const sw = L.pw / 3;
+  return [L.px + sw * (i + 0.5), L.trayY + L.trayH / 2];
 }
 
 // ---- Run lifecycle ----
@@ -615,7 +634,7 @@ function sweep(cells: number[], n: number): void {
   const cols = new Set(cells.map((i) => i % N));
   for (const r of rows) if (cells.filter((i) => Math.floor(i / N) === r).length === N) fx.ring(L.bx + (L.cell * N) / 2, L.by + (r + 0.5) * L.cell, "#fff3f6", L.cell * N * 0.55, 0.4, 3);
   for (const k of cols) if (cells.filter((i) => i % N === k).length === N) fx.ring(L.bx + (k + 0.5) * L.cell, L.by + (L.cell * N) / 2, "#fff3f6", L.cell * N * 0.55, 0.4, 3);
-  if (n >= 2) fx.text(L.w / 2, L.by + (L.cell * N) / 2, n >= 4 ? "Full bloom!" : n === 3 ? "Triple!" : "Double!", "#a3434b", n >= 3 ? 30 : 24, 1);
+  if (n >= 2) fx.text(L.bx + (L.cell * N) / 2, L.by + (L.cell * N) / 2, n >= 4 ? "Full bloom!" : n === 3 ? "Triple!" : "Double!", "#a3434b", n >= 3 ? 30 : 24, 1);
 }
 
 function cellCenter(x: number, y: number): [number, number] {
@@ -630,10 +649,10 @@ function burst(i: number, c: string): void {
 
 // ---- Input ----
 function slotAt(x: number, y: number): number | null {
-  if (y < L.trayY - 10) return null;
+  if (y < L.trayY - 10 || y > L.trayY + L.trayH + 10) return null;
   for (let i = 0; i < 3; i++) {
     const [cx] = slotCenter(i);
-    const sw = Math.min(L.w, L.cell * N + 60) / 3;
+    const sw = L.pw / 3;
     if (Math.abs(x - cx) <= sw / 2 && tray[i]) return i;
   }
   return null;
@@ -714,8 +733,10 @@ pointer(sh.canvas, {
     }
     if (y >= L.toolY && y <= L.toolY + L.toolH) {
       const t = L.tools.find((b) => x >= b.x && x <= b.x + b.w);
-      if (t) useCharge(t.k);
-      return;
+      if (t) {
+        useCharge(t.k);
+        return;
+      }
     }
     // Tap the garden with a shape picked: place it centred on the tap.
     const p = sel != null ? tray[sel] : null;

@@ -316,7 +316,8 @@ function die(): void {
 function afterDeath(): void {
   live = false;
   setLive(false);
-  if (!secondUsed) {
+  // A run already filed at the fall (no Revive left, or no checkpoint to revive from) is over.
+  if (!secondUsed && !recorded) {
     showPanel(sh, {
       kicker: mode.label,
       title: "Continue?",
