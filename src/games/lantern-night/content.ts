@@ -1,4 +1,5 @@
 import type { Rand } from "../core/rng";
+import { BONDS, LIMIT_MAX, limitCd, limitDmg } from "./bonds";
 
 /**
  * Lantern Night's data and the rules that need no screen: keepers, weapons,
@@ -158,7 +159,7 @@ export const CHARMS: Charm[] = [
   { id: "moth", name: "Moth Lure", text: "+30% Pickup Range.", max: 5 },
   { id: "clock", name: "Slow Clock", text: "+10% Projectile Speed, +10% Duration.", max: 5 },
   { id: "echo", name: "Echo Shell", text: "+1 Projectile on every weapon.", max: 2 },
-  { id: "clover", name: "Clover", text: "+10% Luck: more chests, heals and XP.", max: 5 },
+  { id: "clover", name: "Clover", text: "+10% Luck and +2% Crit Chance: more chests, heals, XP and crits.", max: 5 },
   { id: "iron", name: "Iron Coat", text: "+1 Armor.", max: 5 },
 ];
 
@@ -173,7 +174,7 @@ export interface Keeper {
 
 export const KEEPERS: Keeper[] = [
   { id: "wren", name: "Wren", title: "the lamplighter", start: "flare", perk: "+20% Area.", color: "#e8a040" },
-  { id: "oren", name: "Oren", title: "the archer", start: "arrows", perk: "+20% Projectile Speed, +1 Pierce.", color: "#5aa0d8" },
+  { id: "oren", name: "Oren", title: "the archer", start: "arrows", perk: "+20% Projectile Speed, +1 Pierce, +5% Crit Chance.", color: "#5aa0d8" },
   { id: "bram", name: "Bram", title: "the bellringer", start: "bell", perk: "+30 Max HP, +1 Armor.", color: "#b0705a" },
   { id: "ivy", name: "Ivy", title: "the gardener", start: "thorns", perk: "+0.5 HP/s Regen.", color: "#5aa868" },
   { id: "sable", name: "Sable", title: "the firefly keeper", start: "fireflies", perk: "+10% Move Speed, +60% Pickup Range.", color: "#9a78d0" },
@@ -193,6 +194,10 @@ export interface Stats {
   armor: number;
   regen: number;
   pierce: number;
+  /** Crit Chance, 0..1. */
+  crit: number;
+  /** Crit DMG multiplier. */
+  critDmg: number;
 }
 
 export type Levels = Partial<Record<string, number>>;
@@ -235,7 +240,7 @@ export function embersFor(score: number): number {
   return Math.max(1, Math.floor(score / 200));
 }
 
-export function stats(keeper: KeeperId, charms: Levels, shop: Levels = {}): Stats {
+export function stats(keeper: KeeperId, charms: Levels, shop: Levels = {}, relics: readonly string[] = []): Stats {
   const c = (id: CharmId) => lv(charms, id);
   const k = (id: WorkId) => lv(shop, id);
   const s: Stats = {
@@ -251,11 +256,14 @@ export function stats(keeper: KeeperId, charms: Levels, shop: Levels = {}): Stat
     armor: c("iron"),
     regen: 0,
     pierce: 0,
+    crit: 0.05 + 0.02 * c("clover"),
+    critDmg: 2,
   };
   if (keeper === "wren") s.area += 0.2;
   if (keeper === "oren") {
     s.dur += 0.2;
     s.pierce += 1;
+    s.crit += 0.05;
   }
   if (keeper === "bram") {
     s.maxHp += 30;
@@ -265,6 +273,21 @@ export function stats(keeper: KeeperId, charms: Levels, shop: Levels = {}): Stat
   if (keeper === "sable") {
     s.speed += 0.1;
     s.magnet += 0.6;
+  }
+  // Boss relics. Night Bloom, Moon Sickle and Ever Lamp work inside the night itself.
+  const has = (id: string) => relics.includes(id);
+  if (has("eye")) s.crit += 0.12;
+  if (has("fang")) s.critDmg += 0.6;
+  if (has("star")) s.amount += 1;
+  if (has("glass")) s.haste *= 0.9;
+  if (has("mirror")) s.area += 0.2;
+  if (has("coin")) {
+    s.luck += 0.25;
+    s.crit += 0.05;
+  }
+  if (has("shell")) {
+    s.armor += 3;
+    s.maxHp += 40;
   }
   return s;
 }
@@ -294,10 +317,10 @@ export function weaponAt(id: WeaponId, level: number): WStat {
 }
 
 /** Final numbers once charms, the keeper and an awakening are applied. */
-export function weaponFinal(id: WeaponId, level: number, st: Stats, awake: boolean): WStat {
+export function weaponFinal(id: WeaponId, level: number, st: Stats, awake: boolean, limit = 0): WStat {
   const s = weaponAt(id, level);
-  s.dmg *= st.might * (awake ? 1.6 : 1);
-  s.cd = Math.max(0.12, s.cd * st.haste * (awake ? 0.85 : 1));
+  s.dmg *= st.might * (awake ? 1.6 : 1) * limitDmg(limit);
+  s.cd = Math.max(0.12, s.cd * st.haste * (awake ? 0.85 : 1) * limitCd(limit));
   s.area *= st.area * (awake ? 1.3 : 1);
   s.count += st.amount + (awake ? 1 : 0);
   s.speed *= id === "thorns" ? 1 : st.dur;
@@ -382,9 +405,16 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
 export const BOSS_ORDER: EnemyKind[] = ["moth", "warden", "eclipse"];
 
 /** Shadows grow tougher as the night goes on. */
+/** Enemy DMG over the night: a slow climb, then a steep one past minute 25 (Overtime and Endless). */
+export function dmgScale(seconds: number): number {
+  const m = seconds / 60;
+  return (1 + m / 30) * (1 + Math.pow(Math.max(0, m - 25) / 10, 2));
+}
+
 export function hpScale(seconds: number): number {
   const m = seconds / 60;
-  return 1 + m * 0.13 + Math.pow(m / 10, 2) * 0.9;
+  // The cube term only bites past ten minutes: it is what keeps Overtime and Endless honest.
+  return 1 + m * 0.13 + Math.pow(m / 10, 2) * 0.9 + Math.pow(m / 10, 3) * 0.35;
 }
 
 /** Weighted mix of shadows for a minute of the night. */
@@ -420,7 +450,7 @@ export const MOONS: string[] = [
   "Bosses +30% HP.",
   "Enemies +25% HP again.",
   "Spitters fire twice.",
-  "No Revive.",
+  "No free Revive (Ever Lamp still works).",
 ];
 
 export interface MoonMods {
@@ -438,7 +468,7 @@ export interface MoonMods {
 
 export function moonMods(moon: number): MoonMods {
   return {
-    hp: (moon >= 1 ? 1.15 : 1) * (moon >= 8 ? 1.25 : 1),
+    hp: (moon >= 1 ? 1.15 : 1) * (moon >= 8 ? 1.25 : 1) * (1 + 0.04 * moon),
     dmg: moon >= 2 ? 1.1 : 1,
     speed: moon >= 4 ? 1.08 : 1,
     eliteEvery: moon >= 3 ? 30 : 60,
@@ -462,23 +492,32 @@ export function xpNeed(level: number): number {
 export type Offer =
   | { t: "weapon"; id: WeaponId; level: number }
   | { t: "charm"; id: CharmId; level: number }
+  | { t: "limit"; id: WeaponId; level: number }
   | { t: "heal" }
   | { t: "gold" };
 
 export function offerName(o: Offer): string {
   if (o.t === "weapon") return o.level > 1 ? `${weaponById(o.id).name} ${o.level}` : `${weaponById(o.id).name} (new)`;
   if (o.t === "charm") return o.level > 1 ? `${charmById(o.id).name} ${o.level}` : `${charmById(o.id).name} (new)`;
+  if (o.t === "limit") return `${weaponById(o.id).awake} +${o.level}`;
   return o.t === "heal" ? "Heal" : "Bonus Score";
 }
 
-export function offerText(o: Offer): string {
-  if (o.t === "weapon") return weaponUpText(o.id, o.level);
+export function offerText(o: Offer, weapons: Levels = {}): string {
+  if (o.t === "weapon") return weaponUpText(o.id, o.level) + bondHint(o.id, weapons);
   if (o.t === "charm") return charmById(o.id).text;
+  if (o.t === "limit") return `Limit Break: +${Math.round((limitDmg(o.level) - limitDmg(o.level - 1)) * 100)}% of base DMG, -3% Cooldown (never below 0.12s).`;
   return o.t === "heal" ? "Restore 40 HP." : "+500 Score.";
 }
 
+/** " Bond: Kindle with Embers." for each owned weapon this one pairs with. */
+export function bondHint(id: WeaponId, weapons: Levels): string {
+  const names = BONDS.filter((b) => (b.a === id && lv(weapons, b.b)) || (b.b === id && lv(weapons, b.a))).map((b) => `${b.name} with ${weaponById(b.a === id ? b.b : b.a).name}`);
+  return names.length ? ` Bond: ${names.join(", ")}.` : "";
+}
+
 /** Everything that could be offered at this level-up. */
-export function offerPool(weapons: Levels, charms: Levels): Offer[] {
+export function offerPool(weapons: Levels, charms: Levels, awake: readonly string[] = [], limit: Levels = {}): Offer[] {
   const pool: Offer[] = [];
   const wCount = Object.keys(weapons).length;
   const cCount = Object.keys(charms).length;
@@ -490,16 +529,21 @@ export function offerPool(weapons: Levels, charms: Levels): Offer[] {
     const l = lv(charms, c.id);
     if (l > 0 ? l < c.max : cCount < SLOTS) pool.push({ t: "charm", id: c.id, level: l + 1 });
   }
+  // Evolved weapons keep growing, so late level-ups are never empty.
+  for (const id of awake) {
+    const l = lv(limit, id);
+    if (l < LIMIT_MAX) pool.push({ t: "limit", id: id as WeaponId, level: l + 1 });
+  }
   return pool;
 }
 
 /** Three choices, four with luck. Upgrades to what you own are more likely than new things. */
-export function offers(rng: Rand, weapons: Levels, charms: Levels, luck: number): Offer[] {
-  const pool = offerPool(weapons, charms);
+export function offers(rng: Rand, weapons: Levels, charms: Levels, luck: number, awake: readonly string[] = [], limit: Levels = {}): Offer[] {
+  const pool = offerPool(weapons, charms, awake, limit);
   const n = rng.chance(Math.max(0, luck - 1) * 1.5) ? 4 : 3;
   const out: Offer[] = [];
   while (out.length < n && pool.length) {
-    const weights = pool.map((o): [Offer, number] => [o, o.t === "weapon" ? (o.level > 1 ? 1.6 : 1.1) : o.t === "charm" ? (o.level > 1 ? 1.2 : 0.9) : 0.3]);
+    const weights = pool.map((o): [Offer, number] => [o, o.t === "weapon" ? (o.level > 1 ? 1.6 : 1.1) : o.t === "charm" ? (o.level > 1 ? 1.2 : 0.9) : o.t === "limit" ? 1.3 : 0.3]);
     const o = rng.weighted(weights);
     out.push(o);
     pool.splice(pool.indexOf(o), 1);

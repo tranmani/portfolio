@@ -125,3 +125,131 @@ export function groundPattern(c: CanvasRenderingContext2D): CanvasPattern | null
   patFor = c;
   return groundPat;
 }
+
+// ---- Relic icons: flat medallions drawn in code, cached as image URLs ----
+
+const RELIC_LOOK: Record<string, [string, string]> = {
+  eye: ["#2f6f8f", "#bfe9ff"],
+  fang: ["#6b2f3a", "#fff1dc"],
+  sickle: ["#33305e", "#e8e3ff"],
+  bloom: ["#2f5e3c", "#ffb3cf"],
+  star: ["#1f2b5c", "#ffe27a"],
+  glass: ["#5e4a2a", "#ffd9a0"],
+  mirror: ["#3c4a6b", "#d9f0ff"],
+  coin: ["#5c4a12", "#ffd84d"],
+  shell: ["#2b5a55", "#a6f0d8"],
+  lamp: ["#5a2f12", "#ffb347"],
+};
+const relicCache = new Map<string, string>();
+
+export function relicIcon(id: string): string {
+  const hit = relicCache.get(id);
+  if (hit) return hit;
+  const S = 96;
+  const cv = document.createElement("canvas");
+  cv.width = cv.height = S;
+  const c = cv.getContext("2d");
+  if (!c) return "";
+  const [bg, fg] = RELIC_LOOK[id] ?? ["#333", "#fff"];
+  c.fillStyle = "#14101f";
+  c.beginPath();
+  c.arc(48, 48, 46, 0, Math.PI * 2);
+  c.fill();
+  c.fillStyle = bg;
+  c.beginPath();
+  c.arc(48, 48, 40, 0, Math.PI * 2);
+  c.fill();
+  c.strokeStyle = fg;
+  c.fillStyle = fg;
+  c.lineWidth = 5;
+  c.lineJoin = c.lineCap = "round";
+  c.beginPath();
+  if (id === "eye") {
+    c.ellipse(48, 48, 26, 15, 0, 0, Math.PI * 2);
+    c.stroke();
+    c.beginPath();
+    c.arc(48, 48, 8, 0, Math.PI * 2);
+    c.fill();
+  } else if (id === "fang") {
+    c.moveTo(30, 26);
+    c.quadraticCurveTo(48, 34, 66, 26);
+    c.lineTo(50, 74);
+    c.closePath();
+    c.fill();
+  } else if (id === "sickle") {
+    c.arc(48, 48, 26, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = bg;
+    c.beginPath();
+    c.arc(60, 40, 23, 0, Math.PI * 2);
+    c.fill();
+  } else if (id === "bloom") {
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2 - Math.PI / 2;
+      c.beginPath();
+      c.ellipse(48 + Math.cos(a) * 14, 48 + Math.sin(a) * 14, 11, 7, a, 0, Math.PI * 2);
+      c.fill();
+    }
+    c.fillStyle = "#ffe27a";
+    c.beginPath();
+    c.arc(48, 48, 7, 0, Math.PI * 2);
+    c.fill();
+  } else if (id === "star" || id === "coin") {
+    if (id === "coin") {
+      c.arc(48, 48, 26, 0, Math.PI * 2);
+      c.stroke();
+      c.beginPath();
+    }
+    const R = id === "coin" ? 15 : 27;
+    for (let i = 0; i < 10; i++) {
+      const a = (i / 10) * Math.PI * 2 - Math.PI / 2;
+      const r = i % 2 ? R * 0.45 : R;
+      c.lineTo(48 + Math.cos(a) * r, 48 + Math.sin(a) * r);
+    }
+    c.closePath();
+    c.fill();
+  } else if (id === "glass") {
+    c.moveTo(30, 24);
+    c.lineTo(66, 24);
+    c.lineTo(30, 72);
+    c.lineTo(66, 72);
+    c.closePath();
+    c.stroke();
+    c.beginPath();
+    c.moveTo(38, 66);
+    c.lineTo(58, 66);
+    c.lineTo(48, 54);
+    c.fill();
+  } else if (id === "mirror") {
+    c.arc(48, 44, 20, 0, Math.PI * 2);
+    c.stroke();
+    c.beginPath();
+    c.moveTo(48, 64);
+    c.lineTo(48, 78);
+    c.stroke();
+    c.beginPath();
+    c.moveTo(40, 36);
+    c.lineTo(50, 30);
+    c.stroke();
+  } else if (id === "shell") {
+    c.moveTo(48, 22);
+    c.lineTo(70, 32);
+    c.quadraticCurveTo(68, 62, 48, 76);
+    c.quadraticCurveTo(28, 62, 26, 32);
+    c.closePath();
+    c.fill();
+  } else {
+    c.moveTo(48, 20);
+    c.quadraticCurveTo(70, 46, 60, 64);
+    c.quadraticCurveTo(48, 78, 36, 64);
+    c.quadraticCurveTo(26, 46, 48, 20);
+    c.fill();
+    c.fillStyle = "#fff6d0";
+    c.beginPath();
+    c.ellipse(48, 58, 6, 10, 0, 0, Math.PI * 2);
+    c.fill();
+  }
+  const out = cv.toDataURL("image/png");
+  relicCache.set(id, out);
+  return out;
+}

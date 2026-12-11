@@ -14,6 +14,7 @@ import {
   ENEMIES,
   FEATS,
   MOONS,
+  moonMods,
   MAX_MOON,
   lv,
   offers,
@@ -29,9 +30,10 @@ import {
   type Offer,
   type EnemyKind,
 } from "./content";
-import { newWorld, step, withRng, snapshot, statsOf, baseScore, type World, type RunMode } from "./sim";
+import { newWorld, step, takeRelic, withRng, snapshot, statsOf, baseScore, type World, type RunMode } from "./sim";
 import { draw, kick, burst, clearFx, type Screen, type Stick } from "./draw";
-import { loadArt, keeperArt, weaponIcon, charmIcon, url as artUrl } from "./art";
+import { loadArt, keeperArt, weaponIcon, charmIcon, relicIcon, url as artUrl } from "./art";
+import { BONDS, RELICS, LIMIT_MAX, bondPower, bondsOf, relicById } from "./bonds";
 
 /**
  * Lantern Night: walk, and your lantern's weapons fight on their own. Every
@@ -121,7 +123,7 @@ function begin(m: Mode, keeper: KeeperId, moon: number): void {
   ended = false;
   fitView(w);
   start();
-  toast(sh, m.id === "endless" ? "Endless: starts hard, never ends." : "Survive 15 minutes and kill the final boss", 2000);
+  toast(sh, m.id === "endless" ? "Endless: starts at minute 2 with 3 upgrades. Never ends." : "Survive 15 minutes and kill the final boss", 2000);
 }
 
 function start(): void {
@@ -150,13 +152,19 @@ function savedRun(): Saved | null {
 
 function resume(s: Saved): void {
   w = { ...newWorld(s.w.mode, s.w.keeper, s.w.moon, 1), ...s.w, ev: [] };
+  // Endless saves from before the clock offset was stored began at minute five.
+  if (s.w.t0 === undefined) w.t0 = s.w.mode === "endless" ? 300 : 0;
   // Saves from before firstHurt existed: the last hit is the best guess.
   if (s.w.firstHurt === undefined) w.firstHurt = s.w.hurtAt ?? -1;
   ended = false;
   fitView(w);
   mode = info.modes.find((m) => m.id === s.w.mode) ?? info.modes[0]!;
   runDate = s.date;
-  if (w.pending > 0) {
+  // Same order as live play: the boss relic first, then any level-ups.
+  if (w.relicOffer.length) {
+    setLive(true);
+    relicPanel();
+  } else if (w.pending > 0) {
     setLive(true);
     offered = Array.isArray(s.offered) ? s.offered : [];
     levelPanel(false);
@@ -176,11 +184,11 @@ function levelPanel(fresh = true): void {
   const ww = w;
   live = false;
   keys.enabled = false;
-  if (fresh || !offered.length) offered = withRng(ww, (r) => offers(r, ww.weapons, ww.charms, statsOf(ww).luck));
+  if (fresh || !offered.length) offered = withRng(ww, (r) => offers(r, ww.weapons, ww.charms, statsOf(ww).luck, ww.awake, ww.limit));
   offerShown = true;
   persist();
   chime(660, 3, 0.06);
-  const actions: Action[] = offered.map((o, i) => ({ label: offerName(o), sub: offerText(o), icon: offerIcon(o), primary: i === 0, onClick: () => take(o) }));
+  const actions: Action[] = offered.map((o, i) => ({ label: offerName(o), sub: offerText(o, ww.weapons), icon: offerIcon(o), primary: i === 0, onClick: () => take(o) }));
   if (ww.rerolls > 0) actions.push({ label: `Reroll (${ww.rerolls} left)`, sub: "Three new choices", onClick: () => { ww.rerolls--; levelPanel(true); } });
   actions.push({ label: "Skip", sub: "Restore 15 HP instead", onClick: () => { ww.hp = Math.min(statsOf(ww).maxHp, ww.hp + 15); after(); } });
   const owned = WEAPONS.filter((x) => lv(ww.weapons, x.id)).length;
@@ -194,7 +202,7 @@ function levelPanel(fresh = true): void {
 }
 
 function offerIcon(o: Offer): string {
-  if (o.t === "weapon") return weaponIcon(o.id);
+  if (o.t === "weapon" || o.t === "limit") return weaponIcon(o.id);
   if (o.t === "charm") return charmIcon(o.id);
   return artUrl(o.t === "heal" ? "heart" : "chest");
 }
@@ -206,7 +214,8 @@ function take(o: Offer): void {
   else if (o.t === "charm") {
     w.charms[o.id] = Math.max(lv(w.charms, o.id), o.level);
     if (o.id === "heart") w.hp += 20;
-  } else if (o.t === "heal") w.hp = Math.min(statsOf(w).maxHp, w.hp + 40);
+  } else if (o.t === "limit") w.limit[o.id] = Math.min(LIMIT_MAX, Math.max(lv(w.limit, o.id), o.level));
+  else if (o.t === "heal") w.hp = Math.min(statsOf(w).maxHp, w.hp + 40);
   else w.gold += 500;
   tone(880, 0.12, { type: "triangle", vol: 0.08 });
   after();
@@ -217,8 +226,44 @@ function after(): void {
   offerShown = false;
   w.pending = Math.max(0, w.pending - 1);
   checkFeats();
-  if (w.pending > 0) levelPanel(true);
+  proceed();
+}
+
+/** After a panel closes: a waiting relic choice first, then level-ups, then back to the night. */
+function proceed(): void {
+  if (!w) return;
+  if (w.relicOffer.length) relicPanel();
+  else if (w.pending > 0) levelPanel(true);
   else start();
+}
+
+function relicPanel(): void {
+  if (!w) return;
+  const ww = w;
+  live = false;
+  keys.enabled = false;
+  persist();
+  chime(587, 4, 0.07);
+  showPanel(sh, {
+    kicker: `Relic ${ww.relics.length + 1} of ${RELICS.length}`,
+    title: "Boss Relic",
+    body: [h("p", { class: "gx-blurb" }, "Pick one. Relics last the whole run.")],
+    actions: ww.relicOffer.map((id, i) => {
+      const r = relicById(id);
+      return {
+        label: r.name,
+        sub: r.text,
+        icon: relicIcon(id),
+        primary: i === 0,
+        onClick: () => {
+          takeRelic(ww, id);
+          tone(988, 0.14, { type: "triangle", vol: 0.08 });
+          checkFeats();
+          proceed();
+        },
+      };
+    }),
+  });
 }
 
 // ---- Events from the night ----
@@ -298,6 +343,14 @@ function handle(): void {
       case "level":
         burst(w.x, w.y, "#8fe3ff", 90);
         break;
+      case "bond": {
+        const b = BONDS.find((x) => x.id === e.id);
+        if (!b) break;
+        toast(sh, `Bond: ${b.name}! ${b.text}`, 3000);
+        burst(w.x, w.y, "#ffb3f0", 200);
+        chime(698, 4, 0.07);
+        break;
+      }
     }
   }
 }
@@ -313,7 +366,7 @@ function awakened(id: string): void {
     kicker: "Evolution!",
     title: wp.awake,
     body: [h("p", { class: "gx-blurb" }, `${wp.name} evolved. ${wp.awakeText}`)],
-    actions: [{ label: "Continue", primary: true, onClick: () => (w && w.pending > 0 ? levelPanel(true) : start()) }],
+    actions: [{ label: "Continue", primary: true, onClick: proceed }],
   });
 }
 
@@ -340,7 +393,7 @@ function dawn(): void {
       h("p", { class: "gx-blurb" }, "Overtime: keep scoring, but bosses respawn stronger."),
     ],
     actions: [
-      { label: "Overtime", primary: true, sub: "A boss every five minutes", onClick: start },
+      { label: "Overtime", primary: true, sub: "A boss every five minutes", onClick: proceed },
       { label: "End run", onClick: finish },
     ],
   });
@@ -356,7 +409,7 @@ function finish(): void {
   remove(SAVE);
   for (const [k, n] of Object.entries(ww.codex)) meta.codex[k] = (meta.codex[k] ?? 0) + (n ?? 0);
   // Endless starts its clock at 5:00 for difficulty; records and results use real time played.
-  const played = Math.max(0, ww.mode === "endless" ? ww.t - 300 : ww.t);
+  const played = Math.max(0, ww.t - ww.t0);
   meta.bestTime = Math.max(meta.bestTime, played);
   const score = moonScore(baseScore(ww), ww.moon);
   const embers = embersFor(score);
@@ -410,8 +463,8 @@ function checkFeats(end = false): void {
   give("awake", w.awake.length >= 1);
   give("awake3", w.awake.length >= 3);
   give("full", Object.keys(w.weapons).length >= 5 && Object.keys(w.charms).length >= 5);
-  give("endless30", w.mode === "endless" && w.t - 300 >= 1800);
-  give("nowind", w.dawn && !w.windUsed);
+  give("endless30", w.mode === "endless" && w.t - w.t0 >= 1800);
+  give("nowind", w.dawn && !w.windUsed && !w.lampUsed);
   give("untouched", w.mode !== "endless" && w.t >= 180 && (w.firstHurt < 0 || w.firstHurt >= 180));
   give("lvl50", w.level >= 50);
   give("chests", w.chests >= 8);
@@ -442,6 +495,7 @@ function showMenu(): void {
     resume: resumeAct,
     extra: [
       { label: "Upgrades", sub: `${meta.embers} gold to spend`, icon: artUrl("w-flare"), onClick: workshopPanel },
+      { label: "Synergies", sub: "Evolutions, bonds and relics", icon: relicIcon("star"), onClick: synergyPanel },
       { label: "Bestiary", sub: "Every enemy you have met", icon: artUrl("shade"), onClick: codexPanel },
       { label: "Achievements", sub: `${meta.feats.length}/${FEATS.length}`, onClick: featsPanel },
     ],
@@ -490,7 +544,7 @@ function moonPanel(m: Mode, keeper: KeeperId): void {
   for (let n = meta.moon; n >= 0; n--) {
     actions.push({
       label: n === 0 ? "Normal" : `Difficulty ${n}`,
-      sub: n === 0 ? "Base difficulty." : `${MOONS[n - 1]}${n > 1 ? " Plus all lower modifiers." : ""} Score x${(1 + 0.2 * n).toFixed(1)}.`,
+      sub: n === 0 ? "Base difficulty." : `${MOONS[n - 1]}${n > 1 ? " Plus all lower modifiers." : ""} Enemy HP +${Math.round((moonMods(n).hp - 1) * 100)}% in all. Score x${(1 + 0.2 * n).toFixed(1)}.`,
       primary: n === meta.moon,
       onClick: () => begin(m, keeper, n),
     });
@@ -558,6 +612,30 @@ function codexPanel(): void {
   });
 }
 
+/** The build guide: what evolves each weapon, which pairs bond, and every boss relic. */
+function synergyPanel(): void {
+  const weapons = WEAPONS.map((x) => {
+    const bonds = bondsOf(x.id).map((b) => `${b.name} (${weaponById(b.a === x.id ? b.b : b.a).name})`);
+    return h("li", null, h("b", null, x.name), ` Level 8 + ${CHARMS.find((c) => c.id === x.charm)?.name} evolves into ${x.awake}. Bonds: ${bonds.join(", ")}.`);
+  });
+  const bonds = BONDS.map((b) => h("li", null, h("b", null, `${b.name}: ${weaponById(b.a).name} + ${weaponById(b.b).name}`), ` ${b.text}`));
+  const relics = RELICS.map((r) => h("li", null, h("b", null, r.name), ` ${r.text}`));
+  showPanel(sh, {
+    kicker: "Build guide",
+    title: "Synergies",
+    body: [
+      h("p", { class: "gx-blurb" }, "Bonds wake when both weapons reach level 4 and double in power when both are evolved. Every boss offers a choice of three relics. Evolved weapons keep ranking up with Limit Break, up to +10."),
+      h("h3", { class: "ln-sub" }, "Weapons"),
+      h("ul", { class: "ln-list" }, ...weapons),
+      h("h3", { class: "ln-sub" }, "Bonds"),
+      h("ul", { class: "ln-list" }, ...bonds),
+      h("h3", { class: "ln-sub" }, "Relics"),
+      h("ul", { class: "ln-list" }, ...relics),
+    ],
+    actions: [{ label: "Back", primary: true, onClick: showMenu }],
+  });
+}
+
 function featsPanel(): void {
   const items = FEATS.map((f) => {
     const done = meta.feats.includes(f.id);
@@ -589,9 +667,15 @@ function buildPanel(): void {
   const ww = w;
   const items = [
     ...WEAPONS.filter((x) => lv(ww.weapons, x.id)).map((x) =>
-      h("li", null, h("b", null, `${ww.awake.includes(x.id) ? x.awake : x.name} ${lv(ww.weapons, x.id)}`), ` ${x.text} Evolves with ${CHARMS.find((c) => c.id === x.charm)?.name}.`),
+      h("li", null, h("b", null, `${ww.awake.includes(x.id) ? x.awake : x.name} ${lv(ww.weapons, x.id)}`), ` ${x.text} Evolves with ${CHARMS.find((c) => c.id === x.charm)?.name}.${lv(ww.limit, x.id) ? ` Limit +${lv(ww.limit, x.id)}.` : ""}`),
     ),
     ...CHARMS.filter((x) => lv(ww.charms, x.id)).map((x) => h("li", null, h("b", null, `${x.name} ${lv(ww.charms, x.id)}`), ` ${x.text}`)),
+    ...BONDS.filter((b) => lv(ww.weapons, b.a) && lv(ww.weapons, b.b)).map((b) => {
+      const p = bondPower(ww.weapons, ww.awake, b.id);
+      const state = p === 2 ? "double power" : p ? "active" : `needs both at level 4`;
+      return h("li", { class: p ? "ln-done" : "" }, h("b", null, `Bond: ${b.name} (${state})`), ` ${b.text}`);
+    }),
+    ...ww.relics.map((id) => h("li", { class: "ln-done" }, h("b", null, `Relic: ${relicById(id).name}`), ` ${relicById(id).text}`)),
   ];
   showPanel(sh, {
     kicker: `Level ${ww.level} · ${shortNum(moonScore(baseScore(ww), ww.moon))} points`,
@@ -686,7 +770,7 @@ function update(dt: number): void {
   }
   step(w, dt, mx, my);
   handle();
-  if (live && w && w.pending > 0 && !w.dead) levelPanel(true);
+  if (live && w && !w.dead && (w.pending > 0 || w.relicOffer.length)) proceed();
 }
 
 function render(): boolean {

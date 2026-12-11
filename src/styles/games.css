@@ -727,6 +727,13 @@ html.gx-immersive .gx-stage {
 .ln-list .ln-done b {
   color: var(--sea);
 }
+.ln-sub {
+  margin: 0.9rem 0 0.2rem;
+  font: 800 0.8rem/1.3 var(--round);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--sk-kicker, var(--rose));
+}
 .ln-mon {
   display: grid;
   grid-template-columns: 3rem 1fr;

@@ -126,9 +126,10 @@ describe("Deepwell floors", () => {
 });
 
 describe("Lantern Night simulation", () => {
-  it("runs a minute of idle play without breaking", () => {
+  it("runs a minute of play without breaking", () => {
+    // Standing still dies in under a minute by design, so the keeper walks in a slow circle.
     const w = newWorld("dusk", "wren", 0, 42);
-    for (let i = 0; i < 60 * 30; i++) simStep(w, 1 / 30, 0, 0);
+    for (let i = 0; i < 60 * 30; i++) simStep(w, 1 / 30, Math.cos(i / 60), Math.sin(i / 60));
     expect(w.t).toBeGreaterThan(59);
     expect(Number.isFinite(w.hp)).toBe(true);
   });

@@ -50,7 +50,7 @@ export const games: readonly GameInfo[] = [
     touch: "Put a finger down anywhere and drag: the stick appears under your thumb.",
     keys: "WASD or the arrow keys to move. P or Escape to pause.",
     free: ["All five heroes unlocked from the start", "A free Revive every run", "Three free rerolls per run", "No energy, no timers, no ads"],
-    modes: [{ id: "dusk", label: "Survival", blurb: "Survive 15 minutes" }, daily("run"), { id: "endless", label: "Endless", blurb: "Starts harder, never ends" }],
+    modes: [{ id: "dusk", label: "Survival", blurb: "Survive 15 minutes" }, daily("run"), { id: "endless", label: "Endless", blurb: "Head start, harder night, no end" }],
     hue: "#3b3561",
   },
   {

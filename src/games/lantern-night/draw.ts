@@ -1,6 +1,6 @@
 import { sprite, roundRect, shortNum, compact } from "../core/canvas";
-import { ENEMIES, WEAPONS, CHARMS, DAWN, xpNeed, lv, weaponFinal, type EnemyKind } from "./content";
-import { lightRadius, statsOf, bossAlive, watch, type World } from "./sim";
+import { ENEMIES, WEAPONS, CHARMS, DAWN, xpNeed, lv, type EnemyKind } from "./content";
+import { lightRadius, statsOf, bossAlive, watch, weaponNow, type World } from "./sim";
 import { art, glow, rgb, darkness, DARK, groundPattern, keeperArt, enemyArt, weaponIcon, charmIcon, url } from "./art";
 
 /**
@@ -83,6 +83,7 @@ interface Num {
   v: number;
   t: number;
   big: boolean;
+  crit: boolean;
 }
 interface Pop {
   x: number;
@@ -106,11 +107,11 @@ let shake = 0;
 let lastNow = 0;
 let numGap = 0;
 
-watch.hit = (x, y, dmg, big) => {
+watch.hit = (x, y, dmg, big, crit) => {
   // Small ticks come in floods; show every big hit and a sample of the rest.
   if (nums.length >= 24 || (!big && numGap > 0)) return;
   numGap = 0.035;
-  nums.push({ x: x + (Math.random() - 0.5) * 10, y, v: Math.max(1, Math.round(dmg)), t: 0, big });
+  nums.push({ x: x + (Math.random() - 0.5) * 10, y, v: Math.max(1, Math.round(dmg)), t: 0, big, crit });
 };
 watch.kill = (x, y, k, r, elite) => {
   if (pops.length < 36) pops.push({ x, y, k, r, t: 0, elite });
@@ -168,6 +169,7 @@ function glowAt(c: CanvasRenderingContext2D, color: string, x: number, y: number
 
 const AMBER = rgb("#ffcf7a");
 const EMBER = rgb("#ff7a45");
+const BRIAR = rgb("#7cff6b");
 const FLY = rgb("#f4ff7a");
 const ORB = rgb("#c44dff");
 const GOLD = rgb("#ffd36b");
@@ -235,6 +237,12 @@ export function draw(c: CanvasRenderingContext2D, w: World, S: Screen, stick: St
       glowAt(c, GOLD, e.x, e.y, e.r * 2);
       c.globalAlpha = 1;
     }
+    // Bond marks: Burn glows ember-red, Briar Mark green.
+    if (e.burn > 0 || e.mark) {
+      c.globalAlpha = 0.55 + 0.25 * Math.sin(w.t * 12 + e.id);
+      glowAt(c, e.burn > 0 ? EMBER : BRIAR, e.x, e.y, e.r * 1.6);
+      c.globalAlpha = 1;
+    }
     const im = art(enemyArt(e.k), H * k, e.x > w.x, e.flash > 0);
     if (!im) {
       c.fillStyle = e.flash > 0 ? "#fff" : ENEMIES[e.k].color;
@@ -283,7 +291,7 @@ export function draw(c: CanvasRenderingContext2D, w: World, S: Screen, stick: St
   // Thorns
   const th = lv(w.weapons, "thorns");
   if (th) {
-    const f = weaponFinal("thorns", th, statsOf(w), w.awake.includes("thorns"));
+    const f = weaponNow(w, "thorns");
     const n = f.count;
     const area = f.area;
     c.fillStyle = "#9be07a";
@@ -466,11 +474,13 @@ export function draw(c: CanvasRenderingContext2D, w: World, S: Screen, stick: St
       const f = n.t / 0.75;
       const y = n.y - 6 - f * 18;
       c.globalAlpha = f < 0.7 ? 1 : (1 - f) / 0.3;
-      c.font = n.big ? "900 11px Nunito, system-ui, sans-serif" : "800 8px Nunito, system-ui, sans-serif";
-      const txt = shortNum(n.v);
+      // Crits pop in large and red-orange, then settle.
+      const pop = n.crit ? 1 + Math.max(0, 0.15 - n.t) * 4 : 1;
+      c.font = n.crit ? `900 ${Math.round(13 * pop)}px Nunito, system-ui, sans-serif` : n.big ? "900 11px Nunito, system-ui, sans-serif" : "800 8px Nunito, system-ui, sans-serif";
+      const txt = n.crit ? `${shortNum(n.v)}!` : shortNum(n.v);
       c.fillStyle = "rgba(20,10,30,0.85)";
       c.fillText(txt, n.x + 0.8, y + 0.8);
-      c.fillStyle = n.big ? "#ffd36b" : "#fff4e0";
+      c.fillStyle = n.crit ? "#ff7a3d" : n.big ? "#ffd36b" : "#fff4e0";
       c.fillText(txt, n.x, y);
     }
     c.globalAlpha = 1;
@@ -524,7 +534,7 @@ function hud(c: CanvasRenderingContext2D, w: World, S: Screen, stick: Stick): vo
   for (const wp of WEAPONS) {
     const l = lv(w.weapons, wp.id);
     if (!l) continue;
-    slot(c, x, y, weaponIcon(wp.id), l, w.awake.includes(wp.id), S.dpr);
+    slot(c, x, y, weaponIcon(wp.id), lv(w.limit, wp.id) ? `+${lv(w.limit, wp.id)}` : l, w.awake.includes(wp.id), S.dpr);
     x += 24;
   }
   x = 10;
@@ -564,7 +574,7 @@ function hud(c: CanvasRenderingContext2D, w: World, S: Screen, stick: Stick): vo
   }
 }
 
-function slot(c: CanvasRenderingContext2D, x: number, y: number, icon: string, l: number, awake: boolean, dpr: number): void {
+function slot(c: CanvasRenderingContext2D, x: number, y: number, icon: string, l: number | string, awake: boolean, dpr: number): void {
   c.fillStyle = awake ? "rgba(255,211,107,0.9)" : "rgba(10,8,26,0.72)";
   roundRect(c, x, y, 21, 21, 5);
   c.fill();

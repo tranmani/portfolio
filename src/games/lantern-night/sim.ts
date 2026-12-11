@@ -3,19 +3,14 @@ import { compact } from "../core/canvas";
 import { buildGrid, near, separate, nearest, aliveLife, aliveHp, aliveT, aliveV } from "./grid";
 import {
   BOSS_EVERY,
-  BOSS_ORDER,
-  DAWN,
   ENEMIES,
   WEAPONS,
   CHARMS,
   WEAPON_MAX,
   canAwaken,
-  hpScale,
   lv,
   moonMods,
-  spawnRate,
   stats,
-  waveMix,
   weaponFinal,
   xpNeed,
   type EnemyKind,
@@ -23,7 +18,10 @@ import {
   type Levels,
   type Stats,
   type WeaponId,
+  type WStat,
 } from "./content";
+import { RELICS, activeBonds, bondPower, limitDmg, type BondId } from "./bonds";
+import { spawn, spawnTick, useRand } from "./spawn";
 
 /**
  * The night itself, with no screen: the keeper, the shadows, every weapon and
@@ -33,6 +31,9 @@ import {
  */
 
 export type RunMode = "dusk" | "daily" | "endless";
+
+/** Endless opens two minutes into the night, with a head start of three upgrades. */
+export const ENDLESS_START = 120;
 
 export interface Enemy {
   id: number;
@@ -57,7 +58,13 @@ export interface Enemy {
   dy: number;
   flash: number;
   thorn: number;
+  /** Seconds of Burn left, and its DMG per second. */
   burn: number;
+  bd?: number;
+  /** Seconds to the next Burn tick, kept apart from the duration so a refresh never delays damage. */
+  bt?: number;
+  /** Seconds of Briar Mark left. */
+  mark?: number;
 }
 
 export interface Gem {
@@ -88,6 +95,8 @@ export interface Shot {
   back: boolean;
   /** Seconds a boomerang has spent flying home. */
   ret?: number;
+  /** Seconds to the next Fire Kite patch. */
+  tr?: number;
   hits: number[];
 }
 
@@ -111,6 +120,8 @@ export interface Patch {
   dmg: number;
   life: number;
   tick: number;
+  /** Fire Kite trail: it has its own budget so it never evicts Ember Trail patches. */
+  kt?: boolean;
 }
 
 export interface Strike {
@@ -144,6 +155,8 @@ export type Ev =
   | { t: "chest"; text: string }
   | { t: "awake"; id: WeaponId }
   | { t: "elite" }
+  | { t: "bond"; id: BondId }
+  | { t: "relic" }
   | { t: "event"; text: string };
 
 export interface World {
@@ -172,6 +185,20 @@ export interface World {
   weapons: Levels;
   charms: Levels;
   awake: string[];
+  /** Limit-break ranks of evolved weapons. */
+  limit: Levels;
+  /** Boss relics owned, and the choice of three waiting after a boss (empty when none). */
+  relics: string[];
+  relicOffer: string[];
+  /** Relic choices still owed, when two bosses fall before the player picks. */
+  relicDue: number;
+  /** Clock value the run started at: the Endless head start. */
+  t0: number;
+  /** Bonds awake now, so a newly woken one can be announced. */
+  bonds: BondId[];
+  /** Seconds left of a Resonance surge. */
+  reso: number;
+  lampUsed: boolean;
   cds: Partial<Record<string, number>>;
   enemies: Enemy[];
   gems: Gem[];
@@ -203,7 +230,10 @@ export interface World {
 }
 
 const R = new Rand(1);
+useRand(R);
 let ST: Stats = stats("wren", {});
+/** Power of each awake bond this step: 1, or 2 once both weapons are evolved. */
+let BP: Partial<Record<BondId, number>> = {};
 
 export function newWorld(mode: RunMode, keeper: KeeperId, moon: number, seed: number, shop: Levels = {}): World {
   const st = stats(keeper, {}, shop);
@@ -213,14 +243,14 @@ export function newWorld(mode: RunMode, keeper: KeeperId, moon: number, seed: nu
     keeper,
     moon,
     rs: seed >>> 0,
-    t: mode === "endless" ? 300 : 0,
+    t: mode === "endless" ? ENDLESS_START : 0,
     kills: 0,
     bosses: 0,
     chests: 0,
     gold: 0,
-    level: 1,
+    level: mode === "endless" ? 4 : 1,
     xp: 0,
-    pending: 0,
+    pending: mode === "endless" ? 3 : 0,
     rerolls: 3 + lv(shop, "candles"),
     shop: { ...shop },
     x: 0,
@@ -232,6 +262,14 @@ export function newWorld(mode: RunMode, keeper: KeeperId, moon: number, seed: nu
     weapons: { [start.id]: 1 },
     charms: {},
     awake: [],
+    limit: {},
+    relics: [],
+    relicOffer: [],
+    relicDue: 0,
+    t0: mode === "endless" ? ENDLESS_START : 0,
+    bonds: [],
+    reso: 0,
+    lampUsed: false,
     cds: {},
     enemies: [],
     gems: [],
@@ -243,10 +281,10 @@ export function newWorld(mode: RunMode, keeper: KeeperId, moon: number, seed: nu
     fx: [],
     nextId: 1,
     spawnAcc: 0,
-    nextElite: mode === "endless" ? 320 : 60,
-    nextBoss: mode === "endless" ? 600 : BOSS_EVERY,
+    nextElite: mode === "endless" ? ENDLESS_START + 20 : 60,
+    nextBoss: mode === "endless" ? ENDLESS_START + BOSS_EVERY : BOSS_EVERY,
     bossCount: 0,
-    nextEvent: mode === "endless" ? 330 : 120,
+    nextEvent: mode === "endless" ? ENDLESS_START + 30 : 120,
     eventN: 0,
     thornA: 0,
     dawn: false,
@@ -269,7 +307,19 @@ export function withRng<T>(w: World, fn: (r: Rand) => T): T {
 }
 
 export function statsOf(w: World): Stats {
-  return stats(w.keeper, w.charms, w.shop);
+  return stats(w.keeper, w.charms, w.shop, w.relics);
+}
+
+/** A weapon's numbers right now: level, charms, relics, evolution, limit break and Resonance. */
+export function weaponNow(w: World, id: WeaponId, st: Stats = statsOf(w)): WStat {
+  const s = weaponFinal(id, lv(w.weapons, id), st, w.awake.includes(id), lv(w.limit, id));
+  if (id === "thorns" && w.reso > 0) {
+    // Evolved Resonance (power 2) spins 3x and reaches 80% wider.
+    const p = Math.max(1, bondPower(w.weapons, w.awake, "resonance"));
+    s.speed *= 1 + p;
+    s.area *= 1 + 0.4 * p;
+  }
+  return s;
 }
 
 export function playerSpeed(w: World): number {
@@ -284,133 +334,6 @@ export function bossAlive(w: World): Enemy | null {
 /** For saving: the world without the short-lived things. */
 export function snapshot(w: World): World {
   return { ...w, shots: [], rings: [], patches: [], strikes: [], fx: [], ev: [] };
-}
-
-// ---- Spawning ----
-
-function diffT(w: World): number {
-  return w.mode === "endless" ? w.t + 120 : w.t;
-}
-
-function spawn(w: World, k: EnemyKind, x: number, y: number, elite = false, bossScale = 1): Enemy {
-  const d = ENEMIES[k];
-  const mm = moonMods(w.moon);
-  const hp = d.boss ? d.hp * mm.boss * bossScale : d.hp * hpScale(diffT(w)) * mm.hp * (elite ? 8 : 1);
-  const e: Enemy = {
-    id: w.nextId++,
-    k,
-    x,
-    y,
-    kx: 0,
-    ky: 0,
-    hp,
-    max: hp,
-    r: d.r * (elite ? 1.5 : 1),
-    spd: d.speed * mm.speed * (0.92 + R.next() * 0.16),
-    dmg: d.dmg * mm.dmg * (elite ? 1.5 : 1) * (1 + diffT(w) / 1800),
-    xp: d.xp * (elite ? 10 : 1),
-    elite,
-    boss: !!d.boss,
-    t: 2 + R.next() * 2,
-    t2: 4 + R.next() * 3,
-    dx: 0,
-    dy: 0,
-    flash: 0,
-    thorn: 0,
-    burn: 0,
-  };
-  w.enemies.push(e);
-  return e;
-}
-
-function edgePoint(w: World, ang?: number): [number, number] {
-  const a = ang ?? R.next() * Math.PI * 2;
-  const r = w.viewR + 30 + R.next() * 40;
-  return [w.x + Math.cos(a) * r, w.y + Math.sin(a) * r];
-}
-
-function spawnTick(w: World, dt: number): void {
-  const mm = moonMods(w.moon);
-  const { rate, cap } = spawnRate(diffT(w), w.moon);
-  const capN = Math.floor(cap * mm.spawn);
-  w.spawnAcc += dt * rate * mm.spawn;
-  const mix = waveMix(diffT(w));
-  while (w.spawnAcc >= 1) {
-    w.spawnAcc -= 1;
-    if (w.enemies.length >= capN) continue;
-    const k = R.weighted(mix);
-    if (k === "bat") {
-      // Bats come as a short line, all flying the same way.
-      const [x, y] = edgePoint(w);
-      const a = Math.atan2(w.y - y, w.x - x) + (R.next() - 0.5) * 0.5;
-      for (let i = 0; i < 4; i++) {
-        const b = spawn(w, "bat", x - Math.cos(a) * i * 16 + (R.next() - 0.5) * 10, y - Math.sin(a) * i * 16 + (R.next() - 0.5) * 10);
-        b.dx = Math.cos(a);
-        b.dy = Math.sin(a);
-      }
-    } else {
-      const [x, y] = edgePoint(w);
-      spawn(w, k, x, y);
-    }
-  }
-
-  if (w.t >= w.nextElite) {
-    w.nextElite += mm.eliteEvery;
-    const kinds = mix.filter(([k]) => k !== "bat");
-    const [x, y] = edgePoint(w);
-    spawn(w, R.weighted(kinds), x, y, true);
-    w.ev.push({ t: "elite" });
-  }
-
-  if (w.t >= w.nextEvent) {
-    w.nextEvent += 150;
-    nightEvent(w);
-  }
-
-  // Bosses: the Moth Queen at five minutes, the Warden at ten, the Eclipse at fifteen.
-  if (w.t >= w.nextBoss) {
-    w.nextBoss += BOSS_EVERY;
-    let k: EnemyKind;
-    let scale = 1;
-    if (w.mode !== "endless" && !w.dawn && w.t < DAWN + 1) {
-      k = BOSS_ORDER[Math.min(2, Math.round(w.t / BOSS_EVERY) - 1)]!;
-    } else {
-      k = BOSS_ORDER[w.bossCount % 3]!;
-      scale = 1 + 0.6 * Math.floor(w.bossCount / 3) + (w.mode === "endless" ? 0.3 : 0.8);
-    }
-    w.bossCount++;
-    const [x, y] = edgePoint(w);
-    spawn(w, k, x, y, false, scale);
-    w.ev.push({ t: "boss", k });
-  }
-}
-
-function nightEvent(w: World): void {
-  const n = w.eventN++ % 3;
-  if (n === 0) {
-    const a = R.next() * Math.PI * 2;
-    for (let i = 0; i < 18; i++) {
-      const [x, y] = edgePoint(w, a + (R.next() - 0.5) * 0.3);
-      const b = spawn(w, "bat", x, y);
-      b.dx = -Math.cos(a);
-      b.dy = -Math.sin(a);
-    }
-    w.ev.push({ t: "event", text: "Bat swarm incoming!" });
-  } else if (n === 1) {
-    const k: EnemyKind = diffT(w) > 480 ? "wraith" : "shade";
-    for (let i = 0; i < 26; i++) {
-      const a = (i / 26) * Math.PI * 2;
-      spawn(w, k, w.x + Math.cos(a) * (w.viewR + 10), w.y + Math.sin(a) * (w.viewR + 10));
-    }
-    w.ev.push({ t: "event", text: "Surrounded!" });
-  } else {
-    const a = R.next() * Math.PI * 2;
-    for (let i = 0; i < 36; i++) {
-      const [x, y] = edgePoint(w, a + (R.next() - 0.5) * 0.9);
-      spawn(w, "wisp", x, y);
-    }
-    w.ev.push({ t: "event", text: "Wisp swarm incoming!" });
-  }
 }
 
 // ---- Damage ----
@@ -428,14 +351,17 @@ function fx(w: World, x: number, y: number, n: number, color: string, speed = 90
  * watch; the night plays the same with or without them.
  */
 export const watch: {
-  hit: ((x: number, y: number, dmg: number, big: boolean) => void) | null;
+  hit: ((x: number, y: number, dmg: number, big: boolean, crit: boolean) => void) | null;
   kill: ((x: number, y: number, k: EnemyKind, r: number, elite: boolean) => void) | null;
 } = { hit: null, kill: null };
 
-export function hit(w: World, e: Enemy, dmg: number, knock = 0, fromX = w.x, fromY = w.y): void {
+export function hit(w: World, e: Enemy, dmg: number, knock = 0, fromX = w.x, fromY = w.y, canCrit = true): void {
   if (e.hp <= 0) return;
+  if (e.hp < e.max / 2 && w.relics.includes("sickle")) dmg *= 1.3;
+  const crit = canCrit && R.chance(ST.crit);
+  if (crit) dmg *= ST.critDmg;
   e.hp -= dmg;
-  watch.hit?.(e.x, e.y - e.r, dmg, e.boss || e.elite);
+  watch.hit?.(e.x, e.y - e.r, dmg, e.boss || e.elite || crit, crit);
   e.flash = 0.08;
   if (knock > 0 && !e.boss) {
     const dx = e.x - fromX;
@@ -469,6 +395,7 @@ function kill(w: World, e: Enemy): void {
   if (e.elite) w.items.push({ x: e.x, y: e.y, k: "chest", big: false });
   else if (!e.boss && R.chance(0.004 * st.luck * moonMods(w.moon).heart)) w.items.push({ x: e.x, y: e.y, k: "heart", big: false });
   else if (!e.boss && R.chance(0.0015 * st.luck)) w.items.push({ x: e.x, y: e.y, k: "magnet", big: false });
+  if (w.relics.includes("bloom") && w.kills % 8 === 0) w.hp = Math.min(ST.maxHp, w.hp + 1);
   if (e.k === "splitter") {
     for (let i = 0; i < 2; i++) spawn(w, "wisp", e.x + (i ? 8 : -8), e.y);
   }
@@ -477,6 +404,9 @@ function kill(w: World, e: Enemy): void {
     w.items.push({ x: e.x, y: e.y, k: "chest", big: true });
     for (let i = 0; i < 12; i++) dropGem(w, e.x + (R.next() - 0.5) * 60, e.y + (R.next() - 0.5) * 60, Math.ceil(d.xp / 6));
     w.ev.push({ t: "bossdown", k: e.k });
+    // Every boss offers a choice of three relics the run does not have yet.
+    if (w.relicOffer.length) w.relicDue++;
+    else rollRelics(w);
     if (e.k === "eclipse" && !w.dawn && w.mode !== "endless") {
       w.dawn = true;
       w.ev.push({ t: "dawn" });
@@ -488,16 +418,22 @@ function kill(w: World, e: Enemy): void {
 function hurt(w: World, amount: number, src: Enemy | null): void {
   if (w.inv > 0 || w.dead) return;
   const st = ST;
-  const dmg = Math.max(1, amount - st.armor);
+  // Armor blocks at most 70% of a hit, so a stacked build still feels the late night.
+  const dmg = Math.max(1, amount * 0.3, amount - st.armor);
   w.hp -= dmg;
   w.inv = 0.45;
   w.hurtAt = w.t;
   if (w.firstHurt < 0) w.firstHurt = w.t;
   w.ev.push({ t: "hurt" });
-  if (src && w.awake.includes("thorns")) hit(w, src, 30 * st.might, 30);
+  if (src && w.awake.includes("thorns")) {
+    if (BP.briar) src.mark = 3;
+    hit(w, src, 30 * st.might * limitDmg(lv(w.limit, "thorns")), 30);
+  }
   if (w.hp <= 0) {
-    if (!w.windUsed && moonMods(w.moon).secondWind) {
-      w.windUsed = true;
+    const wind = !w.windUsed && moonMods(w.moon).secondWind;
+    if (wind || (!w.lampUsed && w.relics.includes("lamp"))) {
+      if (wind) w.windUsed = true;
+      else w.lampUsed = true;
       w.hp = st.maxHp * 0.5;
       w.inv = 2;
       w.rings.push({ k: "wind", x: w.x, y: w.y, r: 0, max: 260, spd: 520, dmg: 0, knock: 0, hits: [], life: 1 });
@@ -520,7 +456,7 @@ function fire(w: World, id: WeaponId, dt: number): void {
   const level = lv(w.weapons, id);
   if (!level) return;
   const awake = w.awake.includes(id);
-  const s = weaponFinal(id, level, ST, awake);
+  const s = weaponNow(w, id, ST);
   if (id === "thorns") {
     w.thornA += s.speed * dt;
     for (let i = 0; i < s.count; i++) {
@@ -531,6 +467,7 @@ function fire(w: World, id: WeaponId, dt: number): void {
         if (e.thorn > 0) return;
         e.thorn = s.cd;
         hit(w, e, s.dmg, 10, w.x, w.y);
+        if (BP.briar) e.mark = 3;
       });
     }
     return;
@@ -544,7 +481,17 @@ function fire(w: World, id: WeaponId, dt: number): void {
   switch (id) {
     case "flare": {
       w.rings.push({ k: "flare", x: w.x, y: w.y, r: s.area * 0.4, max: s.area, spd: s.area * 5, dmg: 0, knock: 0, hits: [], life: 1 });
-      near(w, w.x, w.y, s.area, (e) => hit(w, e, s.dmg, s.knock));
+      const kindle = BP.kindle ?? 0;
+      let n = 0;
+      near(w, w.x, w.y, s.area, (e) => {
+        n++;
+        hit(w, e, s.dmg, s.knock);
+        if (kindle) {
+          e.burn = 3;
+          e.bd = Math.max(e.bd ?? 0, s.dmg * 0.3 * kindle);
+        }
+      });
+      if (BP.moths) flies(w, w.x, w.y, Math.min(3, Math.floor(n / 4)) * BP.moths);
       if (awake) w.hp = Math.min(ST.maxHp, w.hp + 1);
       break;
     }
@@ -566,6 +513,7 @@ function fire(w: World, id: WeaponId, dt: number): void {
       for (let i = 0; i < s.count; i++) {
         w.rings.push({ k: "bell", x: w.x, y: w.y, r: -i * 60, max: s.area, spd: s.speed, dmg: s.dmg, knock: s.knock, hits: [], life: 1 });
       }
+      bellWave(w, w.x, w.y);
       break;
     }
     case "fireflies": {
@@ -598,14 +546,25 @@ function fire(w: World, id: WeaponId, dt: number): void {
     }
     case "embers": {
       w.patches.push({ x: w.x + (R.next() - 0.5) * 6, y: w.y + (R.next() - 0.5) * 6, r: s.area, dmg: s.dmg, life: s.dur, tick: 0 });
-      if (w.patches.length > 90) w.patches.shift();
+      capPatches(w, false, 140);
       break;
     }
   }
 }
 
-function shoot(w: World, k: Shot["k"], a: number, speed: number, dmg: number, life: number, pierce: number, r: number): Shot {
-  const s: Shot = { k, x: w.x, y: w.y, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed, dmg, life, pierce, r, tgt: -1, back: false, hits: [] };
+/** Bond fireflies: homing shots with the Firefly Jar's numbers, from a point. */
+function flies(w: World, x: number, y: number, n: number): void {
+  if (n <= 0 || w.shots.length > 400) return;
+  const f = weaponNow(w, "fireflies", ST);
+  for (let i = 0; i < n; i++) {
+    const sh = shoot(w, "fly", R.next() * Math.PI * 2, f.speed, f.dmg, f.dur, 0, 4);
+    sh.x = x;
+    sh.y = y;
+  }
+}
+
+function shoot(w: World, k: Shot["k"], a: number, speed: number, dmg: number, life: number, pierce: number, r: number, x = w.x, y = w.y): Shot {
+  const s: Shot = { k, x, y, vx: Math.cos(a) * speed, vy: Math.sin(a) * speed, dmg, life, pierce, r, tgt: -1, back: false, hits: [] };
   w.shots.push(s);
   return s;
 }
@@ -643,7 +602,7 @@ export function openChest(w: World, big: boolean): void {
     w.hp = ST.maxHp;
     w.ev.push({ t: "chest", text: "Chest: +800 Score, full HP" });
   } else w.ev.push({ t: "chest", text: `Chest: ${names.join(", ")} up` });
-  ST = stats(w.keeper, w.charms, w.shop);
+  ST = stats(w.keeper, w.charms, w.shop, w.relics);
 }
 
 // ---- The step ----
@@ -651,7 +610,15 @@ export function openChest(w: World, big: boolean): void {
 export function step(w: World, dt: number, mx: number, my: number): void {
   if (w.dead) return;
   R.s = w.rs;
-  ST = stats(w.keeper, w.charms, w.shop);
+  ST = stats(w.keeper, w.charms, w.shop, w.relics);
+  const on = activeBonds(w.weapons, w.awake) as BondId[];
+  BP = {};
+  for (const id of on) {
+    BP[id] = bondPower(w.weapons, w.awake, id);
+    if (!w.bonds.includes(id)) w.ev.push({ t: "bond", id });
+  }
+  w.bonds = on;
+  w.reso = Math.max(0, w.reso - dt);
   w.t += dt;
 
   // Keeper
@@ -676,6 +643,18 @@ export function step(w: World, dt: number, mx: number, my: number): void {
     if (e.hp <= 0) continue;
     e.flash = Math.max(0, e.flash - dt);
     e.thorn = Math.max(0, e.thorn - dt);
+    if (e.mark) e.mark = Math.max(0, e.mark - dt);
+    if (e.burn > 0) {
+      // Burn ticks twice a second and cannot crit.
+      e.burn -= dt;
+      e.bt = (e.bt ?? 0.5) - dt;
+      if (e.bt <= 0) {
+        e.bt += 0.5;
+        hit(w, e, (e.bd ?? 0) * 0.5, 0, w.x, w.y, false);
+      }
+      if (e.burn <= 0) e.bt = e.bd = undefined;
+      if (e.hp <= 0) continue;
+    }
     const dx = w.x - e.x;
     const dy = w.y - e.y;
     const d2 = dx * dx + dy * dy;
@@ -805,6 +784,12 @@ function stepShots(w: World, dt: number): void {
         if (s.ret < 4) s.life = Math.max(s.life, 0.25);
         if (d < 16) s.life = 0;
       }
+      if (BP.firekite && (s.tr = (s.tr ?? 0) - dt) <= 0) {
+        s.tr = 0.15;
+        const em = weaponNow(w, "embers", ST);
+        w.patches.push({ x: s.x, y: s.y, r: em.area * 0.6, dmg: em.dmg * 0.5 * BP.firekite, life: 1.2, tick: 0, kt: true });
+        capPatches(w, true, 60);
+      }
     }
     s.x += s.vx * dt;
     s.y += s.vy * dt;
@@ -819,7 +804,8 @@ function stepShots(w: World, dt: number): void {
     near(w, s.x, s.y, s.r, (e) => {
       if (s.life <= 0 || s.hits.includes(e.id)) return;
       s.hits.push(e.id);
-      hit(w, e, s.dmg, s.k === "kite" ? 8 : 4, s.x - s.vx, s.y - s.vy);
+      const marked = s.k === "arrow" && e.mark ? 1 + (BP.briar ?? 0) : 1;
+      hit(w, e, s.dmg * marked, s.k === "kite" ? 8 : 4, s.x - s.vx, s.y - s.vy);
       if (s.k === "fly") {
         s.life = 0;
         if (w.awake.includes("fireflies")) {
@@ -828,16 +814,61 @@ function stepShots(w: World, dt: number): void {
         }
       } else if (s.k === "arrow") {
         if (s.pierce-- <= 0) s.life = 0;
+        if (BP.starfall && w.strikes.length < 40 && R.chance(0.1 * BP.starfall)) {
+          const c = weaponNow(w, "comet", ST);
+          w.strikes.push({ x: e.x, y: e.y, r: c.area, dmg: c.dmg, t: 0.35 });
+        }
       }
     });
   }
   compact(w.shots, aliveLife);
 }
 
+/** Drops the oldest patch of one kind once that kind is over its budget. */
+function capPatches(w: World, kite: boolean, max: number): void {
+  let n = 0;
+  for (const p of w.patches) if (!!p.kt === kite) n++;
+  if (n <= max) return;
+  const i = w.patches.findIndex((p) => !!p.kt === kite);
+  if (i >= 0) w.patches.splice(i, 1);
+}
+
+/** Resonance and Gale Bell fire on every Bell wave. */
+function bellWave(w: World, x: number, y: number): void {
+  if (BP.resonance) w.reso = 2;
+  if (BP.gale) {
+    const k = weaponNow(w, "kite", ST);
+    const n = 4 * BP.gale;
+    for (let i = 0; i < n; i++) shoot(w, "kite", (i / n) * Math.PI * 2 + w.t, k.speed, k.dmg, 1.3 * ST.dur, 99, k.area, x, y);
+  }
+}
+
+/** Offers three relics the run does not have yet. */
+function rollRelics(w: World): void {
+  const left = RELICS.map((r) => r.id as string).filter((id) => !w.relics.includes(id));
+  if (!left.length) return;
+  while (w.relicOffer.length < 3 && left.length) w.relicOffer.push(left.splice(Math.floor(R.next() * left.length), 1)[0]!);
+  w.ev.push({ t: "relic" });
+}
+
+/** The player picks a relic: apply it, then open any choice still owed. */
+export function takeRelic(w: World, id: string): void {
+  if (!w.relicOffer.includes(id)) return;
+  if (!w.relics.includes(id)) w.relics.push(id);
+  w.relicOffer = [];
+  if (id === "shell") w.hp += 40;
+  if (w.relicDue > 0) {
+    w.relicDue--;
+    withRng(w, () => rollRelics(w));
+  }
+}
+
 function stepRings(w: World, dt: number): void {
   for (const r of w.rings) {
     const before = r.r;
     r.r += r.spd * dt;
+    // Delayed Bell waves wake the Bell bonds as they leave the keeper.
+    if (r.k === "bell" && before < 0 && r.r >= 0) bellWave(w, r.x, r.y);
     if (r.k === "bell" && r.r > 0) {
       near(w, r.x, r.y, r.r, (e) => {
         if (r.hits.includes(e.id)) return;
@@ -858,6 +889,7 @@ function stepRings(w: World, dt: number): void {
       near(w, s.x, s.y, s.r, (e) => hit(w, e, s.dmg, 12, s.x, s.y));
       w.rings.push({ k: "boom", x: s.x, y: s.y, r: 4, max: s.r, spd: s.r * 6, dmg: 0, knock: 0, hits: [], life: 1 });
       fx(w, s.x, s.y, 8, "#ffb36b", 120);
+      if (BP.swarmstar) flies(w, s.x, s.y, 2 * BP.swarmstar);
     }
   }
   compact(w.strikes, aliveT);
@@ -928,5 +960,7 @@ export function lightRadius(w: World): number {
 }
 
 export function baseScore(w: World): number {
-  return Math.floor(w.kills * 4 + w.level * 40 + Math.floor(w.t) * 4 + w.bosses * 1500 + w.gold + (w.dawn ? 8000 : 0));
+  // Endless used to open at 5:00 and scored that clock, so its time stays measured from a 5:00 start.
+  const clock = w.mode === "endless" ? w.t - w.t0 + 300 : w.t;
+  return Math.floor(w.kills * 4 + w.level * 40 + Math.floor(clock) * 4 + w.bosses * 1500 + w.gold + (w.dawn ? 8000 : 0));
 }

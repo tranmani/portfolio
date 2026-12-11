@@ -1,0 +1,124 @@
+import { DAWN, offers, type KeeperId, type Offer, lv } from "../src/games/lantern-night/content";
+import { newWorld, statsOf, step, takeRelic, withRng, type World } from "../src/games/lantern-night/sim";
+
+/**
+ * A plain bot for Lantern Night, used by the tests and by the balance report.
+ * It kites away from the crowd, drifts toward XP when it is safe, and takes
+ * level-up offers by a simple greedy rule. It is not a good player; it shows
+ * whether a night can be won and how the numbers move between versions.
+ */
+
+export interface NightResult {
+  t: number;
+  won: boolean;
+  /** Still alive at the cutoff: not a win yet, not a loss either. */
+  alive: boolean;
+  level: number;
+  kills: number;
+  bonds: number;
+  relics: number;
+  awake: number;
+}
+
+function pick(w: World, list: Offer[]): Offer {
+  const score = (o: Offer): number => {
+    if (o.t === "limit") return 4.5;
+    if (o.t === "weapon") return o.level > 1 ? 4 + o.level * 0.1 : 3.5;
+    if (o.t === "charm") return o.level > 1 ? 3 : 2.5;
+    return o.t === "heal" && w.hp < statsOf(w).maxHp * 0.5 ? 6 : 0;
+  };
+  return list.reduce((a, b) => (score(b) > score(a) ? b : a));
+}
+
+export function takeOffer(w: World, o: Offer): void {
+  if (o.t === "weapon") w.weapons[o.id] = Math.max(lv(w.weapons, o.id), o.level);
+  else if (o.t === "charm") {
+    w.charms[o.id] = Math.max(lv(w.charms, o.id), o.level);
+    if (o.id === "heart") w.hp += 20;
+  } else if (o.t === "limit") w.limit[o.id] = lv(w.limit, o.id) + 1;
+  else if (o.t === "heal") w.hp = Math.min(statsOf(w).maxHp, w.hp + 40);
+  else w.gold += 500;
+}
+
+function steer(w: World): [number, number] {
+  // Push away from anything close, weighted by how dangerous it is.
+  let ax = 0;
+  let ay = 0;
+  for (const e of w.enemies) {
+    if (e.hp <= 0) continue;
+    const dx = w.x - e.x;
+    const dy = w.y - e.y;
+    const d = Math.hypot(dx, dy) || 1;
+    const reach = e.r + (e.boss ? 120 : 55);
+    if (d > reach) continue;
+    const k = ((reach - d) / reach) ** 2 * (e.boss ? 4 : e.elite ? 2 : 1);
+    ax += (dx / d) * k;
+    ay += (dy / d) * k;
+  }
+  for (const s of w.shots) {
+    if (s.k !== "orb") continue;
+    const dx = w.x - s.x;
+    const dy = w.y - s.y;
+    const d = Math.hypot(dx, dy) || 1;
+    if (d < 60) {
+      ax += (dx / d) * 1.5 * (1 - d / 60);
+      ay += (dy / d) * 1.5 * (1 - d / 60);
+    }
+  }
+  // Pull toward the nearest XP or item.
+  let gx = 0;
+  let gy = 0;
+  let best = 300 * 300;
+  for (const g of w.gems) {
+    const d = (g.x - w.x) ** 2 + (g.y - w.y) ** 2;
+    if (d < best) {
+      best = d;
+      gx = g.x - w.x;
+      gy = g.y - w.y;
+    }
+  }
+  // Items count as twice as close as gems, but the nearest one still wins.
+  for (const it of w.items) {
+    const d = (it.x - w.x) ** 2 + (it.y - w.y) ** 2;
+    if (d < 500 * 500 && d / 4 < best) {
+      best = d / 4;
+      gx = it.x - w.x;
+      gy = it.y - w.y;
+    }
+  }
+  const gl = Math.hypot(gx, gy) || 1;
+  // Without anything to chase, walk a wide circle so the crowd trails behind.
+  const ang = Math.atan2(w.y, w.x) + Math.PI / 2;
+  const back = Math.hypot(w.x, w.y) > 300 ? -0.5 : 0;
+  const ox = Math.cos(ang) * 0.4 + (w.x / (Math.hypot(w.x, w.y) || 1)) * back;
+  const oy = Math.sin(ang) * 0.4 + (w.y / (Math.hypot(w.x, w.y) || 1)) * back;
+  const mx = ax * 3 + (gx / gl) * (gx || gy ? 0.8 : 0) + ox;
+  const my = ay * 3 + (gy / gl) * (gx || gy ? 0.8 : 0) + oy;
+  const l = Math.hypot(mx, my) || 1;
+  return [mx / l, my / l];
+}
+
+export function playNight(keeper: KeeperId, moon: number, seed: number, minutes = 15, mode: "dusk" | "endless" = "dusk"): NightResult {
+  const w = newWorld(mode, keeper, moon, seed);
+  w.viewR = 420;
+  // Same fixed step as the browser loop.
+  const dt = 1 / 60;
+  // Survival gets 30s of grace to finish the final boss; Endless trials stop on time.
+  const end = w.t + minutes * 60 + (mode === "dusk" && w.t + minutes * 60 >= DAWN ? 30 : 0);
+  while (!w.dead && w.t < end && !(mode === "dusk" && w.dawn)) {
+    const [mx, my] = steer(w);
+    step(w, dt, mx, my);
+    w.ev = [];
+    // A tick that ends the run hands out nothing: the game resolves death and dawn first.
+    if (w.dead || (mode === "dusk" && w.dawn)) break;
+    // Same order as the game: boss relics first, then level-ups.
+    while (w.relicOffer.length) takeRelic(w, w.relicOffer[0]!);
+    while (w.pending > 0) {
+      const list = withRng(w, (r) => offers(r, w.weapons, w.charms, statsOf(w).luck, w.awake, w.limit));
+      takeOffer(w, pick(w, list));
+      w.pending--;
+    }
+  }
+  return { t: Math.round(w.t - w.t0), won: w.dawn && !w.dead,
+    alive: !w.dead && !w.dawn, level: w.level, kills: w.kills, bonds: w.bonds.length, relics: w.relics.length, awake: w.awake.length };
+}
