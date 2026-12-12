@@ -584,9 +584,79 @@ img.rb-face {
   }
 }
 
+.gx[data-game="skyrift"] {
+  --sk-scrim: linear-gradient(rgb(20 12 40 / 0.35), rgb(10 6 22 / 0.8));
+  --sk-bar: #1b1233;
+  --sk-bar-ink: #e9f9ff;
+  --sk-bar-line: 2px solid #7ef3ff;
+  --sk-back: #7ef3ff;
+  --sk-hover: rgb(126 243 255 / 0.12);
+  --sk-title-font: 900 1.1rem/1 var(--round);
+  --sk-title-track: 0.14em;
+  --sk-title-case: uppercase;
+  --sk-panel: linear-gradient(160deg, #2a1d4d, #171030 70%);
+  --sk-ink: #f2f0ff;
+  --sk-soft: #bdb4dc;
+  --sk-line: rgb(126 243 255 / 0.22);
+  --sk-panel-border: 2px solid #7ef3ff;
+  --sk-panel-shadow: 0 0 0 4px rgb(126 243 255 / 0.12), 0 26px 60px -20px rgb(0 0 0 / 0.8);
+  --sk-r: 6px;
+  --sk-kicker: #ffcf5a;
+  --sk-kicker-font: 800 0.78rem/1.3 var(--round);
+  --sk-h: #ffffff;
+  --sk-h-font: 900 1.9rem/1.1 var(--round);
+  --sk-h-track: 0.02em;
+  --sk-h-shadow: 0 0 18px rgb(126 243 255 / 0.45);
+  --sk-big: #ffcf5a;
+  --sk-accent: #7ef3ff;
+  --sk-accent-ink: #171030;
+  --sk-well: rgb(126 243 255 / 0.08);
+  --sk-me: rgb(255 207 90 / 0.22);
+  --sk-btn: #241845;
+  --sk-btn-ink: #f2f0ff;
+  --sk-btn-soft: #bdb4dc;
+  --sk-btn-border: 2px solid rgb(126 243 255 / 0.45);
+  --sk-btn-r: 4px;
+  --sk-btn-shadow: inset 0 -3px 0 rgb(0 0 0 / 0.35);
+  --sk-btn-font: 800 1rem/1.2 var(--round);
+  --sk-pri: #ffcf5a;
+  --sk-pri-ink: #1b1233;
+  --sk-pri-soft: #4a3510;
+  --sk-pri-line: #ffcf5a;
+  --sk-pri-shadow: 0 0 16px rgb(255 207 90 / 0.4), inset 0 -3px 0 rgb(0 0 0 / 0.25);
+  --sk-press: translateY(2px);
+  --sk-toast: #1b1233;
+  --sk-toast-ink: #e9f9ff;
+  --sk-toast-border: 2px solid #7ef3ff;
+  --sk-toast-r: 4px;
+}
+.gx[data-game="skyrift"] .gx-stage {
+  background: #1b1233;
+}
+.gx[data-game="skyrift"] .sr-hud {
+  pointer-events: none;
+}
+/* The Overdrive button is hidden until keyboard focus reaches it. */
+.gx[data-game="skyrift"] .sr-od:focus-visible {
+  clip: auto;
+  width: auto;
+  height: auto;
+  margin: 0;
+  right: 12px;
+  bottom: 12px;
+  padding: 8px 14px;
+  background: #2a1a4a;
+  color: #fff;
+  font: 800 13px/1 system-ui, sans-serif;
+  text-transform: uppercase;
+  outline: 3px solid #ffcf5a;
+  border-radius: 4px;
+  z-index: 5;
+}
+
 /* Wide letter-spacing on a narrow phone pushes the title under the buttons. */
 @media (max-width: 380px) {
-  .gx:is([data-game="deepwell"], [data-game="petal-grid"], [data-game="rollbound"]) {
+  .gx:is([data-game="deepwell"], [data-game="petal-grid"], [data-game="rollbound"], [data-game="skyrift"]) {
     --sk-title-track: 0.06em;
   }
 }

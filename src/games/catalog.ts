@@ -177,6 +177,33 @@ export const games: readonly GameInfo[] = [
     modes: [{ id: "run", label: "Run", blurb: "Stages, upgrades, bosses" }, daily("stages")],
     hue: "#a35b2a",
   },
+  {
+    slug: "skyrift",
+    title: "Skyrift",
+    tagline: "Fly a 3D rift, evolve your guns, outlast four bosses.",
+    genre: "3D rail shooter roguelite",
+    session: "15 to 30 minutes",
+    description:
+      "Skyrift is a free 3D rail shooter roguelite for phone and desktop. Your guns fire on their own while you steer through canyons, crystal caves, storms and the void. Graze bullets to charge Overdrive, pick upgrade cards between sectors, evolve seven weapons, take boss mods and fly sixteen sectors, four bosses, the Endless, ten difficulty levels, four ships and a daily run.",
+    canvasLabel: "Skyrift flight. Your ship flies into the screen through 3D terrain while enemies and bullets come toward you. HP is top left, the sector or boss bar top centre, score top right, the Overdrive button bottom right.",
+    how: [
+      "Drag anywhere to steer: the ship follows your finger's movement, not its spot, so your thumb never covers the ship. On a keyboard use WASD or the arrow keys.",
+      "Your weapons fire on their own. Stay alive, line up with enemies and fly through gold rings for scrap.",
+      "Bullets that pass close without hitting are Grazes: they charge Overdrive. Overdrive wipes every bullet, makes you immune and doubles score for a few seconds.",
+      "Kills chain into a combo that multiplies score. Elites drop cores: each one is an extra upgrade pick after the sector.",
+      "Between sectors pick upgrade cards: new weapons, levels and modules. A level 5 weapon plus its paired module offers an Evolution.",
+      "Every fourth sector ends with a boss. Break its parts to weaken it, read its bullet patterns, and take a mod as the reward.",
+      "Clear sector 16 to win, then fly on into the Endless. Wins open higher difficulties; bosses and wins open new ships.",
+    ],
+    touch: "Drag anywhere to steer. Tap the OD button bottom right for Overdrive when it is full.",
+    keys: "WASD or arrow keys steer, Space, Shift or E fires Overdrive, Escape or P pauses.",
+    free: ["All four ships, unlocked by playing", "7 weapons with evolutions, 8 modules, 12 mods", "Ten difficulty levels and the Endless", "A daily run with a set ship", "Your run is saved at every sector and in the hangar"],
+    modes: [
+      { id: "run", label: "Run", blurb: "Sixteen sectors, then the Endless" },
+      daily("run"),
+    ],
+    hue: "#1d1636",
+  },
 ];
 
 export function gameBySlug(slug: string): GameInfo {
