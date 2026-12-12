@@ -218,6 +218,10 @@
     --gx-min: 29rem;
   }
 }
+/* The stage takes focus only to scope game keys; it is not a Tab stop, so no ring. */
+.gx-stage:focus {
+  outline: none;
+}
 .gx-stage {
   position: relative;
   height: calc(100svh - 3rem);
@@ -261,21 +265,9 @@
   -webkit-touch-callout: default;
 }
 
-/* The full screen button only shows where the full screen view exists: phones and small tablets. */
-.gx-full {
-  display: none;
-}
-@media (pointer: coarse) and (max-width: 60rem), (pointer: coarse) and (max-height: 30rem) {
-  .gx-full {
-    display: grid;
-  }
-}
-/* Always reachable while the view covers the page, even after a rotation to a wider screen. */
-html.gx-immersive .gx-full {
-  display: grid;
-}
+/* The full screen button shows everywhere: phones get it during runs by themselves, desktops on request. */
 
-/* Full screen while a run is going on a phone (see setImmersive in core/ui.ts). */
+/* The full screen view: during runs on a phone, on request on a desktop (see setImmersive in core/ui.ts). */
 html.gx-immersive,
 html.gx-immersive body {
   overflow: hidden;

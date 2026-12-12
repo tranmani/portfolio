@@ -887,7 +887,8 @@ window.addEventListener(
 );
 
 window.addEventListener("keydown", (e) => {
-  if (!run || !live || e.metaKey || e.ctrlKey || e.altKey) return;
+  // A key the shell already used (F for full screen) leaves the game alone.
+  if (!run || !live || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
   if (forControl(e)) return;
   if (panelOpen(sh)) return;
   if (e.code === "Space" || e.code === "Enter") e.preventDefault();

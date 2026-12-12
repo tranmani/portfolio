@@ -115,8 +115,8 @@ export function shell(): Shell {
     setSettings({ sound: !settings().sound });
     paint();
     unlock();
-    // A tap or click hands the keys back to the game; a key press keeps focus here.
-    if (e.detail > 0) sound.blur();
+    // A tap or click hands the keys (F too) back to the game; a key press keeps focus here.
+    if (e.detail > 0) sh.stage.focus({ preventScroll: true });
   });
 
   // Browsers only start audio from a gesture; the first touch anywhere on the stage counts.
@@ -167,9 +167,17 @@ function handheld(): boolean {
 let immersive = false;
 // What the game asks for: on during a run, off on the menu. The player's own choice wins over it.
 let auto = false;
-// The player's choice for this visit. Starts from the saved setting; leaving native full screen
-// with the Back gesture turns it off for the visit without changing the saved setting.
+// The player's choice for this visit on a phone or small tablet. Starts from the saved setting;
+// leaving native full screen with the Back gesture turns it off for the visit without changing
+// the saved setting.
 let choice: boolean | undefined;
+// Full screen asked for on a desktop or large tablet. Lasts for the visit only: a page that opened
+// already covering the window, without the browser's own full screen, would surprise more than help.
+let desk = false;
+// True when the view now showing was started by the desktop button, so a resize keeps it for that reason.
+let viaDesk = false;
+// Where the page was scrolled before the view covered it, to go back there when it ends.
+let scrollBack = 0;
 let fullBtn: HTMLButtonElement | null = null;
 let covered: HTMLElement[] = [];
 // True once native fullscreen really started, so leaving it (Android Back) also ends the overlay.
@@ -187,10 +195,14 @@ document.addEventListener("fullscreenchange", () => {
     nativeFull = false;
     if (exiting) {
       exiting = false;
-      // Turned back on while the exit was finishing: ask again.
+      // Turned back on while the exit was finishing: ask again. Otherwise the browser
+      // may have moved the page while it left full screen, so put it back.
       if (immersive) apply();
+      else restoreScroll();
     } else if (immersive) {
+      // The player left with Back or Esc: off for the rest of this visit, saved setting untouched.
       choice = false;
+      desk = false;
       apply();
     }
   }
@@ -220,18 +232,28 @@ function coverPage(on: boolean): void {
   }
 }
 
+/** Back where the page was before the view covered it; a phone mid-run then lines the game up with the top. */
+function restoreScroll(): void {
+  window.scrollTo(0, scrollBack);
+  if (auto && fullShell && handheld()) focusStage(fullShell);
+}
+
 function apply(): void {
   // Once on, a resize does not take it away: native full screen itself makes the viewport
   // taller, and that must not end the session the player just asked for.
-  const on = (immersive || handheld()) && (choice ?? auto);
+  // Phones go full screen during runs by themselves; a desktop only when the player asks.
+  const on = desk || ((handheld() || (immersive && !viaDesk)) && (choice ?? auto));
   fullBtn?.setAttribute("aria-pressed", String(on));
   if (on !== immersive) {
     immersive = on;
+    if (on) {
+      viaDesk = desk;
+      scrollBack = window.scrollY;
+    }
     document.documentElement.classList.toggle("gx-immersive", on);
     coverPage(on);
-    // Leaving mid-run lines the game up with the top of the screen again; otherwise the page starts at the top.
-    if (!on && auto && fullShell) focusStage(fullShell);
-    else window.scrollTo(0, 0);
+    if (on) window.scrollTo(0, 0);
+    else restoreScroll();
   }
   // Asked again on every call while on: a request without a tap (after a reload) is refused,
   // and the next tap that starts a run or opens a menu gets another try.
@@ -249,7 +271,8 @@ function apply(): void {
  * whole screen and the page header and footer stay out of the way; where the
  * browser has the Fullscreen API (Android) the browser bar goes too. It must
  * start from a tap, which is where runs start. The full screen button in the
- * top bar overrides this either way.
+ * top bar overrides this either way. On a desktop the view starts only from
+ * that button (or the F key) and lasts until the player leaves it.
  */
 export function setImmersive(on: boolean): void {
   auto = on;
@@ -264,26 +287,65 @@ function standalone(): boolean {
 function bindFull(sh: Shell, btn: HTMLButtonElement): void {
   fullBtn = btn;
   fullShell = sh;
+  const stage = sh.stage;
   // Kept apart from the sound settings, so a change in one tab never rewrites the other value.
   // true is always on, false always off, no entry means "full screen during runs".
   const saved = load<boolean | null>("full", null);
   choice = typeof saved === "boolean" ? saved : undefined;
   btn.addEventListener("click", (e) => {
     const want = !immersive;
-    // Matching what the game would do anyway clears the override, back to "full screen during runs".
-    choice = want === auto ? undefined : want;
-    if (choice === undefined) remove("full");
-    else save("full", choice);
+    if (!want && viaDesk) {
+      // Ends a view started on a desktop or wide tablet. Off for this visit; the phone setting is not saved.
+      desk = false;
+      choice = false;
+    } else if (handheld()) {
+      desk = false;
+      // Matching what the game would do anyway clears the override, back to "full screen during runs".
+      choice = want === auto ? undefined : want;
+      if (choice === undefined) remove("full");
+      else save("full", choice);
+    } else {
+      desk = want;
+      // A tablet turned wide while its own view was on: off means off for this visit.
+      if (!want) choice = false;
+    }
     apply();
     unlock();
     // iPhone Safari has no Fullscreen API: only a home screen app hides its address bar.
     if (want && !document.documentElement.requestFullscreen && !standalone()) {
       toast(sh, "Tip: Share, then Add to Home Screen, hides the Safari bar too", 3600);
     }
-    if (e.detail > 0) btn.blur();
+    // A mouse click leaves focus in the game rather than on the button, so F keeps working.
+    if (e.detail > 0) stage.focus({ preventScroll: true });
   });
   addEventListener("resize", () => {
     if (!immersive) apply();
+  });
+  // F toggles full screen, as in most video players, but only while focus is inside the game.
+  // It goes by the physical key, like the games' own controls, and no game binds that key.
+  // The stage takes focus on a tap or click (it is not a Tab stop), so clicking the play area
+  // counts and clicking or tabbing anywhere else on the page turns the key off again.
+  const game = btn.closest<HTMLElement>("[data-game]");
+  if (!stage.hasAttribute("tabindex")) stage.tabIndex = -1;
+  stage.addEventListener(
+    "pointerdown",
+    (e) => {
+      // Native controls take focus themselves. A play surface with its own tabindex (a canvas)
+      // takes it here, since the game's pointer handling cancels the browser's own focus move.
+      const own = e.target instanceof Element ? e.target.closest("button, a, input, select, textarea, [tabindex]") : null;
+      if (own && own !== stage && own.matches("button, a, input, select, textarea")) return;
+      const to = own instanceof HTMLElement && stage.contains(own) ? own : stage;
+      if (document.activeElement !== to) to.focus({ preventScroll: true });
+    },
+    true,
+  );
+  addEventListener("keydown", (e) => {
+    const a = document.activeElement;
+    if (e.code !== "KeyF" || e.repeat || e.metaKey || e.ctrlKey || e.altKey || !game || !a || !game.contains(a)) return;
+    const t = e.target;
+    if (t instanceof HTMLElement && (t.isContentEditable || t.closest("input, textarea, select"))) return;
+    e.preventDefault();
+    btn.click();
   });
   apply();
 }
@@ -346,7 +408,10 @@ export function showPanel(sh: Shell, o: PanelOpts): void {
 }
 
 export function hidePanel(sh: Shell): void {
+  const a = document.activeElement;
   sh.overlay.hidden = true;
+  // A focused menu button just vanished: keep focus in the game rather than dropping it on the page.
+  if (a && sh.overlay.contains(a)) sh.stage.focus({ preventScroll: true });
 }
 
 export function panelOpen(sh: Shell): boolean {

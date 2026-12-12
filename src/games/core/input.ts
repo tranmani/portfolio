@@ -46,9 +46,10 @@ export function pointer(el: HTMLElement, hd: PointerHandlers): void {
     }
     e.preventDefault();
     // preventDefault stops the browser moving focus, so a button clicked earlier
-    // would keep swallowing the game's keys. Touching the playfield releases it.
+    // would keep swallowing the game's keys. Touching the playfield releases it. Focus on the
+    // stage around the playfield stays, since it scopes the game's own shortcuts.
     const f = document.activeElement;
-    if (f instanceof HTMLElement && f !== el && !el.contains(f)) f.blur();
+    if (f instanceof HTMLElement && f !== el && !el.contains(f) && !f.contains(el)) f.blur();
     hd.down?.(...at(e), e);
   });
   el.addEventListener("pointermove", (e) => {
