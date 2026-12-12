@@ -156,7 +156,7 @@ export const games: readonly GameInfo[] = [
     canvasLabel: "Rollbound battle. Your hero faces the enemy at the top, with the enemy's next move above it; your five dice are in the tray below, with Reroll and Attack buttons.",
     how: [
       "Each turn you roll five dice. Tap a die to lock it, then Reroll the rest. Attack when you like the hand.",
-      "DMG is the hand's Base plus the pips you used, times its Mult. Crits double it. Pairs are weak, Full House and Straights are strong, Five of a Kind is huge.",
+      "DMG is the hand's Base plus the pips you used, times its Multiplier. Crits double it. Pairs are weak, Full House and Straights are strong, Five of a Kind is huge.",
       "The bubble over the enemy telegraphs its next move: attack, shield, burn, debuff and more. Armor absorbs hits until your next turn, but Pierce goes straight through, Drain heals the enemy and Steal takes your gold until you win it back.",
       "Elites, and later every enemy, can carry a trait such as Armored, Vampiric, Frenzied, Warded or Spiked. A trait makes the fight harder and pays more score and gold.",
       "After a battle choose your loot: a relic, an enchanted face, a Skill Book that levels a hand, or gold.",

@@ -16,6 +16,7 @@ import { ambient, backdrop, type Area } from "./scene";
 import { calm, clearVfx, drawBanners, drawWorldVfx, stepVfx, vfxBusy } from "./vfx";
 import { drawMap } from "./mapdraw";
 import { floorsOf } from "./map";
+import { drawBoosts } from "./boosts";
 import { drawTumble, driftX, landFlash, touchdowns, turnsFor } from "./dice";
 
 /** The HP a bar shows: the rules' value plus whatever has not landed yet. */
@@ -42,6 +43,8 @@ export const L = {
   heroX: 70,
   heroR: 40,
   previewY: 380,
+  /** True when the specials row fits between the damage line and the dice. */
+  specials: true,
   diceY: 430,
   die: 56,
   gap: 10,
@@ -78,7 +81,11 @@ export function layout(v: View, nDice: number): void {
   const room = L.btnY - 34 - 84 - L.hud - (L.side ? 0 : 67 + 118 - 26);
   L.die = Math.max(34, Math.min(74, (inner - L.gap * (nDice - 1)) / nDice, room));
   L.diceY = L.btnY - L.die - 34;
-  L.previewY = L.diceY - 58;
+  // 76 px holds the hand title, the damage line and the specials row, clear of a held
+  // die and its padlock. Short stages drop the specials row first (58 px), also when it would shrink the foe.
+  const fits = (py: number): boolean => py - 13 >= (L.side ? L.hud + 2 : Math.max(L.sceneTop + 60, py - 67) + 50);
+  L.specials = fits(L.diceY - 76) && (L.side || (L.diceY - 177 - L.sceneTop) / 2.8 >= Math.min(v.w * 0.19, 96) * 0.85);
+  L.previewY = L.diceY - (L.specials ? 76 : 58);
   if (L.side) {
     L.sceneH = v.h - L.sceneTop;
     L.foeX = L.split * 0.62;
@@ -814,7 +821,7 @@ function previewLine(c: CanvasRenderingContext2D, r: Run): void {
   otext(c, `${h.name}${lv ? ` Lv${lv + 1}` : ""}`, L.cx, y, 22 * pop, "#fff6dc");
   const pct = Math.round((s.forced ? 1 : s.crit) * 100);
   const x = s.x !== 1 ? ` × ${s.x.toFixed(2)}` : "";
-  const line = `${s.base} Base × ${+s.mult.toFixed(1)} Mult${x} = ${s.dmg} DMG`;
+  const line = `${s.base} Base × ${+s.mult.toFixed(1)}${x} = ${s.dmg} DMG`;
   // Late-run numbers get long: shrink the line to fit the tray, down to 9 px.
   c.font = `800 13px ${FONT}`;
   const full = c.measureText(line + ` · Crit ${pct}%`).width;
@@ -826,6 +833,7 @@ function previewLine(c: CanvasRenderingContext2D, r: Run): void {
   const x0 = L.cx - (lw + cw) / 2;
   text(c, line, x0, y + 24, fs, "#cfe6d8", "left", 800);
   text(c, ` · Crit ${pct}%`, x0 + lw, y + 24, fs, pct >= 50 ? "#ffd75a" : "#f0c890", "left", 900);
+  drawBoosts(c, s.boosts, L.cx, y + 44, avail, FONT, L.specials ? null : { y: y + 24, w: lw + cw, h: fs + 10 });
 }
 
 function trayAndButtons(c: CanvasRenderingContext2D, r: Run): void {

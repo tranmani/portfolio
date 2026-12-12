@@ -50,7 +50,7 @@ export const MODS: ModInfo[] = [
   { id: "ice", name: "Ice face", text: "Freeze: the enemy's next attack deals 30% less DMG", color: "#9fe3f0", ink: "#1f5c69" },
   { id: "wild", name: "Wild face", text: "Counts as any number for combos", color: "#c58cf0", ink: "#4a1d70" },
   { id: "crit", name: "Crit face", text: "Guaranteed crit when it scores", color: "#ef5b6b", ink: "#62101c" },
-  { id: "rune", name: "Rune face", text: "+1 Mult when it scores", color: "#7d7bf0", ink: "#20206a" },
+  { id: "rune", name: "Rune face", text: "+1 Multiplier when it scores", color: "#7d7bf0", ink: "#20206a" },
 ];
 
 export const modInfo = (m: Mod): ModInfo => MODS.find((x) => x.id === m)!;
@@ -77,9 +77,9 @@ export const CHARMS: Charm[] = [
   { id: "ember", name: "Ember Heart", text: "Burn deals double damage.", mark: "E", color: "#f07a3c" },
   { id: "glass", name: "Glass Cannon", text: "+40% DMG, -10 max HP.", mark: "G", color: "#9fe3f0", rare: true },
   { id: "loaded", name: "Loaded Six", text: "+3 Base DMG for each scoring 6.", mark: "6+", color: "#e9b53c" },
-  { id: "odd", name: "Odd Fellow", text: "Every scoring die odd: +2 Mult.", mark: "1-3", color: "#c58cf0" },
-  { id: "even", name: "Even Keel", text: "Every scoring die even: +2 Mult.", mark: "2-4", color: "#7d7bf0" },
-  { id: "twins", name: "Twin Talisman", text: "Pair and Two Pair: +1.5 Mult.", mark: "II", color: "#f2c35c" },
+  { id: "odd", name: "Odd Fellow", text: "Every scoring die odd: +2 Multiplier.", mark: "1-3", color: "#c58cf0" },
+  { id: "even", name: "Even Keel", text: "Every scoring die even: +2 Multiplier.", mark: "2-4", color: "#7d7bf0" },
+  { id: "twins", name: "Twin Talisman", text: "Pair and Two Pair: +1.5 Multiplier.", mark: "II", color: "#f2c35c" },
   { id: "edge", name: "Straight Edge", text: "Straights deal +50% DMG.", mark: "/", color: "#8fd18b" },
   { id: "eye", name: "Third Eye", text: "Three, Full House, Four and Five of a Kind: +10 Base DMG.", mark: "III", color: "#6fc3dc" },
   { id: "under", name: "Underdog", text: "High Die deals 3x DMG.", mark: "U", color: "#a07a5a" },
@@ -88,7 +88,7 @@ export const CHARMS: Charm[] = [
   { id: "stand", name: "Last Stand", text: "Below 30% HP: +50% DMG.", mark: "!", color: "#e0505a" },
   { id: "gambit", name: "Opening Gambit", text: "Your first attack each battle deals 2x DMG.", mark: "1st", color: "#f0a24b", rare: true },
   { id: "patience", name: "Patience", text: "Each reroll you leave unused: +20% DMG.", mark: "P", color: "#5fb58a" },
-  { id: "berserk", name: "Berserker", text: "+1 Mult per 10 HP missing.", mark: "Z", color: "#b0304a" },
+  { id: "berserk", name: "Berserker", text: "+1 Multiplier per 10 HP missing.", mark: "Z", color: "#b0304a" },
   { id: "frost", name: "Frostbite", text: "Frozen enemies take +25% DMG.", mark: "F", color: "#9fe3f0" },
   { id: "midas", name: "Golden Touch", text: "+1 Base DMG per 10 gold you hold (max +10).", mark: "M", color: "#e9b53c" },
   { id: "echo", name: "Echo Bell", text: "15% chance to Double Hit.", mark: "))", color: "#c58cf0", rare: true },
@@ -300,5 +300,5 @@ export const KITS: Kit[] = [
   { id: "gambler", name: "Gambler", text: "45 HP, no gold, a Spare Hand and a Crit face.", feat: "five" },
   { id: "alchemist", name: "Alchemist", text: "50 HP, 20 gold. Fire Flask, Iron Skin and Healing Draught, and two Fire faces.", cost: 150 },
   { id: "cleric", name: "Cleric", text: "60 HP, no base Crit. Two Heal faces, an Ice face and Frostbite.", cost: 200 },
-  { id: "reaver", name: "Reaver", text: "64 HP and Berserker (+1 Mult per 10 HP missing), but one fewer reroll every turn.", cost: 260 },
+  { id: "reaver", name: "Reaver", text: "64 HP and Berserker (+1 Multiplier per 10 HP missing), but one fewer reroll every turn.", cost: 260 },
 ];

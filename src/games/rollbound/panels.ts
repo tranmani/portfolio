@@ -124,7 +124,7 @@ function tomeLine(r: Run, id: HandId, levels = 1): string {
   const lv = r.tomes[id] ?? 0;
   const base = (n: number) => hd.base + hd.stepBase * n;
   const mult = (n: number) => +(hd.mult + hd.stepMult * n).toFixed(1);
-  return `${hd.name}: Base ${base(lv)} × Mult ${mult(lv)}, then Base ${base(lv + levels)} × Mult ${mult(lv + levels)}`;
+  return `${hd.name}: Base ${base(lv)} × Multiplier ${mult(lv)}, then Base ${base(lv + levels)} × Multiplier ${mult(lv + levels)}`;
 }
 
 function offerAction(r: Run, o: Offer, onClick: () => void): Action {
@@ -364,7 +364,7 @@ export function bagPanel(sh: Shell, r: Run, onBack: () => void, hooks?: BagHooks
     { class: "gx-facts" },
     ...HANDS.flatMap((x) => {
       const lv = r.tomes[x.id] ?? 0;
-      return [h("dt", null, `${x.name}${lv ? ` Lv${lv + 1}` : ""}`), h("dd", null, `Base ${x.base + x.stepBase * lv} × Mult ${+(x.mult + x.stepMult * lv).toFixed(1)}`)];
+      return [h("dt", null, `${x.name}${lv ? ` Lv${lv + 1}` : ""}`), h("dd", null, `Base ${x.base + x.stepBase * lv} × Multiplier ${+(x.mult + x.stepMult * lv).toFixed(1)}`)];
     }),
   );
   // The inspect card shows whichever tile was tapped last.
@@ -451,7 +451,7 @@ export function bagPanel(sh: Shell, r: Run, onBack: () => void, hooks?: BagHooks
       h("h3", { class: "rb-h3" }, "Dice"),
       h("div", { class: "rb-dice" }, ...dice),
       modList,
-      h("h3", { class: "rb-h3" }, "Hands: base × mult"),
+      h("h3", { class: "rb-h3" }, "Hands: base × multiplier"),
       hands,
     ],
     actions: [{ label: "Back", primary: true, onClick: onBack }],
@@ -485,12 +485,12 @@ function moveSize(r: Run, m: Intent): number {
 export function howPanel(sh: Shell, onBack: () => void): void {
   const rows: [string, string][] = HANDS.slice()
     .reverse()
-    .map((x) => [x.name, `Base ${x.base} × Mult ${x.mult} · ${x.text}`]);
+    .map((x) => [x.name, `Base ${x.base} × Multiplier ${x.mult} · ${x.text}`]);
   showPanel(sh, {
     kicker: "How to play",
     title: "Roll, lock, attack",
     body: [
-      h("p", null, "Each turn you roll your dice. Tap dice to lock them, reroll the rest, then Attack. DMG is (pips of the scoring dice + Base) × Mult, and Crit doubles it. The enemy telegraphs its next move, so plan around it."),
+      h("p", null, "Each turn you roll your dice. Tap dice to lock them, reroll the rest, then Attack. DMG is (pips of the scoring dice + Base) × the hand's Multiplier, and Crit doubles it. The enemy telegraphs its next move, so plan around it."),
       h("dl", { class: "gx-facts" }, ...rows.flatMap(([a, b]) => [h("dt", null, a), h("dd", null, b)])),
       h("p", null, "Between battles, choose your path: shops sell relics and face enchantments, Rest Sites heal or forge, Skill Books level up a hand. Clear three acts, then go Endless."),
     ],

@@ -13,6 +13,7 @@ import { A, draw, hitTest, layout, potionRect, resetAnim, startRoll, tick } from
 import { card, cardHit, cardOpen, closeCard, drinkBlock, flying, launch, openCard } from "./itemcard";
 import { M, mapCancel, mapDown, mapHit, mapMove, mapPage, mapUp, mapWheel, resetMap, roomText, stepMap } from "./mapdraw";
 import { floorsOf } from "./map";
+import { boostsAt, clearBoosts } from "./boosts";
 import { feed, heroChest, owe } from "./feed";
 import { calm, later } from "./vfx";
 import { journal, perilOpen, kitOpen } from "./feats";
@@ -77,6 +78,7 @@ const loop = new Loop(
     }
   },
   () => {
+    clearBoosts();
     draw(view.ctx, run);
     // Room buttons leave the tab order while Pause or the bag covers the map.
     if (roomKeys && panelOpen(sh)) roomButtons();
@@ -190,7 +192,8 @@ function say(): void {
     .join(", ");
   const s = bestScore(r);
   const m = intentOf(r);
-  const hand = s ? `${handById(s.hand).name}, ${s.dmg} DMG, crit ${Math.round((s.forced ? 1 : s.crit) * 100)}%` : "";
+  const specials = s?.boosts.length ? `, specials: ${s.boosts.map((b) => `${b.name} ${b.effect}`).join(", ")}` : "";
+  const hand = s ? `${handById(s.hand).name}, ${s.dmg} DMG, crit ${Math.round((s.forced ? 1 : s.crit) * 100)}%${specials}` : "";
   const foe = `${f.foe.name} ${Math.max(0, f.foe.hp)} of ${f.foe.max} HP${m ? `, next: ${m.kind} ${m.n}${m.hits && m.hits > 1 ? ` times ${m.hits}` : ""}` : ""}`;
   const fs = [f.foe.guard && `Shield ${f.foe.guard}`, f.foe.armor && `Armor ${f.foe.armor}`, f.foe.str && `ATK +${f.foe.str}`, f.foe.burn && `Burn ${f.foe.burn}`, f.foe.chill && "Frozen"].filter(Boolean).join(", ");
   const ps = [r.armor && `Armor ${r.armor}`, r.burn && `Burn ${r.burn}`].filter(Boolean).join(", ");
@@ -820,6 +823,10 @@ pointer(sh.canvas, {
         if (c === "close" || !t0 || (t0.k !== "potion" && t0.k !== "charm")) return;
       }
     }
+    // The specials row can drop effects or hide entries behind "+N more" on narrow screens.
+    // It is drawn over the dice's tap padding, so it is tested first.
+    const sp = boostsAt(x, y);
+    if (sp) return toast(sh, `Specials: ${sp.map((b) => `${b.name} ${b.effect}`).join(", ")}`, 3600);
     const t = hitTest(r, x, y);
     if (!t) return;
     if (t.k === "die") hold1(t.i);
