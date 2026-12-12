@@ -80,13 +80,49 @@ const scaled = new Map<string, HTMLCanvasElement>();
 // older sizes are dropped so a slow resize cannot pile up full-screen copies.
 const SIZES_PER_PIC = 4;
 const sizesOf = new Map<string, string[]>();
+const settled = new Map<string, Promise<void>>();
+
+/**
+ * Tablets and computers get the hd copy of each game picture (twice the size,
+ * in an hd/ folder next to it); phones get the lighter one. Decided once per load.
+ */
+const HD = typeof screen !== "undefined" && Math.min(screen.width, screen.height) >= 700;
+const ART = /^(\/games\/(?!covers\/)[a-z0-9-]+\/)([^/]+\.webp)$/;
+
+/** The file to fetch for a game picture on this device. */
+export function artSrc(url: string): string {
+  return HD ? url.replace(ART, "$1hd/$2") : url;
+}
+
+/** Points an <img> at this device's art; if the HD file fails, it falls back once to the phone file. */
+export function artImg(img: HTMLImageElement, url: string): HTMLImageElement {
+  img.addEventListener("error", () => {
+    if (img.getAttribute("src") !== url) img.src = url;
+  }, { once: true });
+  img.src = artSrc(url);
+  return img;
+}
+
 export function pic(url: string): HTMLImageElement | null {
   let im = pics.get(url);
   if (!im) {
-    im = new Image();
-    im.decoding = "async";
-    im.src = url;
-    pics.set(url, im);
+    const img = new Image();
+    im = img;
+    img.decoding = "async";
+    const src = artSrc(url);
+    settled.set(
+      url,
+      new Promise<void>((ok) => {
+        img.addEventListener("load", () => ok());
+        img.addEventListener("error", () => {
+          // A missing hd copy falls back to the phone one; a second failure gives up.
+          if (img.src.endsWith(src) && src !== url) img.src = url;
+          else ok();
+        });
+      }),
+    );
+    img.src = src;
+    pics.set(url, img);
   }
   return im.complete && im.naturalWidth > 0 ? im : null;
 }
@@ -183,12 +219,8 @@ export function preloadEach(urls: readonly string[], onEach: () => void): Promis
 export function preload(urls: readonly string[]): Promise<void> {
   return Promise.all(
     urls.map((u) => {
-      const im = pics.get(u) ?? (pic(u), pics.get(u)!);
-      if (im.complete) return Promise.resolve();
-      return new Promise<void>((ok) => {
-        im.addEventListener("load", () => ok(), { once: true });
-        im.addEventListener("error", () => ok(), { once: true });
-      });
+      pic(u);
+      return settled.get(u) ?? Promise.resolve();
     }),
   ).then(() => undefined);
 }

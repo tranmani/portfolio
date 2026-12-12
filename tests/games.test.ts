@@ -11,7 +11,7 @@ import { newWorld, step as simStep } from "../src/games/lantern-night/sim";
 import { bounce, faceRing } from "../src/games/rollbound/dice";
 import { ART_IDS } from "../src/games/rollbound/itemart";
 import { drinkBlock } from "../src/games/rollbound/itemcard";
-import { CHARMS as RB_CHARMS, POTIONS as RB_POTIONS } from "../src/games/rollbound/content";
+import { CHARMS as RB_CHARMS, POTIONS as RB_POTIONS, ROOMS_PER_ACT as RB_ROOMS } from "../src/games/rollbound/content";
 import { bestScore as rbBestScore, enter as rbEnter, ensureMap as rbEnsureMap, nextNodes as rbNext, newRun as rbNewRun, reroll as rbReroll, toggleHold as rbToggleHold, type Run as RbRun } from "../src/games/rollbound/logic";
 import { playOn, playRun } from "./rollbound-bot";
 import { makeMap } from "../src/games/rollbound/map";
@@ -247,7 +247,7 @@ describe("Rollbound", () => {
     delete old.map;
     old.room = 5;
     rbEnsureMap(r);
-    expect(r.room).toBe(6);
+    expect(r.room).toBe(RB_ROOMS - 1);
     expect(rbNext(r).map((i) => r.map[i]!.room)).toEqual(["boss"]);
   });
 

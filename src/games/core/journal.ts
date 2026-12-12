@@ -31,6 +31,8 @@ interface Stored {
 export class Journal<C> {
   private data: Stored;
   private readonly key: string;
+  /** The last write failed, so storage holds an older copy than memory. */
+  private unsaved = false;
 
   constructor(
     game: string,
@@ -58,14 +60,29 @@ export class Journal<C> {
     return typeof v === "number" && Number.isFinite(v) ? v : 0;
   }
 
+  /**
+   * Rereads the saved journal, so a change made in another open tab is not
+   * overwritten by this tab's older copy. Every write starts with it.
+   */
+  sync(): void {
+    // Rereading would drop progress that storage refused to take.
+    if (this.unsaved) return;
+    const d = load<Partial<Stored> | null>(this.key, null);
+    if (!d) return;
+    if (Array.isArray(d.feats)) this.data.feats = d.feats.filter((x) => typeof x === "string");
+    if (d.stats && typeof d.stats === "object") this.data.stats = { ...d.stats };
+  }
+
   /** Adds to a lifetime counter. */
   add(k: string, n = 1): void {
+    this.sync();
     this.data.stats[k] = this.stat(k) + n;
     this.persist();
   }
 
   /** Keeps the larger of the stored value and v. */
   max(k: string, v: number): void {
+    this.sync();
     if (v <= this.stat(k)) return;
     this.data.stats[k] = v;
     this.persist();
@@ -73,6 +90,7 @@ export class Journal<C> {
 
   /** Tests every feat not yet earned, announces new ones and returns them. */
   check(sh: Shell, c: C): Feat<C>[] {
+    this.sync();
     const fresh = this.feats.filter((f) => !this.has(f.id) && f.test(c));
     if (!fresh.length) return fresh;
     for (const f of fresh) this.data.feats.push(f.id);
@@ -102,7 +120,46 @@ export class Journal<C> {
     });
   }
 
+  /**
+   * Changes several stats in one write, so a price and what it bought are
+   * saved together or not at all. `fn` may return false to cancel.
+   */
+  update(fn: (stats: Record<string, number>) => boolean | void): boolean {
+    this.sync();
+    const next = { ...this.data.stats };
+    if (fn(next) === false) return false;
+    const before = this.data.stats;
+    const wasUnsaved = this.unsaved;
+    this.data.stats = next;
+    this.persist();
+    if (this.unsaved) {
+      // Storage refused the whole change: keep the old values so nothing half-applies,
+      // and keep the earlier unsaved flag so progress held only in memory is not dropped.
+      this.data.stats = before;
+      this.unsaved = wasUnsaved;
+      return false;
+    }
+    return true;
+  }
+
+  /**
+   * Adds n to `key` for run `id` once: the payout and the record that it was
+   * paid are one write. Remembers the last eight run ids, so finishing other
+   * runs in between does not reopen an old one. id 0 means no id (pays).
+   */
+  payOnce(id: number, key: string, n: number): boolean {
+    return this.update((s) => {
+      if (id) {
+        for (let i = 0; i < 8; i++) if (s[`paid${i}`] === id) return false;
+        const at = (s.paidN ?? 0) % 8;
+        s[`paid${at}`] = id;
+        s.paidN = at + 1;
+      }
+      s[key] = (s[key] ?? 0) + n;
+    });
+  }
+
   private persist(): void {
-    save(this.key, this.data);
+    this.unsaved = !save(this.key, this.data);
   }
 }

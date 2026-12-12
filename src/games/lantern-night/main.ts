@@ -1,5 +1,5 @@
 import { gameBySlug } from "../catalog";
-import { fitCanvas, shortNum, adaptive } from "../core/canvas";
+import { artImg, fitCanvas, shortNum, adaptive } from "../core/canvas";
 import { Loop, onLeave } from "../core/loop";
 import { Rand, dailySeed, randomSeed, todayKey, dailyStillOpen, dayOf } from "../core/rng";
 import { load, save, remove, buzz } from "../core/store";
@@ -599,7 +599,7 @@ function codexPanel(): void {
     return h(
       "li",
       { class: n ? "ln-done ln-mon" : "ln-mon" },
-      h("img", { src: artUrl(k), alt: "", width: "48", height: "48", loading: "lazy", class: n ? "" : "ln-unseen" }),
+      artImg(h("img", { alt: "", width: "48", height: "48", loading: "lazy", class: n ? "" : "ln-unseen" }), artUrl(k)),
       h("b", null, n ? d.name : "???"),
       n ? ` ${d.text} Kills: ${n.toLocaleString("en")}.` : " Not encountered yet.",
     );

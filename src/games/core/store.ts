@@ -14,11 +14,14 @@ export function load<T>(key: string, fallback: T): T {
   }
 }
 
-export function save(key: string, value: unknown): void {
+/** Stores a value; false when storage refused it (quota or private mode). */
+export function save(key: string, value: unknown): boolean {
   try {
     localStorage.setItem(NS + key, JSON.stringify(value));
+    return true;
   } catch {
     /* quota or private mode: the game still plays, it just forgets */
+    return false;
   }
 }
 

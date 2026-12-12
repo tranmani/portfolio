@@ -193,8 +193,15 @@ function tile(g: CanvasRenderingContext2D, s: number, c: string, i: number): voi
   g.fill();
 }
 
+/** Tray cell size for a three-cell-wide piece; wider or taller pieces shrink to fit their slot. */
 function trayCell(): number {
-  return Math.max(10, Math.floor(Math.min((L.pw / 3 - 12) / 5, (L.trayH - 16) / 5, L.cell * 0.72)));
+  return Math.max(10, Math.floor(Math.min((L.pw / 3 - 14) / 3, (L.trayH - 16) / 3, L.cell * 0.72)));
+}
+
+/** Cell size for piece cells w by h in a tray slot. */
+function trayFit(w: number, h: number): number {
+  const m = trayCell();
+  return Math.min(m, (L.pw / 3 - 14) / Math.max(3, w), (L.trayH - 16) / Math.max(3, h));
 }
 
 function slotCenter(i: number): [number, number] {
@@ -947,19 +954,21 @@ function render(): boolean {
   }
 
   // Tray
-  const m = trayCell();
   for (let i = 0; i < 3; i++) {
     const p = tray[i];
     const [cx, cy] = slotCenter(i);
     if (sel === i && !drag) {
       c.fillStyle = "#f6d3da";
-      roundRect(c, cx - m * 2.8, cy - m * 2.8, m * 5.6, m * 5.6, 12);
+      const bw = L.pw / 3 - 6;
+      const bh = Math.min(L.trayH - 6, bw);
+      roundRect(c, cx - bw / 2, cy - bh / 2, bw, bh, 12);
       c.fill();
     }
     if (!p || (drag && drag.i === i)) continue;
     const [w, h] = size(p.cells);
     const fitsNow = fitsAnywhere(grid, p.cells);
-    drawPiece(c, p, cx - (w * m) / 2, cy - (h * m) / 2, m, mini, fitsNow ? 1 : 0.35);
+    const k = trayFit(w, h);
+    drawPiece(c, p, cx - (w * k) / 2, cy - (h * k) / 2, k, mini, fitsNow ? 1 : 0.35);
   }
   if (drag && tray[drag.i]) {
     const [ox, oy] = dragOrigin();
