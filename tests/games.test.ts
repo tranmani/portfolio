@@ -8,6 +8,7 @@ import { hardenWall, heatHearts } from "../src/games/brickwild/heat";
 import { gridFor, makeStage } from "../src/games/brickwild/levels";
 import { newRun } from "../src/games/deepwell/logic";
 import { newWorld, step as simStep } from "../src/games/lantern-night/sim";
+import { bounce, faceRing } from "../src/games/rollbound/dice";
 import { bestScore as rbBestScore, enter as rbEnter, ensureMap as rbEnsureMap, nextNodes as rbNext, newRun as rbNewRun, reroll as rbReroll, toggleHold as rbToggleHold, type Run as RbRun } from "../src/games/rollbound/logic";
 import { playOn, playRun } from "./rollbound-bot";
 import { makeMap } from "../src/games/rollbound/map";
@@ -301,5 +302,23 @@ describe("leaderboard names", () => {
     expect(findEntry(board, "mine", 0)).toBe(1);
     expect(findEntry(board, undefined, 2)).toBe(2);
     expect(findEntry(board, "gone", 0)).toBe(-1);
+  });
+});
+
+describe("rollbound dice tumble", () => {
+  it("rolls through a ring of four faces that ends on the landing face", () => {
+    for (let last = 0; last < 6; last++) {
+      for (let pick = 0; pick < 8; pick++) {
+        const ring = faceRing(6, last, pick);
+        expect(ring[0]).toBe(last);
+        expect(new Set(ring).size).toBe(4);
+        // Neighbours on the ring are never opposite faces (index sum 5).
+        for (let k = 0; k < 4; k++) expect(ring[k]! + ring[(k + 1) % 4]!).not.toBe(5);
+      }
+    }
+  });
+  it("lands at rest", () => {
+    expect(bounce(1)).toBeCloseTo(0, 5);
+    expect(bounce(0)).toBeCloseTo(0, 5);
   });
 });

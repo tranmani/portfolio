@@ -14,6 +14,7 @@ import { ambient, backdrop, type Area } from "./scene";
 import { calm, clearVfx, drawBanners, drawWorldVfx, stepVfx, vfxBusy } from "./vfx";
 import { drawMap } from "./mapdraw";
 import { ROOMS_PER_ACT } from "./content";
+import { drawTumble, driftX, landFlash, touchdowns, turnsFor } from "./dice";
 
 /** The HP a bar shows: the rules' value plus whatever has not landed yet. */
 /** HP a bar shows: the held value while a hit is still on its way, else the rules value. */
@@ -99,6 +100,18 @@ export function layout(v: View, nDice: number): void {
 export const A = {
   t: 0,
   roll: [] as number[],
+  /** Full length of each die's current tumble, so its progress is known. */
+  rollLen: [] as number[],
+  /** Changes every roll, so dice take a new path each time. */
+  rollSeed: 0,
+  /** Sideways throw for the whole hand, in die sizes, before the tray clamp. */
+  rollDrift: 0,
+  /** Dice that sit raised (locked) while they tumble, so dust lands under them. */
+  rollHeld: [] as boolean[],
+  /** Ring of light where each die settles. */
+  flash: [] as number[],
+  /** The hand name pops in when the last die settles. */
+  reveal: 0,
   shown: [] as number[],
   hit: 0,
   lunge: 0,
@@ -122,11 +135,41 @@ export const A = {
   frozen: null as { faces: number[]; held: boolean[] } | null,
 };
 
+/**
+ * Starts a roll: each die tumbles for its own time (0 keeps a locked die still).
+ * The throw waits `delay` seconds first, while earlier hits finish landing.
+ */
+export function startRoll(times: number[], delay = 0, held: readonly boolean[] = []): void {
+  // Reduced motion: no tumble, the new faces just fade in.
+  A.rollLen = times.map((t) => (t > 0 && calm() ? 0.22 : t));
+  A.roll = A.rollLen.map((t) => (t > 0 ? t + delay : 0));
+  A.rollSeed = (A.rollSeed + 1) % 997;
+  A.rollHeld = times.map((_, i) => !!held[i]);
+  // Locked dice stay on the felt, so a reroll drops straight down beside them.
+  A.rollDrift = times.some((t) => t === 0) ? 0 : (((A.rollSeed * 7) % 5) - 2) * 0.22;
+}
+
+/** The hand's sideways throw, clamped so the outer dice stay inside the tray. */
+function handDrift(n: number): number {
+  const [x0, , size] = dieRect(0, n);
+  const [xn] = dieRect(n - 1, n);
+  const lo = (L.side ? L.split : 0) + 4;
+  const minD = Math.min(0, (lo - x0) / size + 0.25);
+  const maxD = Math.max(0, (L.w - 4 - xn - size) / size - 0.25);
+  return Math.max(minD, Math.min(maxD, A.rollDrift));
+}
+
+/** Any die still in the air: the result stays hidden until all have landed. */
+const rolling = (): boolean => !A.frozen && A.roll.some((x) => x > 0);
+let wasRolling = false;
+
 export function resetAnim(): void {
   A.hit = A.lunge = A.hurt = A.die = A.strikeGlow = A.heroAtk = A.heroDie = 0;
   A.stage = false;
   A.foeShow = A.heroShow = null;
   A.roll = [];
+  A.rollLen = [];
+  A.flash = [];
   A.land = [];
   A.frozen = null;
   fx.clear();
@@ -152,16 +195,32 @@ export function tick(dt: number, r: Run | null): boolean {
   A.hurt = Math.max(0, A.hurt - dt);
   A.strikeGlow = Math.max(0, A.strikeGlow - dt);
   if (A.die > 0) A.die = Math.min(1, A.die + dt * 1.6);
+  const still = A.roll.some((x) => x > 0) && calm();
   for (let i = 0; i < A.roll.length; i++) {
     const was = A.roll[i] ?? 0;
+    // Settled dice cost nothing per frame.
+    if (!(was > 0)) continue;
     A.roll[i] = Math.max(0, was - dt);
-    if (was > 0 && A.roll[i] === 0) {
-      // The die lands: a squash and a puff of felt dust.
+    const len = A.rollLen[i] ?? 0;
+    const [x, y0, s] = dieRect(i, A.roll.length);
+    const y = A.rollHeld[i] ? y0 - 10 : y0;
+    // Dust rises where the die touches the felt, which drifts in from the side.
+    const at = (k: number) => x + s / 2 + driftX(handDrift(A.roll.length), s, len > 0 ? 1 - Math.min(len, k) / len : 1);
+    if (!still && was <= len && len > 0 && touchdowns(1 - was / len, 1 - A.roll[i]! / len) > 0 && A.roll[i]! > 0)
+      // Each bounce kicks up a little felt.
+      fx.burst(at(A.roll[i]!), y + s, 3, "#cfe6c8", { speed: 45, dir: -Math.PI / 2, spread: 2.8, size: 1.6, life: 0.25 });
+    if (!still && A.roll[i] === 0) {
+      // The die lands: a squash, a puff of felt dust and a ring of light.
       A.land[i] = 0.16;
-      const [x, y, s] = dieRect(i, A.roll.length);
-      fx.burst(x + s / 2, y + s, 5, "#cfe6c8", { speed: 70, dir: -Math.PI / 2, spread: 2.6, size: 2, life: 0.35 });
+      A.flash[i] = 0.4;
+      fx.burst(at(0), y + s, 7, "#cfe6c8", { speed: 80, dir: -Math.PI / 2, spread: 2.6, size: 2, life: 0.4 });
     }
   }
+  for (let i = 0; i < A.flash.length; i++) A.flash[i] = Math.max(0, (A.flash[i] ?? 0) - dt);
+  const tumbling = rolling();
+  if (wasRolling && !tumbling) A.reveal = 0.35;
+  wasRolling = tumbling;
+  A.reveal = Math.max(0, A.reveal - dt);
   for (let i = 0; i < A.land.length; i++) A.land[i] = Math.max(0, (A.land[i] ?? 0) - dt);
   for (let i = 0; i < A.heldPop.length; i++) A.heldPop[i] = Math.max(0, (A.heldPop[i] ?? 0) - dt);
   A.nextBlink -= dt;
@@ -610,7 +669,7 @@ const PIPS: Record<number, [number, number][]> = {
   6: [[-1, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [1, 1]],
 };
 
-export function drawFace(c: CanvasRenderingContext2D, x: number, y: number, s: number, n: number, mod: string | undefined, glow = false): void {
+export function drawFace(c: CanvasRenderingContext2D, x: number, y: number, s: number, n: number, mod: string | undefined, glow = false, shadow = true): void {
   const info = mod ? modInfo(mod as never) : null;
   const base = info ? info.color : CREAM;
   const rad = s * 0.2;
@@ -624,9 +683,11 @@ export function drawFace(c: CanvasRenderingContext2D, x: number, y: number, s: n
     c.drawImage(g, x + s / 2 - gs / 2, y + s / 2 - gs / 2, gs, gs);
     c.restore();
   }
-  c.fillStyle = "rgba(0,0,0,0.35)";
-  roundRect(c, x + 2, y + 5, s, s, rad);
-  c.fill();
+  if (shadow) {
+    c.fillStyle = "rgba(0,0,0,0.35)";
+    roundRect(c, x + 2, y + 5, s, s, rad);
+    c.fill();
+  }
   // A darker rim, then a raised face plate lit from the top left.
   c.fillStyle = base.length === 7 ? shade(base, -0.28) : base;
   c.strokeStyle = glow ? "#ffd75a" : INK;
@@ -715,11 +776,12 @@ function previewLine(c: CanvasRenderingContext2D, r: Run): void {
   // Tiny windows: the Attack button still shows the damage, so drop the line rather than overlap.
   if (L.side ? L.previewY - 13 < L.hud + 2 : L.previewY - 13 < L.foeY + 50) return;
   const s = score(r);
-  if (!s) return;
+  if (!s || rolling()) return;
   const h = handById(s.hand);
   const lv = r.tomes[s.hand] ?? 0;
   const y = L.previewY;
-  otext(c, `${h.name}${lv ? ` Lv${lv + 1}` : ""}`, L.cx, y, 22, "#fff6dc");
+  const pop = A.reveal > 0 && !calm() ? 1 + Math.sin((A.reveal / 0.35) * Math.PI) * 0.22 : 1;
+  otext(c, `${h.name}${lv ? ` Lv${lv + 1}` : ""}`, L.cx, y, 22 * pop, "#fff6dc");
   const pct = Math.round((s.forced ? 1 : s.crit) * 100);
   const x = s.x !== 1 ? ` × ${s.x.toFixed(2)}` : "";
   const line = `${s.base} Base × ${+s.mult.toFixed(1)} Mult${x} = ${s.dmg} DMG`;
@@ -742,35 +804,59 @@ function trayAndButtons(c: CanvasRenderingContext2D, r: Run): void {
   const s = A.frozen ? null : score(r);
   const scoring = new Set(s?.dice ?? []);
   if (s) scoringNow = s.dice.slice();
+  const rollingNow = rolling();
   for (let i = 0; i < n; i++) {
     let [x, y, size] = dieRect(i, n);
     const rolling = !A.frozen && (A.roll[i] ?? 0) > 0;
     const held = A.frozen ? A.frozen.held[i] : f.held[i];
     if (held) y -= 10;
-    let faceIdx = (A.frozen ? A.frozen.faces[i] : f.faces[i]) ?? 0;
+    const faceIdx = (A.frozen ? A.frozen.faces[i] : f.faces[i]) ?? 0;
     let sx = 1;
     let sy = 1;
-    let rot = 0;
+    // While earlier hits land, the dice are off the felt: their new faces stay unseen.
+    if (rolling && A.roll[i]! > (A.rollLen[i] ?? 0)) continue;
+    if (rolling && calm()) {
+      const face = r.dice[i]![faceIdx]!;
+      c.save();
+      c.globalAlpha = 1 - A.roll[i]! / (A.rollLen[i] || 0.22);
+      drawFace(c, x, y, size, face.n, face.mod);
+      c.restore();
+      continue;
+    }
     if (rolling) {
-      // Tumble: bounces that shrink, spin, and squash at each touch-down.
-      const k = A.roll[i]!;
-      const bounce = Math.abs(Math.sin(k * 14));
-      y -= bounce * size * 0.4 * Math.min(1, k / 0.5);
-      faceIdx = Math.floor((A.t * 20 + i * 3) % 6);
-      rot = Math.sin(k * 20) * 0.45;
-      sy = 0.86 + bounce * 0.14;
-      sx = 1 / sy;
-    } else if ((A.land[i] ?? 0) > 0) {
+      // A cube thrown onto the felt: arcs that shrink, rolling over its edges.
+      const len = A.rollLen[i] || 0.5;
+      const seed = A.rollSeed;
+      // The whole hand is thrown from one side, so dice move together and never cross.
+      const p = 1 - A.roll[i]! / len;
+      c.save();
+      // The die drops in from above the tray, so let it fade in over the first frames.
+      c.globalAlpha = Math.min(1, p / 0.08);
+      drawTumble(c, drawFace, x, y, size, r.dice[i]!, faceIdx, {
+        p,
+        turns: turnsFor(i, seed),
+        axis: (i + seed) % 3 === 0 ? -1 : 1,
+        drift: handDrift(n),
+        // Stay under the enemy's HP bar and status chips (they end 50 px below foeY);
+        // the extra fifth of a die covers the swell and tilt at the top of a bounce.
+        maxLift: Math.max(0, y - (L.side ? L.hud + 4 : Math.max(L.previewY - 14, L.foeY + 52)) - size * 0.2),
+        tight: (i > 0 && !(A.roll[i - 1]! > 0)) || (i < n - 1 && !(A.roll[i + 1]! > 0)),
+      }, false);
+      c.restore();
+      continue;
+    }
+    if ((A.flash[i] ?? 0) > 0) landFlash(c, x, y, size, A.flash[i]! / 0.4, !rollingNow && scoring.has(i) && r.phase === "fight");
+    if ((A.land[i] ?? 0) > 0) {
       const q = Math.sin((A.land[i]! / 0.16) * Math.PI) * 0.12;
       sx = 1 + q;
       sy = 1 - q;
     }
     const face = r.dice[i]![faceIdx]!;
-    const glow = !rolling && scoring.has(i) && r.phase === "fight";
+    // Locked dice light up with the hand only once every die has landed.
+    const glow = !rollingNow && scoring.has(i) && r.phase === "fight";
     c.save();
-    if (rolling || sx !== 1) {
+    if (sx !== 1) {
       c.translate(x + size / 2, y + size);
-      c.rotate(rot);
       c.scale(sx, sy);
       c.translate(-(x + size / 2), -(y + size));
     }
@@ -787,7 +873,7 @@ function trayAndButtons(c: CanvasRenderingContext2D, r: Run): void {
   const b = btnRects();
   const canRe = f.rerolls > 0 && !f.held.every((x) => x);
   button(c, b.reroll, `Reroll ${f.rerolls}`, canRe ? "#5aa8e6" : "#3a4a5a", canRe ? INK : "#8a9aaa");
-  button(c, b.strike, s ? `ATK ${s.dmg}` : "ATK", "#ef5b6b", INK, A.strikeGlow, true);
+  button(c, b.strike, s && !rolling() ? `ATK ${s.dmg}` : "ATK", "#ef5b6b", INK, A.strikeGlow, true);
 }
 
 function button(c: CanvasRenderingContext2D, rc: [number, number, number, number], label: string, color: string, ink: string, glow = 0, sword = false): void {

@@ -5,7 +5,7 @@
  */
 import { POTIONS, handById } from "./content";
 import type { Ev, Run } from "./logic";
-import { A, HERO_SWING, IMPACT, L, dieRect, fx, scoringNow } from "./draw";
+import { A, HERO_SWING, IMPACT, L, dieRect, fx, scoringNow, startRoll } from "./draw";
 import { banner, calm, claw, later, orb, slash, speedLines } from "./vfx";
 
 /** Plays an event's sound and haptics; called when its hit lands on screen. */
@@ -86,9 +86,12 @@ export function feed(r: Run, ev: Ev[], play: Beat = quiet): number {
   for (const e of ev) {
     if (e.t === "roll") {
       // The roll starts now (so no tap can slip in), but tumbles until the hits have landed.
-      A.roll = r.dice.map((_, i) => (r.fight?.held[i] ? 0 : 0.42 + i * 0.05 + d));
+      // A new turn throws every die; a reroll leaves locked dice where they are.
+      startRoll(r.dice.map((_, i) => (!e.fresh && r.fight?.held[i] ? 0 : 0.56 + i * 0.06)), d, r.fight?.held);
       A.shown = r.dice.map(() => 0);
-      play(e);
+      // The rattle plays when the dice leave the hand, not while hits still land.
+      if (d > 0) later(d, () => play(e));
+      else play(e);
       continue;
     }
     if (d > 0) later(d, () => one(r, e, play));

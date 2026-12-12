@@ -9,7 +9,7 @@ import { forControl, pointer } from "../core/input";
 import { shell, boot, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, recordRun, renderPageBoards, toast, focusStage, type EndOpts, type Mode } from "../core/ui";
 import { ACTS, KITS, ROOM_INFO, ROOMS_PER_ACT, handById, modInfo, type HandId } from "./content";
 import { bestScore, faceOf, intentOf, enter, ensureMap, nextNodes, goEndless, moveOn, newRun, reroll, rest, shrine, skip, strike, take, toggleHold, usePotion, actName, type Ev, type Pick, type Run } from "./logic";
-import { A, draw, hitTest, layout, resetAnim, tick } from "./draw";
+import { A, draw, hitTest, layout, resetAnim, startRoll, tick } from "./draw";
 import { M, mapHit, resetMap, roomText, stepMap } from "./mapdraw";
 import { feed, owe } from "./feed";
 import { later } from "./vfx";
@@ -296,7 +296,7 @@ function sync(): void {
     if (r.fight !== shownFight) {
       shownFight = r.fight;
       resetAnim();
-      A.roll = r.dice.map((_, i) => 0.45 + i * 0.05);
+      startRoll(r.dice.map((_, i) => 0.58 + i * 0.06), 0, r.fight?.held);
       tone(180, 0.1, { type: "triangle", vol: 0.15 });
       if (journal.stat("runs") === 0 && r.kills === 0) toast(sh, "Tap dice to lock them. Reroll the rest, then Attack.", 4200);
     }

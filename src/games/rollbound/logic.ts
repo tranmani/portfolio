@@ -400,7 +400,7 @@ function newTurn(r: Run, ev: Ev[] = []): void {
     f.chained = hi;
     f.held[hi] = true;
   }
-  ev.push({ t: "roll" });
+  ev.push({ t: "roll", fresh: true });
 }
 
 export const faceOf = (r: Run, i: number): Face => r.dice[i]![r.fight?.faces[i] ?? 0]!;
@@ -555,7 +555,7 @@ export function bestScore(r: Run): Score | null {
 // ---- Events, for the drawing and the sound ----
 
 export type Ev =
-  | { t: "roll" }
+  | { t: "roll"; fresh?: boolean }
   | { t: "strike"; n: number; crit: boolean; hand: HandId; echo: boolean; second: number }
   /** tick: the Burn deals n damage now; otherwise n stacks were just applied. */
   | { t: "burn"; who: "p" | "f"; n: number; tick: boolean }
