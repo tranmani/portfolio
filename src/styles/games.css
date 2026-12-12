@@ -609,11 +609,18 @@ html.gx-immersive .gx-stage {
 }
 
 /* ---- Under the stage ---- */
+/* One column on phones, two equal halves from tablet width up. A fixed count, because auto-fit made
+   three tracks on desktop and the wide cards span all of them, leaving the half cards at a third. */
 .gx-info {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
   margin-top: 1.25rem;
+}
+@media (min-width: 44rem) {
+  .gx-info {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 .gx-card {
   padding: 1.2rem 1.1rem;
