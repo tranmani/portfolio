@@ -1,13 +1,21 @@
 /**
- * Rollbound's fight screen, drawn flat on a canvas: the scene band with the
- * foe and its intent, the hand preview, the dice tray and the two big
- * buttons. Animation state lives here; the rules stay in logic.ts.
+ * Rollbound's fight screen on a canvas: the act backdrop with the hero and
+ * the enemy, the hand preview, the dice tray and the two big buttons.
+ * Animation state lives here; the rules stay in logic.ts, the backdrop in
+ * scene.ts and the bigger effects in vfx.ts.
  */
-import { Fx } from "../core/fx";
+import { Fx, glowSprite } from "../core/fx";
 import { roundRect, type View } from "../core/canvas";
 import { CHARMS, POTIONS, handById, modInfo, type Intent } from "./content";
 import { bestScore, intentOf, potionSlots, actName, type Ev, type Run } from "./logic";
-import { INK, drawFoe, foeShadow, foeTop, shade } from "./foes";
+import { INK, drawFoe, foeShadow, foeTop, shade, softFill } from "./foes";
+import { drawHero } from "./hero";
+import { ambient, backdrop, type Area } from "./scene";
+import { calm, clearVfx, drawBanners, drawWorldVfx, stepVfx, vfxBusy } from "./vfx";
+
+/** The HP a bar shows: the rules' value plus whatever has not landed yet. */
+/** HP a bar shows: the held value while a hit is still on its way, else the rules value. */
+const shown = (hp: number, held: number | null, max: number): number => Math.max(0, Math.min(max, held ?? hp));
 
 const FONT = "Nunito, system-ui, sans-serif";
 const CREAM = "#fbf3e0";
@@ -25,6 +33,9 @@ export const L = {
   foeX: 180,
   foeY: 320,
   foeR: 60,
+  /** The hero stands on the same ground line as the enemy, to its left. */
+  heroX: 70,
+  heroR: 40,
   previewY: 380,
   diceY: 430,
   die: 56,
@@ -65,18 +76,21 @@ export function layout(v: View, nDice: number): void {
   L.previewY = L.diceY - 58;
   if (L.side) {
     L.sceneH = v.h - L.sceneTop;
-    L.foeX = L.split / 2;
+    L.foeX = L.split * 0.62;
     // Room below the foe for its HP bar and status chips (50 px).
     L.foeY = v.h - 54;
-    L.foeR = Math.min(L.split * 0.26, (L.foeY - L.sceneTop - 34) / 2.8, 96);
+    L.foeR = Math.min(L.split * 0.2, (L.foeY - L.sceneTop - 34) / 2.8, 96);
+    L.heroX = L.split * 0.2;
   } else {
     // The foe stands where its HP bar and status chips (50 px) clear the hand title.
     // Tiny windows cannot fit everything; keep the scene at least 60 px tall so nothing inverts.
     L.foeY = Math.max(L.sceneTop + 60, L.previewY - 67);
     L.sceneH = L.foeY + 20 - L.sceneTop;
-    L.foeR = Math.max(20, Math.min(v.w * 0.22, (L.foeY - L.sceneTop - 34) / 2.8, 96));
-    L.foeX = v.w / 2;
+    L.foeR = Math.max(20, Math.min(v.w * 0.19, (L.foeY - L.sceneTop - 34) / 2.8, 96));
+    L.foeX = Math.min(v.w * 0.64, v.w - L.foeR * 1.25);
+    L.heroX = Math.max(L.foeR * 0.55, v.w * 0.19);
   }
+  L.heroR = L.foeR * 0.74;
 }
 
 /** Animation state. */
@@ -92,27 +106,61 @@ export const A = {
   nextBlink: 2,
   strikeGlow: 0,
   heldPop: [] as number[],
+  /** Landing squash per die, after its tumble ends. */
+  land: [] as number[],
+  /** Hero swing (counts down from HERO_SWING) and death fall (0 to 1). */
+  heroAtk: 0,
+  heroDie: 0,
+  /** A lethal strike is playing out: keep both fighters on screen. */
+  stage: false,
+  /** HP the bars hold while hits are still landing; null shows the rules value. */
+  foeShow: null as number | null,
+  heroShow: null as number | null,
   /** Faces and holds to show while the foe's answer plays out, before the new roll. */
   frozen: null as { faces: number[]; held: boolean[] } | null,
 };
 
 export function resetAnim(): void {
-  A.hit = A.lunge = A.hurt = A.die = A.strikeGlow = 0;
+  A.hit = A.lunge = A.hurt = A.die = A.strikeGlow = A.heroAtk = A.heroDie = 0;
+  A.stage = false;
+  A.foeShow = A.heroShow = null;
   A.roll = [];
+  A.land = [];
   A.frozen = null;
   fx.clear();
+  clearVfx();
 }
 
 /** True while anything is still moving. */
 export function tick(dt: number, r: Run | null): boolean {
+  // Hit-stop: everything holds still for a few frames on a big hit.
+  if (fx.freeze > 0) {
+    fx.freeze = Math.max(0, fx.freeze - dt);
+    return true;
+  }
   A.t += dt;
   fx.step(dt);
+  stepVfx(dt);
+  // Once every queued hit has played, the bars match the rules exactly.
+  if (!vfxBusy()) A.foeShow = A.heroShow = null;
+  A.heroAtk = Math.max(0, A.heroAtk - dt);
+  if (A.heroDie > 0) A.heroDie = Math.min(1, A.heroDie + dt * 1.4);
   A.hit = Math.max(0, A.hit - dt);
   A.lunge = Math.max(0, A.lunge - dt);
   A.hurt = Math.max(0, A.hurt - dt);
   A.strikeGlow = Math.max(0, A.strikeGlow - dt);
   if (A.die > 0) A.die = Math.min(1, A.die + dt * 1.6);
-  for (let i = 0; i < A.roll.length; i++) A.roll[i] = Math.max(0, (A.roll[i] ?? 0) - dt);
+  for (let i = 0; i < A.roll.length; i++) {
+    const was = A.roll[i] ?? 0;
+    A.roll[i] = Math.max(0, was - dt);
+    if (was > 0 && A.roll[i] === 0) {
+      // The die lands: a squash and a puff of felt dust.
+      A.land[i] = 0.16;
+      const [x, y, s] = dieRect(i, A.roll.length);
+      fx.burst(x + s / 2, y + s, 5, "#cfe6c8", { speed: 70, dir: -Math.PI / 2, spread: 2.6, size: 2, life: 0.35 });
+    }
+  }
+  for (let i = 0; i < A.land.length; i++) A.land[i] = Math.max(0, (A.land[i] ?? 0) - dt);
   for (let i = 0; i < A.heldPop.length; i++) A.heldPop[i] = Math.max(0, (A.heldPop[i] ?? 0) - dt);
   A.nextBlink -= dt;
   if (A.nextBlink < 0) {
@@ -121,7 +169,7 @@ export function tick(dt: number, r: Run | null): boolean {
   }
   A.blink = Math.max(0, A.blink - dt);
   // A fight on screen keeps idling (breathing foe, blinking eyes) at full rate.
-  return !!r && (r.phase === "fight" || (A.die > 0 && A.die < 1) || fx.busy);
+  return !!r && (r.phase === "fight" || (A.die > 0 && A.die < 1) || (A.heroDie > 0 && A.heroDie < 1) || fx.busy || vfxBusy());
 }
 
 export function dieRect(i: number, n: number): [number, number, number] {
@@ -171,135 +219,16 @@ export function hitTest(r: Run, x: number, y: number): Hit | null {
   return null;
 }
 
-/** Turns rule events into motion, numbers and sparks. */
-export function feed(r: Run, ev: Ev[]): void {
-  const fx0 = L.foeX;
-  const fy = L.foeY - L.foeR * 1.1;
-  const py = L.hud + 6;
-  for (const e of ev) {
-    if (e.t === "roll") {
-      A.roll = r.dice.map((_, i) => (r.fight?.held[i] ? 0 : 0.42 + i * 0.05));
-      A.shown = r.dice.map(() => 0);
-    } else if (e.t === "strike") {
-      A.hit = 0.35;
-      A.strikeGlow = 0.6;
-      fx.shake = Math.min(14, 4 + e.n / 30);
-      const label = e.n > 0 ? `${e.crit ? "CRIT " : ""}${e.n}${e.echo ? " Echo" : ""}` : "Blocked";
-      fx.text(fx0, fy - L.foeR * 0.4, label, e.n > 0 && e.crit ? "#ffd75a" : e.n > 0 ? "#fff6dc" : "#8cc8ff", e.crit ? 30 : 24, 1);
-      fx.burst(fx0, fy, e.crit ? 30 : 16, e.crit ? "#ffd75a" : "#ffffff", { speed: 220, kind: 2, size: 4 });
-      fx.ring(fx0, fy, e.crit ? "#ffd75a" : "#fff6dc", L.foeR * 1.4, 0.35, 4);
-    } else if (e.t === "burn") {
-      if (e.who === "f") fx.text(fx0 + L.foeR * 0.8, fy, `Burn ${e.n}`, "#ff9a5a", 15, 0.9);
-      else fx.text(L.cx, py + 40, `Burn -${e.n}`, "#ff9a5a", 16, 0.9);
-      fx.burst(e.who === "f" ? fx0 : L.cx, e.who === "f" ? fy : py + 40, 10, "#f07a3c", { speed: 90, grav: -120, kind: 1 });
-    } else if (e.t === "gold") fx.text(L.cx, L.diceY - 8, `+${e.n} gold`, "#f4c542", 16, 0.9);
-    else if (e.t === "armor") fx.text(L.pad + 60, L.diceY - 30, `+${e.n} Armor`, "#8cc8ff", 15, 0.9);
-    else if (e.t === "heal") {
-      if (e.who === "p") fx.text(L.cx, py + 40, `+${e.n} HP`, "#8fe08f", 16, 0.9);
-      else fx.text(fx0 - L.foeR, fy, `+${e.n}`, "#8fe08f", 16, 0.9);
-    } else if (e.t === "chill") {
-      fx.burst(fx0, fy, 14, "#bff3ff", { speed: 120, kind: 2 });
-      fx.text(fx0 - L.foeR * 0.9, fy - 20, "Chill", "#bff3ff", 15, 0.9);
-    } else if (e.t === "hurt") {
-      A.lunge = 0.3;
-      if (e.n > 0) {
-        A.hurt = 0.35;
-        fx.shake = Math.max(fx.shake, 6 + e.n / 4);
-        fx.text(L.cx, py + 44, `-${e.n}`, "#ff6a6a", 22, 0.9);
-      }
-      if (e.blocked > 0) fx.text(L.cx + 60, py + 44, `Blocked ${e.blocked}`, "#8cc8ff", 14, 0.9);
-    } else if (e.t === "thorns") fx.text(fx0 + L.foeR, fy + 16, `Thorns ${e.n}`, "#a6d86a", 14, 0.8);
-    else if (e.t === "foe" && e.kind !== "attack") {
-      const word = { guard: "Guard", buff: "Strength up", jinx: "Jinx", heal: "", burn: "Burn on you", attack: "" }[e.kind];
-      if (word) fx.text(fx0, fy - L.foeR * 1.1, word, "#e6dcff", 16, 0.9);
-      A.lunge = 0.2;
-    } else if (e.t === "kill") {
-      A.die = 0.01;
-      fx.burst(fx0, fy, e.boss ? 60 : 32, r.fight?.foe.color ?? "#fff", { speed: 260, kind: 2, size: 5 });
-      fx.ring(fx0, fy, "#fff6dc", L.foeR * 2.4, 0.6, 5);
-    } else if (e.t === "potion") {
-      const p = POTIONS.find((x) => x.id === e.id);
-      if (p) fx.text(L.cx, L.previewY, p.name, p.color, 16, 0.9);
-    }
-  }
-}
+/** Seconds of the hero's swing; the blade lands at IMPACT. */
+export const HERO_SWING = 0.42;
+export const IMPACT = 0.2;
+
+/** Dice that scored on the last frame drawn, so the attack can fly out of them. */
+export let scoringNow: number[] = [];
+
+const sceneCx = (): number => (L.side ? L.split : L.w) / 2;
 
 // ---- Drawing ----
-
-const ACT_SKY: [string, string, string][] = [
-  ["#f6d7a8", "#e8a27c", "#6b8a5a"],
-  ["#b9b3e0", "#7d6fb0", "#4a4370"],
-  ["#f2a47a", "#a64a4a", "#4a2a30"],
-];
-
-let bg: HTMLCanvasElement | null = null;
-let bgKey = "";
-
-function background(r: Run): HTMLCanvasElement {
-  const key = `${L.w}x${L.h}@${L.dpr}:${r.act % 3}:${L.split}:${Math.round(L.foeY)}`;
-  if (bg && bgKey === key) return bg;
-  bgKey = key;
-  bg = document.createElement("canvas");
-  bg.width = Math.round(L.w * L.dpr);
-  bg.height = Math.round(L.h * L.dpr);
-  const c = bg.getContext("2d")!;
-  c.scale(L.dpr, L.dpr);
-  const [sky, hill, ground] = ACT_SKY[r.act % 3]!;
-  c.fillStyle = "#2a2236";
-  c.fillRect(0, 0, L.w, L.h);
-  const top = L.sceneTop;
-  const bottom = L.foeY + 20;
-  c.fillStyle = sky;
-  c.fillRect(0, top, L.w, bottom - top);
-  // Flat sun and two hill bands, cut paper style.
-  c.fillStyle = shade(sky, 0.45);
-  c.beginPath();
-  c.arc(L.w * 0.78, top + (bottom - top) * 0.3, Math.max(2, Math.min(L.w, bottom - top) * 0.12), 0, Math.PI * 2);
-  c.fill();
-  let seed = (r.act % 3) * 7 + 3;
-  const rnd = () => ((seed = (seed * 9301 + 49297) % 233280) / 233280);
-  for (const [color, base, amp] of [
-    [hill, 0.62, 0.16],
-    [shade(hill, -0.2), 0.78, 0.1],
-  ] as const) {
-    c.fillStyle = color;
-    c.beginPath();
-    c.moveTo(0, bottom);
-    const steps = 6;
-    for (let i = 0; i <= steps; i++) c.lineTo((L.w * i) / steps, top + (bottom - top) * (base - rnd() * amp));
-    c.lineTo(L.w, bottom);
-    c.fill();
-  }
-  c.fillStyle = ground;
-  c.fillRect(0, L.foeY - 6, L.w, bottom - L.foeY + 6);
-  c.fillStyle = shade(ground, -0.25);
-  c.fillRect(0, bottom - 4, L.w, 4);
-  // The tray: a felt table under the dice.
-  c.fillStyle = "#1f3a33";
-  c.fillRect(0, bottom, L.w, L.h - bottom);
-  c.strokeStyle = "rgba(255,255,255,0.05)";
-  c.lineWidth = 1;
-  for (let y = bottom + 10; y < L.h; y += 12) {
-    c.beginPath();
-    c.moveTo(0, y);
-    c.lineTo(L.w, y);
-    c.stroke();
-  }
-  if (L.side) {
-    // Side layout: the felt runs down the right-hand side instead.
-    c.fillStyle = "#1f3a33";
-    c.fillRect(L.split, L.hud, L.w - L.split, L.h - L.hud);
-    c.fillStyle = "#16302a";
-    c.fillRect(L.split, L.hud, 4, L.h - L.hud);
-    for (let y = L.hud + 10; y < L.h; y += 12) {
-      c.beginPath();
-      c.moveTo(L.split + 4, y);
-      c.lineTo(L.w, y);
-      c.stroke();
-    }
-  }
-  return bg;
-}
 
 function text(c: CanvasRenderingContext2D, s: string, x: number, y: number, size: number, color: string, align: CanvasTextAlign = "left", weight = 800): void {
   c.font = `${weight} ${size}px ${FONT}`;
@@ -322,18 +251,34 @@ function hpText(c: CanvasRenderingContext2D, s: string, x: number, y: number): v
   c.fillText(s, x, y);
 }
 
+/** Light text with a dark outline, readable over any backdrop. */
+function otext(c: CanvasRenderingContext2D, s: string, x: number, y: number, size: number, color: string, weight = 900): void {
+  c.font = `${weight} ${size}px ${FONT}`;
+  c.textAlign = "center";
+  c.textBaseline = "middle";
+  c.lineJoin = "round";
+  c.lineWidth = Math.max(3, size * 0.28);
+  c.strokeStyle = INK;
+  c.strokeText(s, x, y);
+  c.fillStyle = color;
+  c.fillText(s, x, y);
+}
+
 function bar(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, k: number, fill: string, back = "rgba(0,0,0,0.35)"): void {
   c.fillStyle = back;
-    roundRect(c, x, y, w, h, h / 2);
+  roundRect(c, x, y, w, h, h / 2);
   c.fill();
   if (k > 0) {
-    c.fillStyle = fill;
-        roundRect(c, x, y, Math.max(h, w * Math.min(1, k)), h, h / 2);
+    c.fillStyle = softFill(c, fill, y, y + h);
+    roundRect(c, x, y, Math.max(h, w * Math.min(1, k)), h, h / 2);
+    c.fill();
+    c.fillStyle = "rgba(255,255,255,0.28)";
+    roundRect(c, x + h / 3, y + 2, Math.max(1, w * Math.min(1, k) - h * 0.66), h * 0.22, h * 0.11);
     c.fill();
   }
   c.strokeStyle = INK;
   c.lineWidth = 2;
-    roundRect(c, x, y, w, h, h / 2);
+  roundRect(c, x, y, w, h, h / 2);
   c.stroke();
 }
 
@@ -374,15 +319,21 @@ function coin(c: CanvasRenderingContext2D, x: number, y: number, s: number): voi
 }
 
 function hud(c: CanvasRenderingContext2D, r: Run): void {
-  c.fillStyle = "#2a2236";
+  const plate = c.createLinearGradient(0, 0, 0, L.hud);
+  plate.addColorStop(0, "#3a2f4c");
+  plate.addColorStop(1, "#211a2c");
+  c.fillStyle = plate;
   c.fillRect(0, 0, L.w, L.hud);
-  c.fillStyle = "#3a3048";
-  c.fillRect(0, L.hud - 3, L.w, 3);
+  c.fillStyle = "#c79a4a";
+  c.fillRect(0, L.hud - 3, L.w, 2);
+  c.fillStyle = "#5a4320";
+  c.fillRect(0, L.hud - 1, L.w, 1);
   const x = L.pad;
   heart(c, x + 9, 17, 18, "#ef5b6b");
   const bw = Math.min(170, L.w * 0.4);
-  bar(c, x + 22, 9, bw, 16, r.hp / r.max, r.hp < r.max * 0.3 ? "#ff5a5a" : "#ef5b6b");
-  hpText(c, `${r.hp}/${r.max}`, x + 22 + bw / 2, 17.5);
+  const hp = shown(r.hp, A.heroShow, r.max);
+  bar(c, x + 22, 9, bw, 16, hp / r.max, hp < r.max * 0.3 ? "#ff5a5a" : "#ef5b6b");
+  hpText(c, `${hp}/${r.max}`, x + 22 + bw / 2, 17.5);
   let ax = x + 22 + bw + 16;
   if (r.armor > 0) {
     shieldIcon(c, ax, 17, 18, "#5aa8e6");
@@ -447,7 +398,7 @@ const INTENT_COLOR: Record<Intent["kind"], string> = {
 };
 
 function intentBubble(c: CanvasRenderingContext2D, m: Intent, x: number, y: number): void {
-  const label = m.kind === "attack" ? `${m.n}${m.hits && m.hits > 1 ? `x${m.hits}` : ""}` : m.kind === "jinx" ? `-${m.n} reroll` : m.kind === "buff" ? `+${m.n} Str` : String(m.n);
+  const label = m.kind === "attack" ? `${m.n}${m.hits && m.hits > 1 ? `x${m.hits}` : ""}` : m.kind === "jinx" ? `-${m.n} Reroll` : m.kind === "buff" ? `+${m.n} ATK` : String(m.n);
   c.font = `900 15px ${FONT}`;
   const w = Math.max(44, c.measureText(label).width + 34);
   c.fillStyle = "#fffaf0";
@@ -479,60 +430,172 @@ function intentBubble(c: CanvasRenderingContext2D, m: Intent, x: number, y: numb
   text(c, label, ix + 12, y + 0.5, 15, INK, "left", 900);
 }
 
+/** Status effects drawn on the enemy itself, in its local frame (feet at 0). */
+function auras(c: CanvasRenderingContext2D, r: Run, R: number): void {
+  const foe = r.fight!.foe;
+  const top = foeTop(foe.shape);
+  if (foe.guard > 0) {
+    const wob = Math.sin(A.t * 3) * R * 0.03;
+    c.save();
+    c.beginPath();
+    c.ellipse(0, -R * top * 0.5, R * 1.25 + wob, R * top * 0.62 - wob, 0, 0, Math.PI * 2);
+    c.fillStyle = "rgba(110,180,255,0.14)";
+    c.fill();
+    c.strokeStyle = `rgba(160,210,255,${0.55 + Math.sin(A.t * 4) * 0.2})`;
+    c.lineWidth = 3;
+    c.stroke();
+    c.beginPath();
+    c.ellipse(-R * 0.45, -R * top * 0.82, R * 0.28, R * 0.1, -0.5, 0, Math.PI * 2);
+    c.fillStyle = "rgba(255,255,255,0.35)";
+    c.fill();
+    c.restore();
+  }
+  if (foe.burn > 0) {
+    c.save();
+    c.globalCompositeOperation = "lighter";
+    for (let i = 0; i < 3; i++) {
+      const x = (i - 1) * R * 0.55;
+      const hgt = R * (0.45 + 0.15 * Math.sin(A.t * 9 + i * 2));
+      c.fillStyle = i === 1 ? "rgba(255,200,90,0.75)" : "rgba(255,120,50,0.6)";
+      c.beginPath();
+      c.moveTo(x - R * 0.16, 0);
+      c.quadraticCurveTo(x - R * 0.2, -hgt * 0.6, x + Math.sin(A.t * 7 + i) * R * 0.08, -hgt);
+      c.quadraticCurveTo(x + R * 0.2, -hgt * 0.6, x + R * 0.16, 0);
+      c.fill();
+    }
+    c.restore();
+  }
+  if (foe.chill) {
+    c.save();
+    c.fillStyle = "rgba(170,230,255,0.75)";
+    c.strokeStyle = INK;
+    c.lineWidth = 1.5;
+    for (let i = 0; i < 4; i++) {
+      const x = (i - 1.5) * R * 0.45;
+      const h = R * (0.3 + (i % 2) * 0.18);
+      c.beginPath();
+      c.moveTo(x - R * 0.1, 0);
+      c.lineTo(x, -h);
+      c.lineTo(x + R * 0.1, 0);
+      c.closePath();
+      c.fill();
+      c.stroke();
+    }
+    c.restore();
+  }
+}
+
 function foeBlock(c: CanvasRenderingContext2D, r: Run): void {
   const f = r.fight!;
   const foe = f.foe;
   const R = L.foeR;
   const [sx, sy] = fx.offset();
+  const reach = Math.max(0, L.foeX - L.heroX - R - L.heroR * 0.6);
   c.save();
-  const lunge = A.lunge > 0 ? Math.sin((A.lunge / 0.3) * Math.PI) * R * 0.25 : 0;
-  const kick = A.hit > 0 ? (A.hit / 0.35) * R * 0.15 : 0;
-  c.translate(L.foeX + sx, L.foeY + sy + lunge - kick * 0.3);
+  // The enemy's attack is a dash at the hero; a hit knocks it back.
+  const lunge = A.lunge > 0 ? Math.sin((A.lunge / 0.3) * Math.PI) * reach * 0.55 : 0;
+  const kick = A.hit > 0 ? (A.hit / 0.35) * R * 0.25 : 0;
+  c.translate(L.foeX + sx - lunge + kick, L.foeY + sy);
   foeShadow(c, R);
   const fade = A.die > 0 ? 1 - A.die : 1;
   c.globalAlpha = Math.max(0, fade);
+  if (foe.elite || foe.rule) {
+    // Elites and bosses glow with a slow pulse.
+    const g = glowSprite(foe.rule ? "#ff7a5a" : "#ffd75a");
+    const gs = R * (3.4 + Math.sin(A.t * 2.2) * 0.2);
+    c.save();
+    c.globalAlpha *= 0.45;
+    c.globalCompositeOperation = "lighter";
+    c.drawImage(g, -gs / 2, -R * foeTop(foe.shape) * 0.55 - gs / 2, gs, gs);
+    c.restore();
+  }
   const squash = A.hit > 0 ? 1 + Math.sin((A.hit / 0.35) * Math.PI) * 0.12 : 1;
   c.scale(squash, 1 / squash);
   if (A.die > 0) c.translate(0, A.die * R * 0.4);
-  drawFoe(c, foe.shape, A.hit > 0.22 ? "#ffffff" : foe.color, R, A.t, A.blink > 0 ? 1 : 0);
+  drawFoe(c, foe.shape, A.hit > 0.22 ? "#ffffff" : foe.chill ? shade(foe.color.length === 7 ? foe.color : "#888888", 0.25) : foe.color, R, A.t, A.blink > 0 ? 1 : 0);
+  const fhp = shown(foe.hp, A.foeShow, foe.max);
+  if (fhp > 0) auras(c, r, R);
   c.restore();
   c.globalAlpha = 1;
   const top = L.foeY - R * (foeTop(foe.shape) + 0.15);
   // Name, HP and the statuses.
   const nameY = Math.max(L.sceneTop + (foe.rule ? 31 : 14), top - 16);
-  text(c, foe.name, L.foeX, nameY, 15, "#2a1e30", "center", 900);
-  const bw = Math.min(L.side ? L.split * 0.8 : L.w * 0.5, 210);
+  otext(c, foe.name, L.foeX, nameY, 15, foe.rule ? "#ffd2a8" : foe.elite ? "#ffe48a" : "#fff6dc");
+  const bw = Math.min(L.side ? L.split * 0.5 : L.w * 0.48, 210);
+  const bx = Math.max(6, Math.min((L.side ? L.split : L.w) - bw - 6, L.foeX - bw / 2));
   const by = L.foeY + 12;
-  bar(c, L.foeX - bw / 2, by, bw, 16, foe.hp / foe.max, "#ef5b6b");
+  bar(c, bx, by, bw, 16, fhp / foe.max, "#ef5b6b");
   if (foe.guard > 0) {
     c.fillStyle = "rgba(90,168,230,0.75)";
-        roundRect(c, L.foeX - bw / 2, by, bw * Math.min(1, foe.guard / foe.max), 16, 8);
+    roundRect(c, bx, by, bw * Math.min(1, foe.guard / foe.max), 16, 8);
     c.fill();
   }
-  hpText(c, `${Math.max(0, foe.hp)}/${foe.max}`, L.foeX, by + 8.5);
+  hpText(c, `${fhp}/${foe.max}`, bx + bw / 2, by + 8.5);
   const chips: [string, string][] = [];
-  if (foe.guard > 0) chips.push([`Guard ${foe.guard}`, "#5aa8e6"]);
+  if (foe.guard > 0) chips.push([`Shield ${foe.guard}`, "#5aa8e6"]);
   if (foe.armor > 0) chips.push([`Armor ${foe.armor}`, "#9aa4b8"]);
-  if (foe.str > 0) chips.push([`Str +${foe.str}`, "#f0a24b"]);
+  if (foe.str > 0) chips.push([`ATK +${foe.str}`, "#f0a24b"]);
   if (foe.burn > 0) chips.push([`Burn ${foe.burn}`, "#f07a3c"]);
-  if (foe.chill) chips.push(["Chilled", "#9fe3f0"]);
-  let cx = L.foeX - chips.length * 36;
-  for (const [s, col] of chips) {
-    c.font = `800 11px ${FONT}`;
-    const w = c.measureText(s).width + 12;
+  if (foe.chill) chips.push(["Frozen", "#9fe3f0"]);
+  c.font = `800 11px ${FONT}`;
+  const widths = chips.map(([s]) => c.measureText(s).width + 12);
+  const total = widths.reduce((a, w) => a + w + 4, -4);
+  let cx = Math.max(6, Math.min((L.side ? L.split : L.w) - total - 6, bx + bw / 2 - total / 2));
+  chips.forEach(([s, col], i) => {
+    const w = widths[i]!;
     c.fillStyle = col;
-        roundRect(c, cx, by + 21, w, 17, 8);
+    roundRect(c, cx, by + 21, w, 17, 8);
     c.fill();
+    c.strokeStyle = INK;
+    c.lineWidth = 1.5;
+    c.stroke();
     text(c, s, cx + w / 2, by + 30, 11, INK, "center");
     cx += w + 4;
-  }
+  });
   if (r.phase === "fight" && foe.hp > 0) {
     const m = intentOf(r);
-    if (m) intentBubble(c, m, Math.min((L.side ? L.split : L.w) - 60, L.foeX + R * 1.35), Math.max(L.sceneTop + 22, top + 4));
+    if (m) intentBubble(c, m, Math.min((L.side ? L.split : L.w) - 50, L.foeX + R * 1.2), Math.max(L.sceneTop + 22, top + 4));
   }
   if (foe.rule) {
     const rule = { chain: "Chains", mirror: "Mirror", hollow: "Hollow", thorny: "Thorns", fog: "Fog", tithe: "Tithe" }[foe.rule] ?? foe.rule;
-    text(c, `Boss rule: ${rule}`, L.foeX, nameY - 17, 11, "#4a2a3a", "center", 800);
+    otext(c, `Boss passive: ${rule}`, L.foeX, nameY - 17, 11, "#ffb8a0", 800);
+  }
+}
+
+function heroBlock(c: CanvasRenderingContext2D, r: Run): void {
+  const R = L.heroR;
+  const [sx, sy] = fx.offset();
+  const reach = Math.max(0, L.foeX - L.heroX - L.foeR - R * 0.6);
+  const swing = A.heroAtk > 0 ? 1 - A.heroAtk / HERO_SWING : 0;
+  // Dash in, strike, step back.
+  const dash = swing > 0 ? Math.sin(Math.min(1, swing * 1.25) * Math.PI) * reach * 0.6 : 0;
+  const recoil = A.hurt > 0 ? (A.hurt / 0.35) * R * 0.3 : 0;
+  c.save();
+  c.translate(L.heroX + sx * 0.5 + dash - recoil, L.foeY + sy * 0.5);
+  c.fillStyle = "rgba(0,0,0,0.28)";
+  c.beginPath();
+  c.ellipse(0, 2, R * 0.6, R * 0.14, 0, 0, Math.PI * 2);
+  c.fill();
+  if (r.armor > 0) {
+    // Armor shows as a faint blue ward around the hero.
+    c.strokeStyle = `rgba(140,200,255,${0.35 + Math.sin(A.t * 3) * 0.12})`;
+    c.lineWidth = 2.5;
+    c.beginPath();
+    c.ellipse(0, -R * 1.15, R * 0.95, R * 1.3, 0, 0, Math.PI * 2);
+    c.stroke();
+  }
+  // Falling backwards needs about 2.7 radii of room behind the hero.
+  if (A.heroDie > 0) c.translate(Math.max(0, R * 2.7 - L.heroX) * A.heroDie, 0);
+  drawHero(c, r.kit, R, A.t, { atk: A.heroAtk / HERO_SWING, hurt: A.hurt / 0.35, die: A.heroDie, blink: A.blink > 0 });
+  c.restore();
+  if (r.burn > 0) {
+    c.save();
+    c.globalCompositeOperation = "lighter";
+    const g = glowSprite("#ff8a3a");
+    const s = R * (1.4 + Math.sin(A.t * 8) * 0.15);
+    c.globalAlpha = 0.6;
+    c.drawImage(g, L.heroX - s / 2, L.foeY - R * 0.4 - s / 2, s, s);
+    c.restore();
   }
 }
 
@@ -547,32 +610,89 @@ const PIPS: Record<number, [number, number][]> = {
 
 export function drawFace(c: CanvasRenderingContext2D, x: number, y: number, s: number, n: number, mod: string | undefined, glow = false): void {
   const info = mod ? modInfo(mod as never) : null;
-  c.fillStyle = "rgba(0,0,0,0.3)";
-    roundRect(c, x + 2, y + 4, s, s, s * 0.2);
+  const base = info ? info.color : CREAM;
+  const rad = s * 0.2;
+  if (glow) {
+    // Scoring dice sit in a soft gold glow that breathes.
+    const g = glowSprite("#ffd75a");
+    const gs = s * (1.9 + Math.sin(A.t * 5 + x * 0.05) * 0.12);
+    c.save();
+    c.globalAlpha = 0.75;
+    c.globalCompositeOperation = "lighter";
+    c.drawImage(g, x + s / 2 - gs / 2, y + s / 2 - gs / 2, gs, gs);
+    c.restore();
+  }
+  c.fillStyle = "rgba(0,0,0,0.35)";
+  roundRect(c, x + 2, y + 5, s, s, rad);
   c.fill();
-  c.fillStyle = info ? info.color : CREAM;
+  // A darker rim, then a raised face plate lit from the top left.
+  c.fillStyle = base.length === 7 ? shade(base, -0.28) : base;
   c.strokeStyle = glow ? "#ffd75a" : INK;
-  c.lineWidth = glow ? 4 : 2.5;
-    roundRect(c, x, y, s, s, s * 0.2);
+  c.lineWidth = glow ? 3.5 : 2.5;
+  roundRect(c, x, y, s, s, rad);
   c.fill();
   c.stroke();
-  c.fillStyle = "rgba(255,255,255,0.35)";
-    roundRect(c, x + s * 0.1, y + s * 0.07, s * 0.8, s * 0.12, s * 0.06);
+  const i = s * 0.07;
+  c.fillStyle = softFill(c, base, y + i, y + s - i * 1.6);
+  roundRect(c, x + i, y + i * 0.7, s - i * 2, s - i * 2.2, rad * 0.75);
+  c.fill();
+  c.fillStyle = "rgba(255,255,255,0.4)";
+  roundRect(c, x + s * 0.16, y + s * 0.1, s * 0.5, s * 0.08, s * 0.04);
   c.fill();
   const ink = info ? info.ink : INK;
   if (mod === "wild") {
     text(c, "?", x + s / 2, y + s / 2 + 1, s * 0.55, ink, "center", 900);
-    text(c, String(n), x + s * 0.82, y + s * 0.8, s * 0.2, ink, "center", 900);
+    text(c, String(n), x + s * 0.8, y + s * 0.78, s * 0.2, ink, "center", 900);
     return;
   }
-  const d = s * 0.25;
+  const d = s * 0.24;
   const pr = s * 0.085;
-  c.fillStyle = ink;
+  const cy = y + s / 2 - s * 0.03;
   for (const [px, py] of PIPS[n] ?? []) {
+    const ox = x + s / 2 + px * d;
+    const oy = cy + py * d;
+    c.fillStyle = ink;
     c.beginPath();
-    c.arc(x + s / 2 + px * d, y + s / 2 + py * d, pr, 0, Math.PI * 2);
+    c.arc(ox, oy, pr, 0, Math.PI * 2);
+    c.fill();
+    // Pips are drilled in: a lit lower edge.
+    c.fillStyle = "rgba(255,255,255,0.3)";
+    c.beginPath();
+    c.arc(ox + pr * 0.25, oy + pr * 0.35, pr * 0.45, 0, Math.PI * 2);
     c.fill();
   }
+}
+
+/** Small padlock over a locked die. */
+function lock(c: CanvasRenderingContext2D, x: number, y: number, s: number): void {
+  c.strokeStyle = INK;
+  c.lineWidth = 2;
+  c.beginPath();
+  c.arc(x, y - s * 0.18, s * 0.26, Math.PI, 0);
+  c.stroke();
+  c.strokeStyle = "#ffd75a";
+  c.lineWidth = 1.2;
+  c.stroke();
+  c.fillStyle = "#ffd75a";
+  roundRect(c, x - s * 0.38, y - s * 0.2, s * 0.76, s * 0.6, s * 0.12);
+  c.fill();
+  c.strokeStyle = INK;
+  c.lineWidth = 1.5;
+  c.stroke();
+  c.fillStyle = INK;
+  c.fillRect(x - s * 0.05, y - s * 0.02, s * 0.1, s * 0.22);
+}
+
+/** A four-point twinkle. */
+function twinkle(c: CanvasRenderingContext2D, x: number, y: number, s: number): void {
+  c.fillStyle = "#fffbe0";
+  c.beginPath();
+  c.moveTo(x, y - s);
+  c.quadraticCurveTo(x, y, x + s, y);
+  c.quadraticCurveTo(x, y, x, y + s);
+  c.quadraticCurveTo(x, y, x - s, y);
+  c.quadraticCurveTo(x, y, x, y - s);
+  c.fill();
 }
 
 // The hand search is costly with many Wild faces, so it is reused until the dice change.
@@ -590,17 +710,28 @@ function score(r: Run): ReturnType<typeof bestScore> {
 }
 
 function previewLine(c: CanvasRenderingContext2D, r: Run): void {
-  // Tiny windows: the Strike button still shows the damage, so drop the line rather than overlap.
+  // Tiny windows: the Attack button still shows the damage, so drop the line rather than overlap.
   if (L.side ? L.previewY - 13 < L.hud + 2 : L.previewY - 13 < L.foeY + 50) return;
   const s = score(r);
   if (!s) return;
   const h = handById(s.hand);
   const lv = r.tomes[s.hand] ?? 0;
   const y = L.previewY;
-  text(c, `${h.name}${lv ? ` Lv${lv + 1}` : ""}`, L.cx, y, 22, "#fff6dc", "center", 900);
+  otext(c, `${h.name}${lv ? ` Lv${lv + 1}` : ""}`, L.cx, y, 22, "#fff6dc");
   const pct = Math.round((s.forced ? 1 : s.crit) * 100);
   const x = s.x !== 1 ? ` × ${s.x.toFixed(2)}` : "";
-  text(c, `${s.base} × ${+s.mult.toFixed(1)}${x} = ${s.dmg} damage · Crit ${pct}%`, L.cx, y + 24, 13, "#cfe6d8", "center", 800);
+  const line = `${s.base} Base × ${+s.mult.toFixed(1)} Mult${x} = ${s.dmg} DMG`;
+  // Late-run numbers get long: shrink the line to fit the tray, down to 9 px.
+  c.font = `800 13px ${FONT}`;
+  const full = c.measureText(line + ` · Crit ${pct}%`).width;
+  const avail = (L.side ? L.w - L.split : L.w) - 20;
+  const fs = Math.max(9, Math.min(13, (13 * avail) / full));
+  c.font = `800 ${fs}px ${FONT}`;
+  const lw = c.measureText(line).width;
+  const cw = c.measureText(` · Crit ${pct}%`).width;
+  const x0 = L.cx - (lw + cw) / 2;
+  text(c, line, x0, y + 24, fs, "#cfe6d8", "left", 800);
+  text(c, ` · Crit ${pct}%`, x0 + lw, y + 24, fs, pct >= 50 ? "#ffd75a" : "#f0c890", "left", 900);
 }
 
 function trayAndButtons(c: CanvasRenderingContext2D, r: Run): void {
@@ -608,47 +739,101 @@ function trayAndButtons(c: CanvasRenderingContext2D, r: Run): void {
   const n = r.dice.length;
   const s = A.frozen ? null : score(r);
   const scoring = new Set(s?.dice ?? []);
+  if (s) scoringNow = s.dice.slice();
   for (let i = 0; i < n; i++) {
     let [x, y, size] = dieRect(i, n);
     const rolling = !A.frozen && (A.roll[i] ?? 0) > 0;
     const held = A.frozen ? A.frozen.held[i] : f.held[i];
-    if (held) y -= 8;
+    if (held) y -= 10;
     let faceIdx = (A.frozen ? A.frozen.faces[i] : f.faces[i]) ?? 0;
+    let sx = 1;
+    let sy = 1;
+    let rot = 0;
     if (rolling) {
+      // Tumble: bounces that shrink, spin, and squash at each touch-down.
       const k = A.roll[i]!;
-      y -= Math.abs(Math.sin(k * 14)) * size * 0.35 * (k / 0.5);
+      const bounce = Math.abs(Math.sin(k * 14));
+      y -= bounce * size * 0.4 * Math.min(1, k / 0.5);
       faceIdx = Math.floor((A.t * 20 + i * 3) % 6);
+      rot = Math.sin(k * 20) * 0.45;
+      sy = 0.86 + bounce * 0.14;
+      sx = 1 / sy;
+    } else if ((A.land[i] ?? 0) > 0) {
+      const q = Math.sin((A.land[i]! / 0.16) * Math.PI) * 0.12;
+      sx = 1 + q;
+      sy = 1 - q;
     }
     const face = r.dice[i]![faceIdx]!;
+    const glow = !rolling && scoring.has(i) && r.phase === "fight";
     c.save();
-    if (rolling) {
-      c.translate(x + size / 2, y + size / 2);
-      c.rotate(Math.sin(A.roll[i]! * 20) * 0.35);
-      c.translate(-(x + size / 2), -(y + size / 2));
+    if (rolling || sx !== 1) {
+      c.translate(x + size / 2, y + size);
+      c.rotate(rot);
+      c.scale(sx, sy);
+      c.translate(-(x + size / 2), -(y + size));
     }
-    drawFace(c, x, y, size, face.n, face.mod, !rolling && scoring.has(i) && r.phase === "fight");
+    drawFace(c, x, y, size, face.n, face.mod, glow);
     c.restore();
-    const label = i === f.chained ? "CHAINED" : held ? "HELD" : "";
+    if (glow) {
+      const tw = (A.t * 0.9 + i * 0.37) % 1;
+      if (tw < 0.3) twinkle(c, x + size * (0.15 + ((i * 0.53) % 0.7)), y + size * 0.15, size * 0.12 * Math.sin((tw / 0.3) * Math.PI));
+    }
+    if (held && i !== f.chained) lock(c, x + size - 4, y + 2, Math.max(12, size * 0.26));
+    const label = i === f.chained ? "CHAINED" : held ? "LOCKED" : "";
     if (label) text(c, label, x + size / 2, L.diceY + size + 12, 10, i === f.chained ? "#ff9a9a" : "#ffd75a", "center", 900);
   }
   const b = btnRects();
   const canRe = f.rerolls > 0 && !f.held.every((x) => x);
   button(c, b.reroll, `Reroll ${f.rerolls}`, canRe ? "#5aa8e6" : "#3a4a5a", canRe ? INK : "#8a9aaa");
-  button(c, b.strike, s ? `Strike ${s.dmg}` : "Strike", "#ef5b6b", INK, A.strikeGlow);
+  button(c, b.strike, s ? `ATK ${s.dmg}` : "ATK", "#ef5b6b", INK, A.strikeGlow, true);
 }
 
-function button(c: CanvasRenderingContext2D, rc: [number, number, number, number], label: string, color: string, ink: string, glow = 0): void {
+function button(c: CanvasRenderingContext2D, rc: [number, number, number, number], label: string, color: string, ink: string, glow = 0, sword = false): void {
   const [x, y, w, h] = rc;
-  c.fillStyle = shade(color.length === 7 ? color : "#888888", -0.4);
-    roundRect(c, x, y + 4, w, h, 14);
+  const lift = glow * 4;
+  c.fillStyle = shade(color.length === 7 ? color : "#888888", -0.45);
+  roundRect(c, x, y + 5, w, h, 14);
   c.fill();
-  c.fillStyle = color;
+  c.fillStyle = softFill(c, color, y - lift, y - lift + h);
   c.strokeStyle = INK;
   c.lineWidth = 2.5;
-    roundRect(c, x, y - glow * 4, w, h, 14);
+  roundRect(c, x, y - lift, w, h, 14);
   c.fill();
   c.stroke();
-  text(c, label, x + w / 2, y + h / 2 - glow * 4 + 1, Math.min(22, h * 0.38), ink, "center", 900);
+  c.fillStyle = "rgba(255,255,255,0.25)";
+  roundRect(c, x + 10, y - lift + 5, w - 20, h * 0.16, h * 0.08);
+  c.fill();
+  const size = Math.min(22, h * 0.38);
+  c.font = `900 ${size}px ${FONT}`;
+  const tw = c.measureText(label).width;
+  const ix = sword ? size * 0.9 : 0;
+  text(c, label, x + w / 2 + ix / 2, y + h / 2 - lift + 1, size, ink, "center", 900);
+  if (sword) {
+    // A small crossed blade before the label.
+    c.save();
+    c.translate(x + w / 2 - tw / 2 - ix / 2 + 2, y + h / 2 - lift + 1);
+    c.rotate(-0.78);
+    c.fillStyle = "#fff6dc";
+    c.strokeStyle = INK;
+    c.lineWidth = 1.5;
+    c.beginPath();
+    c.moveTo(-2.5, 4);
+    c.lineTo(2.5, 4);
+    c.lineTo(2.5, -size * 0.45);
+    c.lineTo(0, -size * 0.6);
+    c.lineTo(-2.5, -size * 0.45);
+    c.closePath();
+    c.fill();
+    c.stroke();
+    c.fillStyle = INK;
+    c.fillRect(-size * 0.22, 4, size * 0.44, 3);
+    c.fillRect(-1.5, 7, 3, size * 0.2);
+    c.restore();
+  }
+}
+
+function area(): Area {
+  return { w: L.w, h: L.h, dpr: L.dpr, top: L.sceneTop, ground: L.foeY, bottom: L.side ? L.h : L.foeY + 20, split: L.split, hud: L.hud };
 }
 
 export function draw(c: CanvasRenderingContext2D, r: Run | null): void {
@@ -658,19 +843,27 @@ export function draw(c: CanvasRenderingContext2D, r: Run | null): void {
     c.fillRect(0, 0, L.w, L.h);
     return;
   }
-  c.drawImage(background(r), 0, 0, L.w, L.h);
-  hud(c, r);
-  // The foe stays on screen while a lethal counterattack plays out.
-  if (r.fight && (r.phase === "fight" || r.phase === "dead" || A.die > 0)) {
+  const act = r.act % 3;
+  const ar = area();
+  c.drawImage(backdrop(ar, act), 0, 0, L.w, L.h);
+  if (!calm()) ambient(c, ar, act, A.t);
+  // The fighters stay on screen while a lethal hit plays out.
+  const onStage = !!r.fight && (r.phase === "fight" || r.phase === "dead" || A.die > 0 || A.stage);
+  if (onStage) {
+    heroBlock(c, r);
     foeBlock(c, r);
-    if (r.phase === "fight") {
-      if (!A.frozen) previewLine(c, r);
-      trayAndButtons(c, r);
-    }
+  }
+  drawWorldVfx(c, L.w, L.h);
+  hud(c, r);
+  // The tray stays up (frozen) through a finishing swing so the orbs fly from real dice.
+  if (onStage && (r.phase === "fight" || A.frozen)) {
+    if (!A.frozen) previewLine(c, r);
+    trayAndButtons(c, r);
   }
   if (A.hurt > 0) {
-    c.fillStyle = `rgba(220,40,60,${(A.hurt / 0.35) * 0.25})`;
+    c.fillStyle = `rgba(220,40,60,${(A.hurt / 0.35) * 0.18})`;
     c.fillRect(0, 0, L.w, L.h);
   }
   fx.draw(c, FONT);
+  drawBanners(c, sceneCx(), FONT);
 }

@@ -354,7 +354,7 @@ function newTurn(r: Run, ev: Ev[] = []): void {
   if (f.turn > 1) {
     if (r.burn > 0) {
       hurtPlayer(r, r.burn, ev, true);
-      ev.push({ t: "burn", who: "p", n: r.burn });
+      ev.push({ t: "burn", who: "p", n: r.burn, tick: true });
       r.burn--;
       if (r.phase === "dead") return;
     }
@@ -531,8 +531,9 @@ export function bestScore(r: Run): Score | null {
 
 export type Ev =
   | { t: "roll" }
-  | { t: "strike"; n: number; crit: boolean; hand: HandId; echo: boolean }
-  | { t: "burn"; who: "p" | "f"; n: number }
+  | { t: "strike"; n: number; crit: boolean; hand: HandId; echo: boolean; second: number }
+  /** tick: the Burn deals n damage now; otherwise n stacks were just applied. */
+  | { t: "burn"; who: "p" | "f"; n: number; tick: boolean }
   | { t: "gold"; n: number }
   | { t: "armor"; n: number }
   | { t: "heal"; who: "p" | "f"; n: number }
@@ -614,7 +615,7 @@ export function strike(r: Run, ev: Ev[]): boolean {
       } else if (m === "heal") healPlayer(r, 3, ev);
       else if (m === "fire") {
         foe.burn += 3;
-        ev.push({ t: "burn", who: "f", n: 3 });
+        ev.push({ t: "burn", who: "f", n: 3, tick: false });
       } else if (m === "ice" && !foe.chill) {
         foe.chill = true;
         ev.push({ t: "chill" });
@@ -623,17 +624,23 @@ export function strike(r: Run, ev: Ev[]): boolean {
   const { crit, echo } = withRng(r, (g) => ({ crit: s.forced || g.chance(s.crit), echo: has(r, "echo") && g.chance(0.15) }));
   // The preview already counts Frostbite, including the chill the ice faces just laid on.
   const dmg = Math.round(s.dmg * (crit ? 2 : 1));
-  let dealt = hitFoe(f, dmg);
-  if (echo) dealt += hitFoe(f, dmg);
-  // The popup and the records use what got through Armor and Guard, both hits together.
-  ev.push({ t: "strike", n: dealt, crit, hand: s.hand, echo });
+  const first = hitFoe(f, dmg);
+  const second = echo ? hitFoe(f, dmg) : 0;
+  const dealt = first + second;
+  // The records use what got through Armor and Guard, both hits together; the
+  // animation shows the Echo's share (second) on its own impact.
+  ev.push({ t: "strike", n: dealt, crit, hand: s.hand, echo, second });
   r.dealt += dealt;
   r.bestHit = Math.max(r.bestHit, dealt);
   if (s.hand === "five") r.fives++;
   f.strikes++;
   f.keen = false;
   if (has(r, "fang")) healPlayer(r, Math.min(6, Math.round(dealt * 0.1)), ev);
-  if (foe.rule === "thorny") hurtPlayer(r, 2, ev, true);
+  if (foe.rule === "thorny") {
+    // Pierces Armor, so hurtPlayer stays silent; the event lets the HUD show the 2 HP land.
+    ev.push({ t: "hurt", n: 2, blocked: 0 });
+    hurtPlayer(r, 2, ev, true);
+  }
   if ((r.phase as Phase) === "dead") return true;
   if (foe.hp <= 0) return winFight(r, ev);
   foeTurn(r, ev);
@@ -654,7 +661,7 @@ function foeTurn(r: Run, ev: Ev[]): void {
     const n = foe.burn * (has(r, "ember") ? 2 : 1);
     hitFoe(f, n, true);
     r.dealt += n;
-    ev.push({ t: "burn", who: "f", n });
+    ev.push({ t: "burn", who: "f", n, tick: true });
     foe.burn--;
     if (foe.hp <= 0) {
       winFight(r, ev);
@@ -721,7 +728,9 @@ function winFight(r: Run, ev: Ev[]): boolean {
     r.bosses++;
     // A boss down: +5 max HP and half the missing HP back.
     r.max += 5;
-    r.hp += 5 + Math.round((r.max - r.hp - 5) / 2);
+    const back = 5 + Math.round((r.max - r.hp - 5) / 2);
+    r.hp += back;
+    ev.push({ t: "heal", who: "p", n: back });
   }
   r.armor = 0;
   r.burn = 0;
@@ -936,7 +945,7 @@ export function usePotion(r: Run, i: number, ev: Ev[]): boolean {
   else if (id === "sand") f!.rerolls += 2;
   else if (id === "flask") {
     f!.foe.burn += 8;
-    ev.push({ t: "burn", who: "f", n: 8 });
+    ev.push({ t: "burn", who: "f", n: 8, tick: false });
   } else if (id === "iron") {
     r.armor += 12;
     ev.push({ t: "armor", n: 12 });

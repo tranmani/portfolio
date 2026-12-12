@@ -44,13 +44,13 @@ export interface ModInfo {
 /** Face enchantments. Gold, Fire, Shield, Heal and Ice work when the face shows; Wild, Crit and Rune when it scores. */
 export const MODS: ModInfo[] = [
   { id: "gold", name: "Gold face", text: "+3 gold when it shows at a strike", color: "#f4c542", ink: "#7a5600" },
-  { id: "fire", name: "Fire face", text: "+3 Burn on the foe when it shows", color: "#f07a3c", ink: "#6e2400" },
+  { id: "fire", name: "Fire face", text: "+3 Burn on the enemy when it shows", color: "#f07a3c", ink: "#6e2400" },
   { id: "shield", name: "Shield face", text: "+5 Armor when it shows", color: "#5aa8e6", ink: "#123d66" },
   { id: "heal", name: "Heal face", text: "+3 HP when it shows", color: "#6cc070", ink: "#1d5222" },
-  { id: "ice", name: "Ice face", text: "Chill: the foe's next attack deals 30% less", color: "#9fe3f0", ink: "#1f5c69" },
+  { id: "ice", name: "Ice face", text: "Freeze: the enemy's next attack deals 30% less DMG", color: "#9fe3f0", ink: "#1f5c69" },
   { id: "wild", name: "Wild face", text: "Counts as any number for combos", color: "#c58cf0", ink: "#4a1d70" },
   { id: "crit", name: "Crit face", text: "Guaranteed crit when it scores", color: "#ef5b6b", ink: "#62101c" },
-  { id: "rune", name: "Rune face", text: "+1 mult when it scores", color: "#7d7bf0", ink: "#20206a" },
+  { id: "rune", name: "Rune face", text: "+1 Mult when it scores", color: "#7d7bf0", ink: "#20206a" },
 ];
 
 export const modInfo = (m: Mod): ModInfo => MODS.find((x) => x.id === m)!;
@@ -70,28 +70,28 @@ export const CHARMS: Charm[] = [
   { id: "whet", name: "Whetstone", text: "+10% Crit chance.", mark: "%", color: "#ef5b6b" },
   { id: "spare", name: "Spare Hand", text: "+1 reroll every turn.", mark: "R", color: "#5aa8e6", rare: true },
   { id: "sixth", name: "Sixth Die", text: "Roll a sixth die.", mark: "6", color: "#f4c542", rare: true },
-  { id: "fang", name: "Vampire Fang", text: "Heal 10% of strike damage, up to 6.", mark: "V", color: "#b0304a" },
-  { id: "thorns", name: "Thorn Mail", text: "When a foe hits you, it takes 4 damage.", mark: "T", color: "#6b8f3a" },
+  { id: "fang", name: "Vampire Fang", text: "Lifesteal: heal 10% of attack DMG, up to 6.", mark: "V", color: "#b0304a" },
+  { id: "thorns", name: "Thorn Mail", text: "Reflect 4 DMG whenever an enemy hits you.", mark: "T", color: "#6b8f3a" },
   { id: "bulwark", name: "Bulwark", text: "Keep half your Armor between turns.", mark: "B", color: "#3d6fa8" },
-  { id: "piggy", name: "Piggy Bank", text: "After each fight, +1 gold per 5 you hold (max 6).", mark: "$", color: "#f08fb8" },
+  { id: "piggy", name: "Piggy Bank", text: "After each battle, +1 gold per 5 you hold (max 6).", mark: "$", color: "#f08fb8" },
   { id: "ember", name: "Ember Heart", text: "Burn deals double damage.", mark: "E", color: "#f07a3c" },
-  { id: "glass", name: "Glass Cannon", text: "+40% damage, -10 max HP.", mark: "G", color: "#9fe3f0", rare: true },
-  { id: "loaded", name: "Loaded Six", text: "Each scoring 6 adds +3 base.", mark: "6+", color: "#e9b53c" },
-  { id: "odd", name: "Odd Fellow", text: "Every scoring die odd: +2 mult.", mark: "1-3", color: "#c58cf0" },
-  { id: "even", name: "Even Keel", text: "Every scoring die even: +2 mult.", mark: "2-4", color: "#7d7bf0" },
-  { id: "twins", name: "Twin Talisman", text: "Pair and Two Pair: +1.5 mult.", mark: "II", color: "#f2c35c" },
-  { id: "edge", name: "Straight Edge", text: "Straights deal 50% more damage.", mark: "/", color: "#8fd18b" },
-  { id: "eye", name: "Third Eye", text: "Three, Full House, Four and Five of a Kind: +10 base.", mark: "III", color: "#6fc3dc" },
-  { id: "under", name: "Underdog", text: "High Die deals triple damage.", mark: "U", color: "#a07a5a" },
+  { id: "glass", name: "Glass Cannon", text: "+40% DMG, -10 max HP.", mark: "G", color: "#9fe3f0", rare: true },
+  { id: "loaded", name: "Loaded Six", text: "+3 Base DMG for each scoring 6.", mark: "6+", color: "#e9b53c" },
+  { id: "odd", name: "Odd Fellow", text: "Every scoring die odd: +2 Mult.", mark: "1-3", color: "#c58cf0" },
+  { id: "even", name: "Even Keel", text: "Every scoring die even: +2 Mult.", mark: "2-4", color: "#7d7bf0" },
+  { id: "twins", name: "Twin Talisman", text: "Pair and Two Pair: +1.5 Mult.", mark: "II", color: "#f2c35c" },
+  { id: "edge", name: "Straight Edge", text: "Straights deal +50% DMG.", mark: "/", color: "#8fd18b" },
+  { id: "eye", name: "Third Eye", text: "Three, Full House, Four and Five of a Kind: +10 Base DMG.", mark: "III", color: "#6fc3dc" },
+  { id: "under", name: "Underdog", text: "High Die deals 3x DMG.", mark: "U", color: "#a07a5a" },
   { id: "tower", name: "Tower Shield", text: "Shield faces give +3 more Armor.", mark: "S", color: "#5aa8e6" },
   { id: "coin", name: "Lucky Coin", text: "Gold faces give +2 more gold.", mark: "C", color: "#f4c542" },
-  { id: "stand", name: "Last Stand", text: "Below 30% HP: +50% damage.", mark: "!", color: "#e0505a" },
-  { id: "gambit", name: "Opening Gambit", text: "Your first strike each fight deals double.", mark: "1st", color: "#f0a24b", rare: true },
-  { id: "patience", name: "Patience", text: "Each reroll you leave unused: +20% damage.", mark: "P", color: "#5fb58a" },
-  { id: "berserk", name: "Berserker", text: "+1 mult per 10 HP missing.", mark: "Z", color: "#b0304a" },
-  { id: "frost", name: "Frostbite", text: "Chilled foes take 25% more damage.", mark: "F", color: "#9fe3f0" },
-  { id: "midas", name: "Golden Touch", text: "+1 base per 10 gold you hold (max +10).", mark: "M", color: "#e9b53c" },
-  { id: "echo", name: "Echo Bell", text: "15% chance a strike hits twice.", mark: "))", color: "#c58cf0", rare: true },
+  { id: "stand", name: "Last Stand", text: "Below 30% HP: +50% DMG.", mark: "!", color: "#e0505a" },
+  { id: "gambit", name: "Opening Gambit", text: "Your first attack each battle deals 2x DMG.", mark: "1st", color: "#f0a24b", rare: true },
+  { id: "patience", name: "Patience", text: "Each reroll you leave unused: +20% DMG.", mark: "P", color: "#5fb58a" },
+  { id: "berserk", name: "Berserker", text: "+1 Mult per 10 HP missing.", mark: "Z", color: "#b0304a" },
+  { id: "frost", name: "Frostbite", text: "Frozen enemies take +25% DMG.", mark: "F", color: "#9fe3f0" },
+  { id: "midas", name: "Golden Touch", text: "+1 Base DMG per 10 gold you hold (max +10).", mark: "M", color: "#e9b53c" },
+  { id: "echo", name: "Echo Bell", text: "15% chance to Double Hit.", mark: "))", color: "#c58cf0", rare: true },
 ];
 
 export const charmById = (id: string): Charm | undefined => CHARMS.find((c) => c.id === id);
@@ -106,9 +106,9 @@ export interface Potion {
 
 export const POTIONS: Potion[] = [
   { id: "heal", name: "Healing Draught", text: "+15 HP.", color: "#6cc070" },
-  { id: "sharp", name: "Keen Oil", text: "Your next strike crits.", color: "#ef5b6b" },
+  { id: "sharp", name: "Keen Oil", text: "Your next attack is a guaranteed crit.", color: "#ef5b6b" },
   { id: "sand", name: "Hourglass Sand", text: "+2 rerolls this turn.", color: "#f2c35c" },
-  { id: "flask", name: "Fire Flask", text: "+8 Burn on the foe.", color: "#f07a3c" },
+  { id: "flask", name: "Fire Flask", text: "+8 Burn on the enemy.", color: "#f07a3c" },
   { id: "iron", name: "Iron Skin", text: "+12 Armor.", color: "#5aa8e6" },
 ];
 
@@ -174,9 +174,9 @@ export interface BossRule {
 
 export const BOSS_RULES: BossRule[] = [
   { id: "chain", name: "Chains", text: "After each first roll, your highest die is chained: it cannot be rerolled." },
-  { id: "mirror", name: "Mirror", text: "Pair and Two Pair deal half damage." },
+  { id: "mirror", name: "Mirror", text: "Pair and Two Pair deal 50% DMG." },
   { id: "hollow", name: "Hollow", text: "One fewer reroll each turn, and the boss heals 4% of its HP every turn." },
-  { id: "thorny", name: "Thorns", text: "Every strike costs you 2 HP." },
+  { id: "thorny", name: "Thorns", text: "Every attack costs you 2 HP." },
   { id: "fog", name: "Fog", text: "Face enchantments do nothing." },
   { id: "tithe", name: "Tithe", text: "Each turn the boss takes 2 of your gold and gains 1 Armor per gold." },
 ];
@@ -193,11 +193,11 @@ export const BOSSES: FoeDef[] = [
 export type Room = "fight" | "elite" | "shop" | "rest" | "shrine" | "boss";
 
 export const ROOM_INFO: Record<Room, { name: string; text: string }> = {
-  fight: { name: "Fight", text: "A foe. Gold and a reward." },
-  elite: { name: "Elite", text: "A tough foe. More gold and a charm." },
-  shop: { name: "Shop", text: "Spend gold on charms, faces and Tomes." },
-  rest: { name: "Campfire", text: "Heal 30% HP, or upgrade a die." },
-  shrine: { name: "Shrine", text: "A choice with a price." },
+  fight: { name: "Battle", text: "An enemy. Gold and loot." },
+  elite: { name: "Elite", text: "A tough enemy. More gold and a relic." },
+  shop: { name: "Shop", text: "Spend gold on relics, faces and Skill Books." },
+  rest: { name: "Rest Site", text: "Heal 30% HP, or upgrade a die." },
+  shrine: { name: "Event", text: "A deal with a price." },
   boss: { name: "Boss", text: "The guardian of this act." },
 };
 
@@ -207,16 +207,16 @@ export const ACTS = 3;
 
 export const PERIL_RULES = [
   "Normal",
-  "Foes have 10% more HP",
+  "Enemies have +10% HP",
   "Shop prices +15%",
-  "Foes hit 10% harder",
+  "Enemies deal +10% DMG",
   "Start with 8 less max HP",
   "Elites appear more often",
-  "Campfires heal 20%, not 30%",
-  "Foes have 15% more HP again",
+  "Rest Sites heal 20%, not 30%",
+  "Enemies have +15% HP again",
   "Two potion slots, not three",
-  "Foes start each fight with Guard",
-  "Bosses have 25% more HP",
+  "Enemies start each battle with Shield",
+  "Bosses have +25% HP",
 ];
 export const MAX_PERIL = PERIL_RULES.length - 1;
 
@@ -231,7 +231,7 @@ export const SHRINES: Shrine[] = [
   { id: "fountain", name: "Quiet Fountain", text: "Clear water in a ring of old dice." },
   { id: "forge", name: "Pip Forge", text: "An anvil, still warm, sized for dice." },
   { id: "purse", name: "Lost Purse", text: "A fat purse by the road. Its owner may come looking." },
-  { id: "scribe", name: "Wandering Scribe", text: "A scribe offers to bind a Tome, for a price." },
+  { id: "scribe", name: "Wandering Scribe", text: "A scribe offers to bind a Skill Book, for a price." },
 ];
 
 /** Starting kits. The first is open from the start; each other one opens with an achievement. */

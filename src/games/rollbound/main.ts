@@ -9,7 +9,9 @@ import { forControl, pointer } from "../core/input";
 import { shell, boot, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, recordRun, renderPageBoards, toast, focusStage, type EndOpts, type Mode } from "../core/ui";
 import { ACTS, KITS, handById, modInfo, type HandId, type Room } from "./content";
 import { bestScore, faceOf, intentOf, enter, goEndless, moveOn, newRun, reroll, rest, shrine, skip, strike, take, toggleHold, usePotion, actName, type Ev, type Pick, type Run } from "./logic";
-import { A, draw, feed, hitTest, layout, resetAnim, tick } from "./draw";
+import { A, draw, hitTest, layout, resetAnim, tick } from "./draw";
+import { feed, owe } from "./feed";
+import { later } from "./vfx";
 import { journal, perilOpen, kitOpen } from "./feats";
 import {
   bagPanel,
@@ -100,11 +102,11 @@ function say(): void {
     .join(", ");
   const s = bestScore(r);
   const m = intentOf(r);
-  const hand = s ? `${handById(s.hand).name}, ${s.dmg} damage, crit ${Math.round((s.forced ? 1 : s.crit) * 100)}%` : "";
+  const hand = s ? `${handById(s.hand).name}, ${s.dmg} DMG, crit ${Math.round((s.forced ? 1 : s.crit) * 100)}%` : "";
   const foe = `${f.foe.name} ${Math.max(0, f.foe.hp)} of ${f.foe.max} HP${m ? `, next: ${m.kind} ${m.n}${m.hits && m.hits > 1 ? ` times ${m.hits}` : ""}` : ""}`;
-  const fs = [f.foe.guard && `Guard ${f.foe.guard}`, f.foe.armor && `Armor ${f.foe.armor}`, f.foe.str && `Strength ${f.foe.str}`, f.foe.burn && `Burn ${f.foe.burn}`, f.foe.chill && "Chilled"].filter(Boolean).join(", ");
+  const fs = [f.foe.guard && `Shield ${f.foe.guard}`, f.foe.armor && `Armor ${f.foe.armor}`, f.foe.str && `ATK +${f.foe.str}`, f.foe.burn && `Burn ${f.foe.burn}`, f.foe.chill && "Frozen"].filter(Boolean).join(", ");
   const ps = [r.armor && `Armor ${r.armor}`, r.burn && `Burn ${r.burn}`].filter(Boolean).join(", ");
-  const text = `Dice ${dice}. Best hand ${hand}. ${f.rerolls} rerolls left. You ${r.hp} of ${r.max} HP${ps ? `, ${ps}` : ""}. ${foe}${fs ? `. Foe ${fs}` : ""}.`;
+  const text = `Dice ${dice}. Best hand ${hand}. ${f.rerolls} rerolls left. You ${r.hp} of ${r.max} HP${ps ? `, ${ps}` : ""}. ${foe}${fs ? `. Enemy ${fs}` : ""}.`;
   if (sr.textContent !== text) sr.textContent = text;
 }
 let laidDice = 5;
@@ -158,7 +160,7 @@ function play(m: Mode): void {
     const seed = dailySeed(GAME);
     const kit = new Rand(seed ^ 0x5bd1e995).pick(KITS).id;
     begin(m, newRun(seed, kit, 3));
-    toast(sh, `Daily: ${KITS.find((x) => x.id === kit)!.name} kit, Peril 3`, 2400);
+    toast(sh, `Daily: ${KITS.find((x) => x.id === kit)!.name} class, Ascension 3`, 2400);
     return;
   }
   const pickKit = () =>
@@ -204,7 +206,7 @@ function sync(): void {
       resetAnim();
       A.roll = r.dice.map((_, i) => 0.45 + i * 0.05);
       tone(180, 0.1, { type: "triangle", vol: 0.15 });
-      if (journal.stat("runs") === 0 && r.kills === 0) toast(sh, "Tap dice to hold them. Reroll the rest, then Strike.", 4200);
+      if (journal.stat("runs") === 0 && r.kills === 0) toast(sh, "Tap dice to lock them. Reroll the rest, then Attack.", 4200);
     }
     hidePanel(sh);
     setLive(true);
@@ -305,7 +307,7 @@ function shrineChoice(yes: boolean): void {
     after();
   };
   if (yes && r.shrine === "forge") facePicker(sh, r, "Pip Forge", "-10 HP: this face turns Wild", false, (p) => say(shrine(r, true, p)), back);
-  else if (yes && r.shrine === "scribe") handPicker(sh, r, "The scribe's Tome", 2, (id: HandId) => say(shrine(r, true, id)), back);
+  else if (yes && r.shrine === "scribe") handPicker(sh, r, "The scribe's Skill Book", 2, (id: HandId) => say(shrine(r, true, id)), back);
   else say(shrine(r, yes));
 }
 
@@ -324,7 +326,7 @@ function feats(): void {
     journal.add(`win:${r.kit}`);
     if (mode.id !== "daily" && r.peril >= perilOpen()) {
       journal.max("perilOpen", r.peril + 1);
-      if (perilOpen() > r.peril) toast(sh, `Peril ${perilOpen()} unlocked`, 2400);
+      if (perilOpen() > r.peril) toast(sh, `Ascension ${perilOpen()} unlocked`, 2400);
     }
   }
   journal.check(sh, { r, daily: mode.id === "daily", kitWins: (k) => journal.stat(`win:${k}`) });
@@ -347,15 +349,15 @@ function result(r: Run, won: boolean): Omit<EndOpts, "onAgain" | "onMenu"> {
     modes: info.modes,
     score: r.score,
     seconds,
-    detail: `${kit} · ${actName(r)}${r.peril ? ` · P${r.peril}` : ""}`,
+    detail: `${kit} · ${actName(r)}${r.peril ? ` · A${r.peril}` : ""}`,
     title: won ? "You won!" : r.endless ? `Game Over · ${actName(r)}` : `Game Over · ${actName(r)}, room ${r.room + 1}`,
     facts: [
-      ["Kit", kit],
+      ["Class", kit],
       ["Reached", actName(r)],
-      ["Foes defeated", String(r.kills)],
+      ["Enemies slain", String(r.kills)],
       ["Bosses", String(r.bosses)],
-      ["Biggest strike", String(r.bestHit)],
-      ["Peril", String(r.peril)],
+      ["Best attack", String(r.bestHit)],
+      ["Ascension", String(r.peril)],
     ],
     started: mode.id === "daily" ? dayOf(runDate) : undefined,
   };
@@ -379,7 +381,7 @@ function showMenu(): void {
   live = false;
   setLive(false);
   menu(sh, {
-    blurb: "A dice roguelite. Roll, hold and reroll for poker hands, strike, and read the foe's next move. Build your dice with charms, enchanted faces and Tomes across three acts, then the Endless.",
+    blurb: "A dice roguelite. Roll, lock and reroll for poker hands, attack, and read the enemy's next move. Build your dice with relics, enchanted faces and Skill Books across three acts, then the Endless.",
     modes: info.modes,
     best: (m) => best(GAME, m.id),
     onPlay: play,
@@ -394,7 +396,7 @@ function showMenu(): void {
     },
     extra: [
       { label: "How to play", onClick: () => howPanel(sh, showMenu) },
-      { label: "Achievements", sub: `${journal.earned}/${journal.feats.length} · Peril ${perilOpen()} unlocked`, onClick: () => journal.panel(sh, showMenu) },
+      { label: "Achievements", sub: `${journal.earned}/${journal.feats.length} · Ascension ${perilOpen()} unlocked`, onClick: () => journal.panel(sh, showMenu) },
     ],
   });
   kick();
@@ -412,7 +414,7 @@ const setLive = bindPause(sh, () => {
     title: "Paused",
     actions: [
       { label: "Resume", primary: true, onClick: resumeFight },
-      { label: "Bag", onClick: () => bagPanel(sh, r, resumeFight) },
+      { label: "Inventory", onClick: () => bagPanel(sh, r, resumeFight) },
       { label: "How to play", onClick: () => howPanel(sh, resumeFight) },
       { label: "New Game", sub: "Overwrites the saved run", onClick: () => { persist(); live = false; play(mode); } },
       { label: "Menu", onClick: () => { persist(); showMenu(); } },
@@ -450,7 +452,7 @@ function doReroll(): void {
   if (!r || !canAct()) return;
   const ev: Ev[] = [];
   if (!reroll(r, ev)) {
-    toast(sh, r.fight!.rerolls <= 0 ? "No rerolls left: Strike!" : "Every die is held", 1400);
+    toast(sh, r.fight!.rerolls <= 0 ? "No rerolls left: Attack!" : "Every die is locked", 1400);
     return;
   }
   feed(r, ev);
@@ -468,14 +470,20 @@ function doStrike(): void {
   if (!r || !canAct()) return;
   const f = r.fight!;
   const frozen = { faces: f.faces.slice(), held: f.held.slice() };
+  const foeHp = f.foe.hp;
+  const heroHp = r.hp;
   const ev: Ev[] = [];
   if (!strike(r, ev)) return;
   // The strike lands now; the foe's answer and the next roll a beat later.
-  const cut = ev.findIndex((e) => e.t === "foe" || e.t === "hurt" || e.t === "roll" || (e.t === "burn" && e.who === "p"));
+  // A kill ends the turn, so everything (Thorny prick included) plays with the strike.
+  const cut = ev.some((e) => e.t === "kill")
+    ? -1
+    : ev.findIndex((e) => e.t === "foe" || e.t === "hurt" || e.t === "roll" || (e.t === "burn" && e.who === "p"));
   const mine = cut < 0 ? ev : ev.slice(0, cut);
   const theirs = cut < 0 ? [] : ev.slice(cut);
-  feed(r, mine);
-  sounds(mine);
+  // HP bars hold until each hit lands, including the enemy's answer fed later.
+  owe(ev, foeHp, f.foe.max, heroHp, r.max);
+  const landed = feed(r, mine, sound);
   A.frozen = frozen;
   hold = true;
   feats();
@@ -486,44 +494,46 @@ function doStrike(): void {
     recorded = { r, res: recordRun(sh, result(r, false)) };
   }
   kick();
-  window.setTimeout(() => {
+  // Both waits run on the animation clock, so hit-stop pauses them too and
+  // the enemy never answers before the last player hit (Echo) has landed.
+  later(Math.max(r.phase === "fight" || r.phase === "dead" ? 0.42 : 0.25, landed + 0.08), () => {
     if (run !== r || !live) return;
     A.frozen = null;
     if (theirs.length) {
-      feed(r, theirs);
-      sounds(theirs);
+      feed(r, theirs, sound);
     }
     kick();
     if (r.phase === "fight") {
       hold = false;
       return;
     }
-    window.setTimeout(() => {
+    later(r.phase === "dead" ? 0.9 : 0.65, () => {
       hold = false;
+      // A panel pauses the loop; let the bars show the rules values behind it.
+      A.foeShow = A.heroShow = null;
       if (run === r && live) sync();
-    }, r.phase === "dead" ? 900 : 650);
-  }, r.phase === "fight" || r.phase === "dead" ? 420 : 250);
+    });
+  });
 }
 
-function sounds(ev: Ev[]): void {
-  for (const e of ev) {
-    if (e.t === "strike") {
-      tone(e.crit ? 220 : 160, 0.16, { type: "sawtooth", vol: 0.22 });
-      noise(0.12, 0.25, 1400);
-      if (e.crit) chime(784, 3, 0.05);
-      buzz(e.crit ? 40 : 20);
-    } else if (e.t === "kill") chime(e.boss ? 262 : 523, e.boss ? 6 : 4, 0.07);
-    else if (e.t === "hurt" && e.n > 0) {
-      tone(90, 0.2, { type: "sawtooth", vol: 0.25 });
-      buzz(50);
-    } else if (e.t === "hurt") tone(900, 0.06, { type: "square", vol: 0.1 });
-    else if (e.t === "gold") tone(1320, 0.06, { type: "triangle", vol: 0.12 });
-    else if (e.t === "heal") tone(720, 0.15, { type: "sine", vol: 0.18 });
-    else if (e.t === "burn") noise(0.2, 0.12, 900);
-    else if (e.t === "chill") tone(1800, 0.1, { type: "sine", vol: 0.1 });
-    else if (e.t === "roll") rollSound();
-    else if (e.t === "dead") noise(0.6, 0.3, 500);
-  }
+/** One event's sound and haptics, played when its hit lands on screen. */
+function sound(e: Ev): void {
+  if (e.t === "strike") {
+    tone(e.crit ? 220 : 160, 0.16, { type: "sawtooth", vol: 0.22 });
+    noise(0.12, 0.25, 1400);
+    if (e.crit) chime(784, 3, 0.05);
+    buzz(e.crit ? 40 : 20);
+  } else if (e.t === "kill") chime(e.boss ? 262 : 523, e.boss ? 6 : 4, 0.07);
+  else if (e.t === "hurt" && e.n > 0) {
+    tone(90, 0.2, { type: "sawtooth", vol: 0.25 });
+    buzz(50);
+  } else if (e.t === "hurt") tone(900, 0.06, { type: "square", vol: 0.1 });
+  else if (e.t === "gold") tone(1320, 0.06, { type: "triangle", vol: 0.12 });
+  else if (e.t === "heal") tone(720, 0.15, { type: "sine", vol: 0.18 });
+  else if (e.t === "burn") noise(0.2, 0.12, 900);
+  else if (e.t === "chill") tone(1800, 0.1, { type: "sine", vol: 0.1 });
+  else if (e.t === "roll") rollSound();
+  else if (e.t === "dead") noise(0.6, 0.3, 500);
 }
 
 function tapPotion(i: number): void {

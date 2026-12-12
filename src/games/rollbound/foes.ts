@@ -1,7 +1,7 @@
 /**
- * Flat, code-drawn foes. Every foe is built from a few filled shapes with one
- * dark outline, so the cast reads like a board game's cardboard standees
- * rather than a painting. drawFoe draws at the origin, feet at y = 0,
+ * Code-drawn enemies. Every enemy is built from a few filled shapes with one
+ * dark outline and soft top-down shading, so the cast reads like painted
+ * cardboard standees. drawFoe draws at the origin, feet at y = 0,
  * roughly 2r wide and 2.4r tall.
  */
 import { roundRect } from "../core/canvas";
@@ -17,10 +17,53 @@ export function shade(hex: string, k: number): string {
 
 type C = CanvasRenderingContext2D;
 
+const rgbs = new Map<string, [number, number, number] | null>();
+
+function rgbOf(col: string): [number, number, number] | null {
+  let v = rgbs.get(col);
+  if (v !== undefined) return v;
+  v = null;
+  if (/^#[0-9a-f]{6}$/i.test(col)) {
+    const n = parseInt(col.slice(1), 16);
+    v = [n >> 16, (n >> 8) & 255, n & 255];
+  } else {
+    const m = /^rgb\((\d+),(\d+),(\d+)\)$/.exec(col);
+    if (m) v = [+m[1]!, +m[2]!, +m[3]!];
+  }
+  rgbs.set(col, v);
+  return v;
+}
+
+const stops = new Map<string, [string, string, string]>();
+
+/**
+ * A fill lit from above: lighter at the top edge, the base colour in the
+ * middle and darker at the bottom. Dark ink and odd colour strings stay flat.
+ */
+export function softFill(c: C, col: string, y0: number, y1: number): string | CanvasGradient {
+  if (col === INK || y1 - y0 < 3) return col;
+  let st = stops.get(col);
+  if (!st) {
+    const v = rgbOf(col);
+    if (!v) return col;
+    const f = (k: number) => {
+      const g = (x: number) => Math.max(0, Math.min(255, Math.round(k < 0 ? x * (1 + k) : x + (255 - x) * k)));
+      return `rgb(${g(v[0])},${g(v[1])},${g(v[2])})`;
+    };
+    st = [f(0.28), col, f(-0.3)];
+    stops.set(col, st);
+  }
+  const g = c.createLinearGradient(0, y0, 0, y1);
+  g.addColorStop(0, st[0]);
+  g.addColorStop(0.45, st[1]);
+  g.addColorStop(1, st[2]);
+  return g;
+}
+
 function ell(c: C, x: number, y: number, rx: number, ry: number, fill: string, line = true): void {
   c.beginPath();
   c.ellipse(x, y, Math.abs(rx), Math.abs(ry), 0, 0, Math.PI * 2);
-  c.fillStyle = fill;
+  c.fillStyle = line ? softFill(c, fill, y - ry, y + ry) : fill;
   c.fill();
   if (line) c.stroke();
 }
@@ -28,16 +71,22 @@ function ell(c: C, x: number, y: number, rx: number, ry: number, fill: string, l
 function poly(c: C, pts: number[], fill: string, line = true): void {
   c.beginPath();
   c.moveTo(pts[0]!, pts[1]!);
-  for (let i = 2; i < pts.length; i += 2) c.lineTo(pts[i]!, pts[i + 1]!);
+  let lo = pts[1]!;
+  let hi = pts[1]!;
+  for (let i = 2; i < pts.length; i += 2) {
+    c.lineTo(pts[i]!, pts[i + 1]!);
+    lo = Math.min(lo, pts[i + 1]!);
+    hi = Math.max(hi, pts[i + 1]!);
+  }
   c.closePath();
-  c.fillStyle = fill;
+  c.fillStyle = line ? softFill(c, fill, lo, hi) : fill;
   c.fill();
   if (line) c.stroke();
 }
 
 function rrect(c: C, x: number, y: number, w: number, h: number, rad: number, fill: string, line = true): void {
-    roundRect(c, x, y, w, h, rad);
-  c.fillStyle = fill;
+  roundRect(c, x, y, w, h, rad);
+  c.fillStyle = line ? softFill(c, fill, y, y + h) : fill;
   c.fill();
   if (line) c.stroke();
 }
@@ -85,7 +134,7 @@ export function drawFoe(c: C, shape: Shape, color: string, r: number, t: number,
       c.moveTo(-r * (0.95 + sq), 0);
       c.bezierCurveTo(-r * 1.05, -r * (1.3 - sq), r * 1.05, -r * (1.3 - sq), r * (0.95 + sq), 0);
       c.closePath();
-      c.fillStyle = color;
+      c.fillStyle = softFill(c, color, -r * 1.3, 0);
       c.fill();
       c.stroke();
       ell(c, -r * 0.35, -r * 0.62, r * 0.18, r * 0.1, lite, false);
@@ -130,7 +179,7 @@ export function drawFoe(c: C, shape: Shape, color: string, r: number, t: number,
       c.beginPath();
       c.ellipse(0, -r * 0.95 + bob, r * 1.05, r * 0.75, 0, Math.PI, 0);
       c.closePath();
-      c.fillStyle = color;
+      c.fillStyle = softFill(c, color, -r * 1.7, -r * 0.95);
       c.fill();
       c.stroke();
       for (const [x, y, s] of [[-0.5, -1.2, 0.15], [0.2, -1.45, 0.13], [0.6, -1.1, 0.11]] as const) ell(c, x * r, y * r + bob, s * r, s * r * 0.8, "#fff4e8", false);
@@ -194,7 +243,7 @@ export function drawFoe(c: C, shape: Shape, color: string, r: number, t: number,
       else c.quadraticCurveTo(r * 0.95, -r * 1.9, r * 0.75, -r * 0.3);
       for (let i = 0; i < 4; i++) c.quadraticCurveTo(r * (0.55 - i * 0.375), -r * 0.05 + (i % 2 ? -wave : wave), r * (0.375 - i * 0.375), -r * 0.3);
       c.closePath();
-      c.fillStyle = color;
+      c.fillStyle = softFill(c, color, -r * 2.1, 0);
       c.fill();
       c.stroke();
       ell(c, 0, -r * 0.9, r * 0.35, r * 0.45, lite, false);
