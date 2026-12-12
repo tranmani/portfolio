@@ -24,6 +24,7 @@ import { actName, canTake, resolveMove, restHeal, potionSlots, baseRerolls, type
 import { drawFace } from "./draw";
 import { INK } from "./foes";
 import { journal, kitOpen } from "./feats";
+import { isRare, itemUrl, type ItemKind } from "./itemart";
 
 // ---- Pictures for buttons ----
 
@@ -63,39 +64,8 @@ function mark(c: CanvasRenderingContext2D, s: number, t: string, color = INK): v
   c.fillText(t, s / 2, s / 2 + s * 0.02);
 }
 
-export const charmIcon = (id: string): string =>
-  icon(`c${id}`, (c, s) => {
-    const ch = CHARMS.find((x) => x.id === id);
-    disc(c, s, ch?.color ?? "#999");
-    if (ch?.rare) {
-      c.strokeStyle = "#ffd75a";
-      c.lineWidth = s * 0.04;
-      c.beginPath();
-      c.arc(s / 2, s / 2, s * 0.46, 0, Math.PI * 2);
-      c.stroke();
-    }
-    mark(c, s, ch?.mark ?? "?");
-  });
-
-export const potionIcon = (id: string): string =>
-  icon(`p${id}`, (c, s) => {
-    const p = POTIONS.find((x) => x.id === id);
-    c.fillStyle = p?.color ?? "#999";
-    c.strokeStyle = INK;
-    c.lineWidth = s * 0.05;
-    c.beginPath();
-    c.arc(s / 2, s * 0.6, s * 0.28, 0, Math.PI * 2);
-    c.fill();
-    c.stroke();
-    c.beginPath();
-    c.rect(s * 0.4, s * 0.14, s * 0.2, s * 0.22);
-    c.fill();
-    c.stroke();
-    c.fillStyle = "rgba(255,255,255,0.45)";
-    c.beginPath();
-    c.arc(s * 0.42, s * 0.54, s * 0.07, 0, Math.PI * 2);
-    c.fill();
-  });
+export const charmIcon = (id: string): string => itemUrl("charm", id, 48, true);
+export const potionIcon = (id: string): string => itemUrl("potion", id, 48, true);
 
 const tomeIcon = (): string =>
   icon("tome", (c, s) => {
@@ -361,11 +331,16 @@ export function perilPanel(sh: Shell, open: number, onPick: (p: number) => void,
 
 // ---- Info ----
 
-export function bagPanel(sh: Shell, r: Run, onBack: () => void): void {
+/** What the inventory can do with a potion; the caller owns the run and the fight. */
+export interface BagHooks {
+  drink(i: number): void;
+  drop(i: number): void;
+  /** Why the potion cannot be drunk here, or null. */
+  block(id: string): string | null;
+}
+
+export function bagPanel(sh: Shell, r: Run, onBack: () => void, hooks?: BagHooks, pick?: { kind: ItemKind; i: number }): void {
   const dice = r.dice.map((d, i) => h("div", { class: "rb-die" }, h("span", { class: "rb-die-n" }, String(i + 1)), ...d.map((f) => h("img", { class: "rb-face", src: faceIcon(f.n, f.mod), alt: `${f.n}${f.mod ? ` ${f.mod}` : ""}`, width: "40", height: "40" }))));
-  const charms = r.charms.length
-    ? h("ul", { class: "rb-list" }, ...r.charms.map((id) => h("li", null, h("img", { src: charmIcon(id), alt: "", width: "32", height: "32" }), h("span", null, h("b", null, charm(id)?.name ?? id), ` ${charm(id)?.text ?? ""}`))))
-    : h("p", { class: "rb-stat" }, "No relics yet.");
   const mods = MODS.filter((m) => r.dice.some((d) => d.some((f) => f.mod === m.id)));
   const modList = mods.length ? h("ul", { class: "rb-list" }, ...mods.map((m) => h("li", null, h("img", { src: faceIcon(6, m.id), alt: "", width: "32", height: "32" }), h("span", null, h("b", null, m.name), ` ${m.text}.`)))) : null;
   const tomes = HANDS.filter((x) => r.tomes[x.id]);
@@ -377,22 +352,90 @@ export function bagPanel(sh: Shell, r: Run, onBack: () => void): void {
       return [h("dt", null, `${x.name}${lv ? ` Lv${lv + 1}` : ""}`), h("dd", null, `Base ${x.base + x.stepBase * lv} × Mult ${+(x.mult + x.stepMult * lv).toFixed(1)}`)];
     }),
   );
+  // The inspect card shows whichever tile was tapped last.
+  const inspect = h("div", { class: "rb-inspect", "aria-live": "polite" });
+  const tiles: HTMLButtonElement[] = [];
+  const show = (kind: ItemKind, i: number): void => {
+    const id = kind === "charm" ? r.charms[i] : r.potions[i];
+    const item = id ? (kind === "charm" ? charm(id) : potion(id)) : undefined;
+    tiles.forEach((t) => t.classList.toggle("on", t.dataset.k === `${kind}${i}`));
+    if (!id || !item) {
+      inspect.replaceChildren(h("p", { class: "rb-stat" }, kind === "charm" ? "Empty relic slot. Win elites and visit shops to fill it." : "Empty potion slot. Shops and rewards drop potions."));
+      return;
+    }
+    const rare = isRare(kind, id);
+    const acts: HTMLElement[] = [];
+    if (kind === "potion" && hooks) {
+      const why = hooks.block(id);
+      const drinkBtn = h("button", { class: "gx-act gx-primary rb-drink", type: "button", "data-nofocus": "" }, why ?? "Drink");
+      if (why) drinkBtn.setAttribute("disabled", "");
+      drinkBtn.addEventListener("click", () => hooks.drink(i));
+      const dropBtn = h("button", { class: "gx-act rb-drop", type: "button", "data-nofocus": "" }, "Discard");
+      let armedAt = 0;
+      dropBtn.addEventListener("click", () => {
+        const now = performance.now();
+        if (armedAt && now - armedAt > 250) return hooks.drop(i);
+        if (armedAt) return;
+        armedAt = now;
+        dropBtn.textContent = "Tap again to discard";
+      });
+      acts.push(drinkBtn, dropBtn);
+    }
+    inspect.replaceChildren(
+      h("img", { class: "rb-big", src: itemUrl(kind, id, 96, true), alt: "", width: "96", height: "96" }),
+      h(
+        "div",
+        { class: "rb-info" },
+        h("b", { class: rare ? "rb-name rb-rare" : "rb-name" }, item.name),
+        h("span", { class: "rb-tag" }, kind === "potion" ? `Potion · ${"QWE"[i] ?? ""} key in a fight` : rare ? "Rare relic · always on" : "Relic · always on"),
+        h("span", { class: "rb-text" }, item.text),
+        acts.length ? h("div", { class: "rb-acts" }, ...acts) : null,
+      ),
+    );
+  };
+  const tile = (kind: ItemKind, i: number, id: string | undefined): HTMLButtonElement => {
+    const item = id ? (kind === "charm" ? charm(id) : potion(id)) : undefined;
+    const b = h(
+      "button",
+      { class: `rb-tile${id ? "" : " rb-empty"}${id && isRare(kind, id) ? " rb-rare" : ""}`, type: "button", "data-k": `${kind}${i}`, "aria-label": item ? `${item.name}: ${item.text}` : "Empty slot" },
+      id ? h("img", { src: itemUrl(kind, id, 64, true), alt: "", width: "64", height: "64" }) : null,
+      kind === "potion" && "QWE"[i] ? h("span", { class: "rb-key" }, "QWE"[i]!) : null,
+    ) as HTMLButtonElement;
+    b.addEventListener("click", (e) => {
+      show(kind, i);
+      // On a short screen the card may have scrolled away: bring it back so the details show.
+      const top = inspect.getBoundingClientRect().top;
+      if (top < sh.panel.getBoundingClientRect().top) inspect.scrollIntoView({ block: "nearest" });
+      // A key press (detail 0) moves focus to the new actions, which sit before the grid in tab order.
+      if (e.detail === 0) inspect.querySelector<HTMLButtonElement>(".rb-acts button:not(:disabled)")?.focus();
+    });
+    // The sticky inspector can cover a tile that is still inside the scroll area, so scroll it clear.
+    b.addEventListener("focus", () => {
+      const cover = inspect.getBoundingClientRect().bottom + 8;
+      const top = b.getBoundingClientRect().top;
+      if (top < cover) sh.panel.scrollTop -= cover - top;
+    });
+    tiles.push(b);
+    return b;
+  };
+  const relicGrid = h("div", { class: "rb-grid" }, ...Array.from({ length: MAX_CHARMS }, (_, i) => tile("charm", i, r.charms[i])));
+  const potionGrid = h("div", { class: "rb-grid" }, ...Array.from({ length: potionSlots(r) }, (_, i) => tile("potion", i, r.potions[i])));
+  if (pick) show(pick.kind, pick.i);
+  else if (r.potions.length) show("potion", 0);
+  else if (r.charms.length) show("charm", 0);
+  else inspect.replaceChildren(h("p", { class: "rb-stat" }, "Tap an item to inspect it."));
   showPanel(sh, {
-    kicker: `${r.crit > 0 ? `Crit ${Math.round(r.crit * 100)}% · ` : ""}${baseRerolls(r)} rerolls · ${r.potions.length}/${potionSlots(r)} potions${tomes.length ? ` · ${tomes.length} hands trained` : ""}`,
+    kicker: `${r.crit > 0 ? `Crit ${Math.round(r.crit * 100)}% · ` : ""}${baseRerolls(r)} rerolls${tomes.length ? ` · ${tomes.length} hands trained` : ""}`,
     title: "Inventory",
     body: [
+      inspect,
+      h("h3", { class: "rb-h3" }, `Potions ${r.potions.length}/${potionSlots(r)}`),
+      potionGrid,
+      h("h3", { class: "rb-h3" }, `Relics ${r.charms.length}/${MAX_CHARMS}`),
+      relicGrid,
       h("h3", { class: "rb-h3" }, "Dice"),
       h("div", { class: "rb-dice" }, ...dice),
       modList,
-      h("h3", { class: "rb-h3" }, "Relics"),
-      charms,
-      h("h3", { class: "rb-h3" }, "Potions"),
-      r.potions.length
-        ? h("ul", { class: "rb-list rb-text" }, ...r.potions.map((id, i) => {
-            const p = potion(id);
-            return h("li", null, `${"QWE"[i] ?? ""}: ${p?.name ?? id}. ${p?.text ?? ""}`);
-          }))
-        : h("p", { class: "rb-stat" }, "No potions. Shops sell them; Q, W and E drink them in a fight."),
       h("h3", { class: "rb-h3" }, "Hands: base × mult"),
       hands,
     ],
@@ -419,16 +462,6 @@ export function foePanel(sh: Shell, r: Run, onBack: () => void): void {
 
 function moveSize(r: Run, m: Intent): number {
   return resolveMove(r, m).n;
-}
-
-export function charmToast(sh: Shell, id: string): void {
-  const c = charm(id);
-  if (c) toast(sh, `${c.name}: ${c.text}`, 2600);
-}
-
-export function potionToast(sh: Shell, id: string, tail = ""): void {
-  const p = potion(id);
-  if (p) toast(sh, `${p.name}: ${p.text}${tail}`, 2600);
 }
 
 export function howPanel(sh: Shell, onBack: () => void): void {

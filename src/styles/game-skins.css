@@ -703,3 +703,126 @@ img.rb-face {
 .rb-list.rb-text li {
   display: block;
 }
+/* Rollbound inventory: item tiles and the inspect card. */
+.rb-inspect {
+  position: sticky;
+  top: -0.2rem;
+  z-index: 1;
+  display: flex;
+  gap: 0.75rem;
+  align-items: flex-start;
+  min-height: 6.4rem;
+  margin: 0 0 0.3rem;
+  padding: 0.6rem;
+  border: 3px solid #231b2e;
+  border-radius: 16px;
+  background: linear-gradient(#3a3048, #221b2c);
+  box-shadow: 0 4px 0 #231b2e;
+  color: #efe6d4;
+  text-align: left;
+}
+/* A short screen has no room to keep the card pinned and still reach Back. */
+@media (max-height: 620px) {
+  .rb-inspect {
+    position: static;
+  }
+}
+.rb-inspect .rb-stat {
+  align-self: center;
+  margin: 0;
+  color: #cfc3b0;
+}
+.rb-big {
+  flex: none;
+  width: 80px;
+  height: 80px;
+}
+.rb-info {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+  flex: 1;
+}
+.rb-name {
+  font: 900 1.05rem/1.2 var(--round);
+  color: #fff6dc;
+}
+.rb-name.rb-rare {
+  color: #ffe48a;
+}
+.rb-tag {
+  font: 800 0.72rem/1.2 var(--round);
+  color: #b9ad94;
+}
+.rb-info .rb-text {
+  font-size: 0.86rem;
+  line-height: 1.35;
+}
+.rb-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-top: 0.4rem;
+}
+.rb-acts .gx-act {
+  flex: 1 1 6rem;
+  min-height: 40px;
+  padding: 0.35rem 0.6rem;
+}
+.rb-drink:not(:disabled) {
+  background: #6cc070;
+}
+.rb-acts .gx-act:disabled {
+  opacity: 0.55;
+}
+.rb-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0.45rem;
+}
+.rb-tile {
+  position: relative;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  border-radius: 14px;
+  background: none;
+  line-height: 0;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.12s;
+}
+.rb-tile img {
+  width: 100%;
+  height: 100%;
+}
+.rb-tile.rb-empty {
+  border: 2px dashed #8a7658;
+  background: rgb(35 27 46 / 0.05);
+}
+.rb-tile.rb-rare img {
+  filter: drop-shadow(0 0 5px rgb(255 215 90 / 0.7));
+}
+.rb-tile.on {
+  outline: 3px solid #ffd25a;
+  outline-offset: 2px;
+  transform: translateY(-2px);
+}
+.rb-tile:focus-visible {
+  outline: 3px solid #3a7a64;
+  outline-offset: 2px;
+}
+.rb-tile:active {
+  transform: translateY(2px);
+}
+.rb-key {
+  position: absolute;
+  right: -4px;
+  bottom: -4px;
+  padding: 2px 5px;
+  border: 2px solid #231b2e;
+  border-radius: 7px;
+  background: #ffd25a;
+  color: #231b2e;
+  font: 900 0.65rem/1 var(--round);
+}

@@ -7,23 +7,22 @@ import { tone, chime, noise } from "../core/audio";
 import { best, type Result } from "../core/scores";
 import { forControl, pointer } from "../core/input";
 import { shell, boot, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, recordRun, renderPageBoards, toast, focusStage, type EndOpts, type Mode } from "../core/ui";
-import { ACTS, KITS, ROOM_INFO, ROOMS_PER_ACT, handById, modInfo, type HandId } from "./content";
+import { ACTS, CHARMS, KITS, POTIONS, ROOM_INFO, ROOMS_PER_ACT, handById, modInfo, type HandId } from "./content";
 import { bestScore, faceOf, intentOf, enter, ensureMap, nextNodes, goEndless, moveOn, newRun, reroll, rest, shrine, skip, strike, take, toggleHold, usePotion, actName, type Ev, type Pick, type Run } from "./logic";
-import { A, draw, hitTest, layout, resetAnim, startRoll, tick } from "./draw";
+import { A, draw, hitTest, layout, potionRect, resetAnim, startRoll, tick } from "./draw";
+import { card, cardHit, cardOpen, closeCard, drinkBlock, flying, launch, openCard } from "./itemcard";
 import { M, mapHit, resetMap, roomText, stepMap } from "./mapdraw";
-import { feed, owe } from "./feed";
-import { later } from "./vfx";
+import { feed, heroChest, owe } from "./feed";
+import { calm, later } from "./vfx";
 import { journal, perilOpen, kitOpen } from "./feats";
 import {
   bagPanel,
-  charmToast,
   facePicker,
   foePanel,
   handPicker,
   howPanel,
   kitPanel,
   perilPanel,
-  potionToast,
   restPanel,
   rewardPanel,
   shopPanel,
@@ -58,9 +57,6 @@ let hold = false;
 let seconds = 0;
 let endedAt = -1e9;
 let shownFight: unknown = null;
-/** Potion slot tapped once: a second tap drinks it. */
-let armed = -1;
-let armedTimer = 0;
 let recorded: { r: Run; res: Result } | null = null;
 
 const key = (id: string) => `save:${GAME}:${id}`;
@@ -364,7 +360,51 @@ function after(): void {
 }
 
 function bag(): void {
-  if (run) bagPanel(sh, run, back);
+  openBag(back);
+}
+
+const toFight = (): void => {
+  hidePanel(sh);
+  kick();
+};
+
+/** The inventory, with Drink and Discard wired to this run. */
+function openBag(onBack: () => void, pick?: { kind: "potion" | "charm"; i: number }): void {
+  const r = run;
+  if (!r) return;
+  bagPanel(
+    sh,
+    r,
+    onBack,
+    {
+      block: (id) => (r.phase === "fight" && !fightReady() ? "Wait for the roll" : drinkBlock(r, id)),
+      drink: (i) => {
+        closeCard();
+        if (r.phase === "fight" && r.fight) {
+          if (!fightReady()) return toast(sh, "Wait for the roll", 1000);
+          // Back to the fight, then the bottle flies from the belt like a belt tap.
+          onBack();
+          if (canAct()) drink(i);
+          return;
+        }
+        const id = r.potions[i];
+        const before = r.hp;
+        if (!usePotion(r, i, [])) return toast(sh, "Not now", 1000);
+        tone(720, 0.15, { type: "sine", vol: 0.18 });
+        toast(sh, `${POTIONS.find((x) => x.id === id)?.name ?? "Potion"}: HP ${before} to ${r.hp}`, 1800);
+        persist();
+        openBag(onBack);
+      },
+      drop: (i) => {
+        // Slots shift after a discard, so a card left open would point at another potion.
+        closeCard();
+        r.potions.splice(i, 1);
+        persist();
+        openBag(onBack);
+      },
+    },
+    pick,
+  );
 }
 
 /** Map tap: the first tap selects a room, a second tap (or Go) walks there. */
@@ -540,7 +580,7 @@ const setLive = bindPause(sh, () => {
     title: "Paused",
     actions: [
       { label: "Resume", primary: true, onClick: resumeFight },
-      { label: "Inventory", onClick: () => bagPanel(sh, r, resumeFight) },
+      { label: "Inventory", onClick: () => openBag(resumeFight) },
       { label: "How to play", onClick: () => howPanel(sh, resumeFight) },
       { label: "New Game", sub: "Overwrites the saved run", onClick: () => { persist(); live = false; play(mode); } },
       { label: "Menu", onClick: () => { persist(); showMenu(); } },
@@ -557,8 +597,12 @@ setInterval(() => {
 
 // ---- Fight actions ----
 function canAct(): boolean {
-  // Dice still tumbling show the wrong faces, so wait until they land.
-  return !!run && live && !hold && run.phase === "fight" && !!run.fight && !panelOpen(sh) && !A.roll.some((t) => t > 0);
+  return !panelOpen(sh) && fightReady();
+}
+
+/** The fight takes input: no foe turn playing, and no dice still tumbling (they show the wrong faces). */
+function fightReady(): boolean {
+  return !!run && live && !hold && run.phase === "fight" && !!run.fight && !A.roll.some((t) => t > 0) && !flying();
 }
 
 function hold1(i: number): void {
@@ -662,33 +706,54 @@ function sound(e: Ev): void {
   else if (e.t === "dead") noise(0.6, 0.3, 500);
 }
 
-function tapPotion(i: number): void {
+/** Tapping a belt item opens its card; tapping the same potion again drinks it. */
+function tapItem(kind: "potion" | "charm", i: number): void {
   const r = run;
   if (!r || !canAct()) return;
-  const id = r.potions[i];
+  const id = kind === "potion" ? r.potions[i] : r.charms[i];
   if (!id) return;
-  if (armed !== i) {
-    armed = i;
-    potionToast(sh, id, " · Tap again to drink");
-    clearTimeout(armedTimer);
-    armedTimer = window.setTimeout(() => (armed = -1), 2600);
-    return;
-  }
-  drink(i);
+  if (kind === "potion" && cardOpen("potion", i)) return drink(i);
+  if (cardOpen(kind, i)) return closeCard();
+  openCard(kind, i);
+  tone(kind === "potion" ? 880 : 1040, 0.05, { type: "triangle", vol: 0.08 });
+  kick();
+  // After kick, whose fight summary would otherwise replace it at once.
+  const item = kind === "potion" ? POTIONS.find((x) => x.id === id) : CHARMS.find((x) => x.id === id);
+  if (item) sr.textContent = `${item.name}: ${item.text}${kind === "potion" ? " Tap Drink to use it." : ""}`;
 }
 
 function drink(i: number): void {
   const r = run;
   if (!r || !canAct()) return;
-  armed = -1;
+  const id = r.potions[i];
+  if (!id) return;
+  const why = drinkBlock(r, id);
+  if (why) {
+    toast(sh, why, 1000);
+    return;
+  }
+  const before = r.hp;
+  const foeBefore = r.fight?.foe.hp ?? 0;
   const ev: Ev[] = [];
   if (!usePotion(r, i, ev)) {
     toast(sh, "Not now", 1000);
     return;
   }
-  feed(r, ev);
+  closeCard();
+  // The bottle flies from the belt to the hero; its effect lands on arrival.
+  const [px, py, ps] = potionRect(i);
+  const [hx, hy] = heroChest();
+  if (!calm()) {
+    launch(id, px + ps / 2, py + ps / 2, hx, hy);
+    // Bars hold until this bottle lands. A bottle still in the air keeps the bars it already holds.
+    const shown = { h: A.heroShow, f: A.foeShow };
+    owe(ev, foeBefore, r.fight?.foe.max ?? 1, before, r.max);
+    if (shown.h != null) A.heroShow = shown.h;
+    if (shown.f != null) A.foeShow = shown.f;
+  }
+  feed(r, ev, undefined, calm() ? 0 : 0.3);
   tone(520, 0.08, { type: "sine", vol: 0.18 });
-  tone(780, 0.12, { type: "sine", vol: 0.15 });
+  later(calm() ? 0 : 0.3, () => tone(780, 0.12, { type: "sine", vol: 0.15 }));
   persist();
   kick();
 }
@@ -703,21 +768,31 @@ pointer(sh.canvas, {
       const m = mapHit(r, x, y);
       if (m?.k === "node") mapTap(m.i);
       else if (m?.k === "go" && M.sel >= 0) walkTo(M.sel);
-      else if (m?.k === "stats") bagPanel(sh, r, back);
+      else if (m?.k === "stats") openBag(back);
       return;
     }
     if (!r || !canAct()) return;
+    if (card.kind) {
+      const c = cardHit(x, y);
+      if (c === "use") return drink(card.i);
+      if (c === "inside") return;
+      const t0 = hitTest(r, x, y);
+      const same = t0 && (t0.k === "potion" || t0.k === "charm") && cardOpen(t0.k, t0.i);
+      // A tap away puts the card back first; tapping the open potion again still drinks.
+      if (!same) {
+        closeCard();
+        kick();
+        if (c === "close" || !t0 || (t0.k !== "potion" && t0.k !== "charm")) return;
+      }
+    }
     const t = hitTest(r, x, y);
     if (!t) return;
     if (t.k === "die") hold1(t.i);
     else if (t.k === "reroll") doReroll();
     else if (t.k === "strike") doStrike();
-    else if (t.k === "potion") tapPotion(t.i);
-    else if (t.k === "charm") {
-      const id = r.charms[t.i];
-      if (id) charmToast(sh, id);
-    } else if (t.k === "foe") foePanel(sh, r, () => { hidePanel(sh); kick(); });
-    else if (t.k === "stats") bagPanel(sh, r, () => { hidePanel(sh); kick(); });
+    else if (t.k === "potion" || t.k === "charm") tapItem(t.k, t.i);
+    else if (t.k === "foe") foePanel(sh, r, () => { hidePanel(sh); kick(); });
+    else if (t.k === "stats") openBag(toFight);
   },
 });
 
@@ -766,6 +841,11 @@ window.addEventListener("keydown", (e) => {
   if (e.code === "Space" || e.code === "Enter") e.preventDefault();
   if (run.phase === "doors" && e.code.startsWith("Arrow")) e.preventDefault();
   if (e.repeat) return;
+  // Any fight key puts an open item card away first.
+  if (card.kind) {
+    closeCard();
+    kick();
+  }
   if (run.phase === "doors") {
     const reach = nextNodes(run);
     const n = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
@@ -780,7 +860,7 @@ window.addEventListener("keydown", (e) => {
       strikeKey = e.code;
       walkTo(M.sel >= 0 ? M.sel : reach.length === 1 ? reach[0]! : -1);
     }
-    else if (e.code === "KeyB") bagPanel(sh, run, back);
+    else if (e.code === "KeyB") openBag(back);
     return;
   }
   const d = /^(?:Digit|Numpad)([1-6])$/.exec(e.code);
@@ -793,7 +873,7 @@ window.addEventListener("keydown", (e) => {
   else if (e.code === "KeyQ") drink(0);
   else if (e.code === "KeyW") drink(1);
   else if (e.code === "KeyE") drink(2);
-  else if (e.code === "KeyB" && canAct()) bagPanel(sh, run, () => { hidePanel(sh); kick(); });
+  else if (e.code === "KeyB" && canAct()) openBag(toFight);
   else if (e.code === "KeyI" && canAct()) foePanel(sh, run, () => { hidePanel(sh); kick(); });
 });
 

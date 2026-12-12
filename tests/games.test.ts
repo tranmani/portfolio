@@ -9,6 +9,9 @@ import { gridFor, makeStage } from "../src/games/brickwild/levels";
 import { newRun } from "../src/games/deepwell/logic";
 import { newWorld, step as simStep } from "../src/games/lantern-night/sim";
 import { bounce, faceRing } from "../src/games/rollbound/dice";
+import { ART_IDS } from "../src/games/rollbound/itemart";
+import { drinkBlock } from "../src/games/rollbound/itemcard";
+import { CHARMS as RB_CHARMS, POTIONS as RB_POTIONS } from "../src/games/rollbound/content";
 import { bestScore as rbBestScore, enter as rbEnter, ensureMap as rbEnsureMap, nextNodes as rbNext, newRun as rbNewRun, reroll as rbReroll, toggleHold as rbToggleHold, type Run as RbRun } from "../src/games/rollbound/logic";
 import { playOn, playRun } from "./rollbound-bot";
 import { makeMap } from "../src/games/rollbound/map";
@@ -302,6 +305,21 @@ describe("leaderboard names", () => {
     expect(findEntry(board, "mine", 0)).toBe(1);
     expect(findEntry(board, undefined, 2)).toBe(2);
     expect(findEntry(board, "gone", 0)).toBe(-1);
+  });
+});
+
+describe("rollbound items", () => {
+  it("draws a picture for every relic and potion", () => {
+    expect(RB_CHARMS.map((c) => c.id).filter((id) => !ART_IDS.charm.includes(id))).toEqual([]);
+    expect(RB_POTIONS.map((p) => p.id).filter((id) => !ART_IDS.potion.includes(id))).toEqual([]);
+  });
+  it("only blocks a drink that would do nothing", () => {
+    const r = rbNewRun(5, "wanderer", 0);
+    r.hp = r.max;
+    expect(drinkBlock(r, "heal")).toBe("HP full");
+    r.hp = r.max - 5;
+    expect(drinkBlock(r, "heal")).toBeNull();
+    expect(drinkBlock(r, "iron")).toBe("Fights only");
   });
 });
 

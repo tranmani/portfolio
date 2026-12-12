@@ -324,8 +324,12 @@ export function showPanel(sh: Shell, o: PanelOpts): void {
   sh.panel.setAttribute("aria-labelledby", id);
   sh.overlay.hidden = false;
   sh.panel.scrollTop = 0;
+  // A held key repeats native clicks: a rebuilt panel must not take a second buy or drink from one press.
+  sh.panel.onkeydown = (e) => {
+    if (e.repeat && (e.key === "Enter" || e.key === " ") && e.target instanceof HTMLButtonElement) e.preventDefault();
+  };
   if (quiet) return;
-  const first = sh.panel.querySelector<HTMLButtonElement>(".gx-primary, .gx-act");
+  const first = sh.panel.querySelector<HTMLButtonElement>(".gx-primary:not(:disabled, [data-nofocus]), .gx-act:not(:disabled, [data-nofocus])");
   const box = sh.panel.getBoundingClientRect();
   const r = first?.getBoundingClientRect();
   if (first && r && r.bottom <= box.bottom) first.focus({ preventScroll: true });

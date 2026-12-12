@@ -6,7 +6,9 @@
  */
 import { Fx, glowSprite } from "../core/fx";
 import { roundRect, type View } from "../core/canvas";
-import { CHARMS, POTIONS, handById, modInfo, type Intent } from "./content";
+import { handById, modInfo, type Intent } from "./content";
+import { itemCanvas } from "./itemart";
+import { card, cardOpen, drawCard, drawFlight, resetCard, stepCard } from "./itemcard";
 import { bestScore, intentOf, potionSlots, actName, type Run } from "./logic";
 import { INK, drawFoe, foeShadow, foeTop, shade, softFill } from "./foes";
 import { drawHero } from "./hero";
@@ -168,6 +170,7 @@ export function resetAnim(): void {
   A.stage = false;
   A.foeShow = A.heroShow = null;
   A.roll = [];
+  resetCard();
   A.rollLen = [];
   A.flash = [];
   A.land = [];
@@ -229,8 +232,9 @@ export function tick(dt: number, r: Run | null): boolean {
     A.nextBlink = 2 + Math.random() * 3;
   }
   A.blink = Math.max(0, A.blink - dt);
+  const carding = stepCard(dt);
   // A fight on screen keeps idling (breathing foe, blinking eyes) at full rate.
-  return !!r && (r.phase === "fight" || r.phase === "doors" || (A.die > 0 && A.die < 1) || (A.heroDie > 0 && A.heroDie < 1) || fx.busy || vfxBusy());
+  return !!r && (r.phase === "fight" || r.phase === "doors" || (A.die > 0 && A.die < 1) || (A.heroDie > 0 && A.heroDie < 1) || fx.busy || vfxBusy() || carding);
 }
 
 export function dieRect(i: number, n: number): [number, number, number] {
@@ -250,13 +254,13 @@ export type Hit = { k: "die"; i: number } | { k: "reroll" } | { k: "strike" } | 
 
 const inR = (x: number, y: number, r: [number, number, number, number], pad = 0) => x >= r[0] - pad && x <= r[0] + r[2] + pad && y >= r[1] - pad && y <= r[1] + r[3] + pad;
 
-function potionRect(i: number): [number, number, number, number] {
+export function potionRect(i: number): [number, number, number, number] {
   const s = 30;
   return [L.w - L.pad - (3 - i) * (s + 6) + 6, 33, s, s - 2];
 }
 
 /** Charm belt slot; a full belt on a narrow screen packs tighter to leave room for the counter. */
-function charmRect(i: number, n: number): [number, number, number, number] {
+export function charmRect(i: number, n: number): [number, number, number, number] {
   const belt = potionRect(0)[0] - L.pad - 84;
   const step = Math.max(18, Math.min(30, belt / Math.max(1, n)));
   const s = step - 4;
@@ -417,35 +421,32 @@ function hud(c: CanvasRenderingContext2D, r: Run): void {
   const left = lastCharm[0] + lastCharm[2] + 4;
   const right = potionRect(0)[0] - 6;
   text(c, `${actName(r)} · ${Math.min(r.room + 1, ROOMS_PER_ACT)}/${ROOMS_PER_ACT}`, (left + right) / 2, 49, right - left < 100 ? 10 : 11, "#b9ad94", "center", 700);
-  // Charms on the left, potions on the right.
+  // Charms on the left, potions on the right: the same pictures as the inventory.
   r.charms.forEach((id, i) => {
-    const ch = CHARMS.find((x) => x.id === id);
-    if (!ch) return;
     const [cx, cy, s] = charmRect(i, r.charms.length);
-    c.fillStyle = ch.color;
-    c.beginPath();
-    c.arc(cx + s / 2, cy + s / 2, s / 2, 0, Math.PI * 2);
-    c.fill();
-    c.strokeStyle = INK;
-    c.lineWidth = 2;
-    c.stroke();
-    text(c, ch.mark, cx + s / 2, cy + s / 2 + 0.5, ch.mark.length > 2 || s < 22 ? 8 : 11, INK, "center", 900);
+    const on = cardOpen("charm", i);
+    c.drawImage(itemCanvas("charm", id, s + 4, true), cx - 2, cy - 2 - (on ? 2 : 0), s + 4, s + 4);
   });
   for (let i = 0; i < potionSlots(r); i++) {
     const [px, py, s, h] = potionRect(i);
     const id = r.potions[i];
-    const p = id ? POTIONS.find((x) => x.id === id) : null;
-    c.strokeStyle = p ? INK : "rgba(255,255,255,0.18)";
-    c.lineWidth = 2;
-    c.fillStyle = p ? p.color : "rgba(255,255,255,0.04)";
-    c.beginPath();
-    c.arc(px + s / 2, py + h * 0.6, s * 0.36, 0, Math.PI * 2);
-    c.fill();
-    c.stroke();
-    c.beginPath();
-    c.rect(px + s * 0.38, py + 1, s * 0.24, h * 0.3);
-    c.fill();
-    c.stroke();
+    if (!id) {
+      c.strokeStyle = "rgba(255,255,255,0.18)";
+      c.lineWidth = 1.5;
+      c.setLineDash([3, 3]);
+      roundRect(c, px + 1, py + 1, s - 2, h - 2, 7);
+      c.stroke();
+      c.setLineDash([]);
+      continue;
+    }
+    const on = cardOpen("potion", i);
+    const bob = on ? -3 : 0;
+    if (on) {
+      c.fillStyle = "rgba(255,230,140,0.22)";
+      roundRect(c, px - 2, py - 3, s + 4, h + 6, 9);
+      c.fill();
+    }
+    c.drawImage(itemCanvas("potion", id, s + 2), px - 1, py - 1 + bob, s + 2, s + 2);
   }
 }
 
@@ -949,10 +950,13 @@ export function draw(c: CanvasRenderingContext2D, r: Run | null): void {
     if (!A.frozen) previewLine(c, r);
     trayAndButtons(c, r);
   }
+  // Above the tray: the card takes taps first, so it must also be what shows.
+  if (card.kind) drawCard(c, r, card.kind === "potion" ? potionRect(card.i) : charmRect(card.i, r.charms.length), L.w, L.pad);
   if (A.hurt > 0) {
     c.fillStyle = `rgba(220,40,60,${(A.hurt / 0.35) * 0.18})`;
     c.fillRect(0, 0, L.w, L.h);
   }
+  drawFlight(c);
   fx.draw(c, FONT);
   drawBanners(c, sceneCx(), FONT);
 }

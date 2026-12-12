@@ -73,7 +73,7 @@ function heroLabelX(x: number, label: string, size: number): number {
 }
 
 const heroHead = (): [number, number] => [L.heroX, L.foeY - L.heroR * 2.1];
-const heroChest = (): [number, number] => [L.heroX, L.foeY - L.heroR * 1.2];
+export const heroChest = (): [number, number] => [L.heroX, L.foeY - L.heroR * 1.2];
 const foeChest = (): [number, number] => [L.foeX, L.foeY - L.foeR * 1.1];
 
 /**
@@ -81,8 +81,8 @@ const foeChest = (): [number, number] => [L.foeX, L.foeY - L.foeR * 1.1];
  * swing that lands a beat later; anything it causes (burn, kill, gold) waits
  * for the impact, and each enemy hit lands in turn.
  */
-export function feed(r: Run, ev: Ev[], play: Beat = quiet): number {
-  let d = 0;
+export function feed(r: Run, ev: Ev[], play: Beat = quiet, start = 0): number {
+  let d = start;
   for (const e of ev) {
     if (e.t === "roll") {
       // The roll starts now (so no tap can slip in), but tumbles until the hits have landed.
