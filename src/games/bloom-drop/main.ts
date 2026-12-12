@@ -27,11 +27,11 @@ import {
   find,
   sprout,
   weedEvery,
-  WEED,
 } from "./logic";
 import { Journal } from "../core/journal";
 import { Fx } from "../core/fx";
-import { backdrop, flower, loadArt, weed } from "./paint";
+import { backdrop, loadArt } from "./paint";
+import { PAL, T, drawTile } from "./tiles";
 import { FEATS, RECORDS, type Ctx } from "./feats";
 
 /**
@@ -46,6 +46,8 @@ interface Tools {
   undo: number;
   swap: number;
   shovel: number;
+  /** Column Swap: two columns trade places. Rare, earned only by big blooms and long chains. */
+  shift: number;
 }
 interface Snap {
   board: number[][];
@@ -75,7 +77,6 @@ interface Saved extends Snap {
   hist?: Snap[];
 }
 
-const PAL = ["#f4b6a0", "#f6d77d", "#9fd49a", "#8cc7d6", "#c6a4e3", "#f29bb4", "#f0a24b", "#5fb58a", "#5a9bd8", "#9b7ad6", "#e0607e", "#d49a22", "#2f8f6f", "#3a6fc0", "#7b4cc0", "#c43b5c"];
 const ZEN_UNDO = 99;
 
 let mode: Mode = info.modes[0]!;
@@ -97,7 +98,7 @@ let next = 1;
 let score = 0;
 let topE = 0;
 let drops = 0;
-let tools: Tools = { undo: 0, swap: 0, shovel: 0 };
+let tools: Tools = { undo: 0, swap: 0, shovel: 0, shift: 0 };
 let st: Stats = noStats();
 const journal = new Journal<Ctx>(GAME, FEATS, RECORDS);
 let history: Snap[] = [];
@@ -107,6 +108,8 @@ let live = false;
 let busy = false;
 let aim = 2;
 let shovelMode = false;
+/** Column Swap picking: -2 off, -1 waiting for the first column, else the first column picked. */
+let shiftFrom = -2;
 let seconds = 0;
 let runDate = todayKey();
 let shownScore = 0;
@@ -157,9 +160,9 @@ function layout(v: View): void {
   L.hud = hud;
   L.by = Math.round(hud + cell * 1.1 + Math.max(0, (availH - cell * (ROWS + 1.1)) / 2));
   L.toolY = v.h - L.toolH - 6;
-  const tw = Math.min(110, (v.w - 32) / 3);
-  const tx = (v.w - tw * 3 - 16) / 2;
-  L.tools = (["undo", "swap", "shovel"] as const).map((k, i) => ({ k, x: tx + i * (tw + 8), w: tw }));
+  const tw = Math.min(110, (v.w - 40) / 4);
+  const tx = (v.w - tw * 4 - 24) / 2;
+  L.tools = (["undo", "swap", "shovel", "shift"] as const).map((k, i) => ({ k, x: tx + i * (tw + 8), w: tw }));
   loop.wake();
 }
 
@@ -177,7 +180,7 @@ function fresh(m: Mode): void {
   topE = 3;
   drops = 0;
   seconds = 0;
-  tools = m.id === "zen" ? { undo: ZEN_UNDO, swap: 3, shovel: 2 } : m.id === "wild" ? { undo: 2, swap: 2, shovel: 2 } : { undo: 2, swap: 2, shovel: 1 };
+  tools = m.id === "zen" ? { undo: ZEN_UNDO, swap: 3, shovel: 2, shift: 1 } : m.id === "wild" ? { undo: 2, swap: 2, shovel: 2, shift: 0 } : { undo: 2, swap: 2, shovel: 1, shift: 0 };
   st = noStats();
   journal.add("games");
   history = [];
@@ -194,6 +197,7 @@ function start(): void {
   live = true;
   busy = false;
   shovelMode = false;
+  shiftFrom = -2;
   hidePanel(sh);
   setLive(true);
   focusStage(sh);
@@ -217,7 +221,8 @@ function restore(s: Snap): void {
   topE = s.top;
   rng.s = s.rng;
   drops = s.drops;
-  tools = { ...s.tools };
+  // Saves from before Column Swap have no shift count.
+  tools = { ...s.tools, shift: s.tools.shift ?? 0 };
   st = { ...noStats(), ...s.st };
   disp.clear();
 }
@@ -411,6 +416,7 @@ function runChainStep(): void {
   if (chainN >= 2) fx.text(L.w / 2, L.by + L.cell * 1.2, `Chain x${chainN}`, "#c43b5c", chainN > 3 ? 28 : 22, 0.9);
   if (chainN === 3) toast(sh, "Combo!", 900);
   if (chainN === 5) toast(sh, "Mega combo!", 1100);
+  if (chainN === 6) earnShift("Chain x6");
   chainN++;
   chainLive = res.next;
   chainTimer = 0.17;
@@ -422,12 +428,15 @@ function settle(): void {
   if (m > topE) {
     const reward = m >= 6 ? (["shovel", "undo", "swap"] as const)[m % 3]! : null;
     topE = m;
+    // One toast names every reward, so the rare Column Swap is not hidden behind the bloom message.
+    const gifts: string[] = [];
     if (reward && mode.id !== "zen") {
       tools[reward]++;
-      toast(sh, `${label(m)} bloomed! +1 ${reward}`, 1800);
-      chime(523, 3);
-    } else if (m >= 7) {
-      toast(sh, `${label(m)} bloomed!`, 1400);
+      gifts.push(`+1 ${reward}`);
+    }
+    if (m >= 8 && earnShift("", false)) gifts.push("+1 Column Swap");
+    if (gifts.length || m >= 7) {
+      toast(sh, `${label(m)} bloomed!${gifts.length ? ` ${gifts.join(", ")}` : ""}`, gifts.length > 1 ? 2400 : 1800);
       chime(523, 3);
     }
   }
@@ -456,9 +465,22 @@ function settle(): void {
   if (!quiet) checkStuck();
 }
 
+/** Grants a Column Swap, up to two held (three in Zen), with a fanfare so the rare moment lands. */
+/** Grants a Column Swap if there is room; `say` false leaves the toast to the caller. */
+function earnShift(why: string, say = true): boolean {
+  if (tools.shift >= (mode.id === "zen" ? 3 : 2)) return false;
+  tools.shift++;
+  if (quiet) return true;
+  if (say) toast(sh, `${why}! +1 Column Swap`, 2200);
+  chime(659, 4);
+  const t = L.tools.find((b) => b.k === "shift");
+  if (t) fx.ring(t.x + t.w / 2, L.toolY + L.toolH / 2, "#c6a4e3", t.w * 0.8, 0.7, 4);
+  return true;
+}
+
 function checkStuck(): void {
   if (!stuck(board, cur)) return;
-  if (tools.shovel > 0 || tools.undo > 0 || tools.swap > 0) offerRescue();
+  if (tools.shovel > 0 || tools.undo > 0 || tools.swap > 0 || tools.shift > 0) offerRescue();
   else finish();
 }
 
@@ -467,6 +489,7 @@ function offerRescue(): void {
   if (tools.shovel > 0) acts.push({ label: `Hammer: remove a tile (${tools.shovel} left)`, primary: true, onClick: () => { hidePanel(sh); useTool("shovel"); } });
   if (tools.undo > 0) acts.push({ label: `Undo last move (${tools.undo === ZEN_UNDO ? "free" : `${tools.undo} left`})`, onClick: () => { hidePanel(sh); useTool("undo"); } });
   if (tools.swap > 0 && canSwapHelp()) acts.push({ label: `Swap with next tile (${tools.swap} left)`, onClick: () => { hidePanel(sh); useTool("swap"); } });
+  if (tools.shift > 0) acts.push({ label: `Column Swap: trade two columns (${tools.shift} left)`, onClick: () => { hidePanel(sh); useTool("shift"); } });
   acts.push({ label: "End game", onClick: finish });
   showPanel(sh, { kicker: mode.label, title: "No space left!", body: [], actions: acts });
 }
@@ -477,8 +500,18 @@ function canSwapHelp(): boolean {
 
 function useTool(k: keyof Tools): void {
   if (!live || busy) return;
+  // An empty tool leaves an armed Column Swap as it was.
   if (tools[k] <= 0) {
-    toast(sh, k === "undo" ? "No undos left. Make a bigger tile to earn one." : `No ${k === "shovel" ? "hammers" : `${k}s`} left. Make a bigger tile to earn one.`);
+    toast(sh, k === "shift" ? "No Column Swaps. A new 256 or a chain of six earns one." : k === "undo" ? "No undos left. Make a bigger tile to earn one." : `No ${k === "shovel" ? "hammers" : `${k}s`} left. Make a bigger tile to earn one.`);
+    return;
+  }
+  if (k !== "shift" && shiftFrom > -2) shiftFrom = -2;
+  if (k === "shift") {
+    if (shiftFrom > -2) return cancelShift();
+    shovelMode = false;
+    shiftFrom = -1;
+    toast(sh, lastKey ? "Aim at a column, press Enter, then pick the second" : "Tap two columns to swap them", 1600);
+    loop.wake();
     return;
   }
   if (k === "undo") {
@@ -511,6 +544,49 @@ function useTool(k: keyof Tools): void {
   loop.wake();
   if (!stuck(board, cur)) return;
   settle();
+}
+
+function cancelShift(): void {
+  shiftFrom = -2;
+  toast(sh, "Column Swap cancelled", 1000);
+  loop.wake();
+  checkStuck();
+}
+
+/** First tap marks a column, a second tap on another column swaps the two; the same column again cancels. */
+function pickShift(c: number): void {
+  if (shiftFrom < 0) {
+    shiftFrom = c;
+    tone(520, 0.06, { type: "triangle", vol: 0.1 });
+    loop.wake();
+    return;
+  }
+  if (c === shiftFrom) return cancelShift();
+  const a = shiftFrom;
+  pushHistory();
+  [board[a], board[c]] = [board[c]!, board[a]!];
+  // The stacks hop up and slide across; update() eases them into their new beds.
+  for (const t of [...board[a]!, ...board[c]!]) {
+    const d = disp.get(t.id);
+    if (d) {
+      d.y -= L.cell * 0.6;
+      d.s = 1.12;
+    }
+  }
+  tools.shift--;
+  st.used++;
+  shiftFrom = -2;
+  tone(392, 0.12, { to: 784, type: "triangle", vol: 0.14 });
+  noise(0.2, 0.08, 2200);
+  buzz([10, 40, 10]);
+  fx.ring(cellX(a) + L.cell / 2, L.by + (L.cell * ROWS) / 2, "#c6a4e3", L.cell, 0.5, 3);
+  fx.ring(cellX(c) + L.cell / 2, L.by + (L.cell * ROWS) / 2, "#c6a4e3", L.cell, 0.5, 3);
+  // Resolve in board order, left column first, so the tap order never changes the result.
+  chainLive = [...board[Math.min(a, c)]!, ...board[Math.max(a, c)]!];
+  chainN = 1;
+  chainTimer = 0.3;
+  busy = true;
+  loop.wake();
 }
 
 /** Puts the shovel away. On a full board the rescue panel comes back, so the run never strands. */
@@ -578,6 +654,7 @@ pointer(sh.canvas, {
       if (t) useTool(t.k);
       return;
     }
+    if (shiftFrom > -2) return pickShift(colAt(x));
     if (shovelMode) {
       const c = Math.floor((x - L.bx) / L.cell);
       const r = ROWS - 1 - Math.floor((y - L.by) / L.cell);
@@ -592,8 +669,33 @@ pointer(sh.canvas, {
 /** True while the player is using the keyboard, so hints name keys instead of taps. */
 let lastKey = false;
 window.addEventListener("pointerdown", () => (lastKey = false), { capture: true, passive: true });
+// Escape first backs out of an armed tool; only then does it reach the pause handler.
+window.addEventListener(
+  "keydown",
+  (e) => {
+    if (e.key !== "Escape" || !live || panelOpen(sh) || (shiftFrom === -2 && !shovelMode)) return;
+    if (shiftFrom > -2) cancelShift();
+    else putAway();
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    loop.wake();
+  },
+  { capture: true },
+);
+
+/** Keys a tool just used: their auto-repeats are swallowed until each is let go, so a held Enter never drops a seed. */
+const held = new Set<string>();
+window.addEventListener("keyup", (e) => {
+  held.delete(e.key);
+});
+window.addEventListener("blur", () => held.clear());
+
 window.addEventListener("keydown", (e) => {
   if (!e.metaKey && !e.ctrlKey && !e.altKey) lastKey = true;
+  if (e.repeat && held.has(e.key)) {
+    e.preventDefault();
+    return;
+  }
   if (!live || panelOpen(sh) || e.metaKey || e.ctrlKey || e.altKey || forControl(e)) return;
   const k = e.key;
   if (shovelMode && (k === " " || k === "Enter" || k === "ArrowDown" || k === "Escape" || (k >= "1" && k <= "5"))) {
@@ -602,8 +704,17 @@ window.addEventListener("keydown", (e) => {
     const top = board[aim]!.length - 1;
     if (k !== "Escape" && top >= 0) dig(aim, top);
     else putAway();
+    held.add(k);
     e.preventDefault();
     loop.wake();
+    return;
+  }
+  if (shiftFrom > -2 && (k === " " || k === "Enter" || k === "ArrowDown" || k === "Escape" || (k >= "1" && k <= "5"))) {
+    if (k >= "1" && k <= "5") aim = Number(k) - 1;
+    if (k === "Escape") cancelShift();
+    else pickShift(aim);
+    held.add(k);
+    e.preventDefault();
     return;
   }
   if (k === "ArrowLeft" || k === "a") aim = Math.max(0, aim - 1);
@@ -614,7 +725,11 @@ window.addEventListener("keydown", (e) => {
     playAt(aim);
   } else if (k === "u" || k === "z") useTool("undo");
   else if (k === "x") useTool("swap");
-  else if (k === "s") useTool("shovel");
+  else if (k === "s" || k === "c") {
+    // Holding the key must not arm and disarm the tool on every repeat.
+    useTool(k === "s" ? "shovel" : "shift");
+    held.add(k);
+  }
   else return;
   e.preventDefault();
   loop.wake();
@@ -680,131 +795,11 @@ function settled(): boolean {
   return true;
 }
 
-function ink(hex: string): string {
-  const n = parseInt(hex.slice(1), 16);
-  const l = 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255);
-  return l > 150 ? "#3a2f2a" : "#ffffff";
-}
-
-/** A painted flower on a soft round bed in its tier colour, with its value on a small tag. */
-function paintedTile(c: CanvasRenderingContext2D, art: HTMLCanvasElement, e: number, fill: string, cx: number, cy: number, sz: number, sway: number): void {
-  c.fillStyle = "rgba(60,40,30,0.16)";
-  roundRect(c, cx - sz / 2, cy - sz / 2 + 3, sz, sz, sz * 0.3);
-  c.fill();
-  c.fillStyle = fill;
-  c.globalAlpha *= 0.55;
-  roundRect(c, cx - sz / 2, cy - sz / 2, sz, sz, sz * 0.3);
-  c.fill();
-  c.globalAlpha /= 0.55;
-  if (e >= 10) {
-    // The rarest blooms shine.
-    c.save();
-    c.globalCompositeOperation = "lighter";
-    c.globalAlpha *= 0.25 + 0.1 * Math.sin(clock * 3 + e);
-    c.fillStyle = "#fff1b8";
-    roundRect(c, cx - sz / 2, cy - sz / 2, sz, sz, sz * 0.3);
-    c.fill();
-    c.restore();
-  }
-  const h = sz * 1.05;
-  const w = (art.width / art.height) * h;
-  c.save();
-  c.translate(cx, cy + sz * 0.45);
-  c.rotate(sway * 0.06);
-  c.drawImage(art, -w / 2, -h, w, h);
-  c.restore();
-  const t = label(e);
-  const fs = Math.round(sz * (t.length > 3 ? 0.2 : 0.24));
-  c.font = `900 ${fs}px Nunito, system-ui, sans-serif`;
-  const tw = c.measureText(t).width + fs * 0.7;
-  c.fillStyle = "rgba(255,250,242,0.92)";
-  roundRect(c, cx + sz / 2 - tw - 2, cy + sz / 2 - fs * 1.25 - 2, tw, fs * 1.25, fs * 0.6);
-  c.fill();
-  c.fillStyle = "#3a2f2a";
-  c.textAlign = "center";
-  c.textBaseline = "middle";
-  c.fillText(t, cx + sz / 2 - tw / 2 - 2, cy + sz / 2 - fs * 0.62 - 2);
-}
-
-function drawTile(c: CanvasRenderingContext2D, e: number, x: number, y: number, s: number, alpha = 1, sway = 0): void {
-  const size = L.cell - 6;
-  const sz = size * s;
-  const cx = x + L.cell / 2;
-  const cy = y + L.cell / 2;
-  c.globalAlpha = alpha;
-  if (e === WEED) {
-    const art = weed(sz * view.dpr);
-    if (art) {
-      c.fillStyle = "rgba(40,50,30,0.3)";
-      roundRect(c, cx - sz / 2, cy - sz / 2, sz, sz, sz * 0.2);
-      c.fill();
-      c.drawImage(art, cx - sz / 2, cy - sz / 2, sz, sz);
-    } else drawWeed(c, cx, cy, sz);
-    c.globalAlpha = 1;
-    return;
-  }
-  const fill = PAL[(e - 1) % PAL.length]!;
-  const art = flower(e, sz * 1.05 * view.dpr);
-  if (art) {
-    paintedTile(c, art, e, fill, cx, cy, sz, sway);
-    c.globalAlpha = 1;
-    return;
-  }
-  c.fillStyle = "rgba(60,40,30,0.18)";
-  roundRect(c, cx - sz / 2, cy - sz / 2 + 3, sz, sz, sz * 0.24);
-  c.fill();
-  c.fillStyle = fill;
-  roundRect(c, cx - sz / 2, cy - sz / 2, sz, sz, sz * 0.24);
-  c.fill();
-  c.fillStyle = "rgba(255,255,255,0.28)";
-  roundRect(c, cx - sz / 2 + 3, cy - sz / 2 + 3, sz - 6, sz * 0.36, sz * 0.18);
-  c.fill();
-  if (e >= 7) {
-    // Big blooms grow petals in the corner, one more for each doubling.
-    const petals = Math.min(8, e - 5);
-    c.fillStyle = "rgba(255,255,255,0.75)";
-    for (let i = 0; i < petals; i++) {
-      const a = (i / petals) * Math.PI * 2;
-      c.beginPath();
-      c.arc(cx - sz * 0.3 + Math.cos(a) * sz * 0.07, cy - sz * 0.3 + Math.sin(a) * sz * 0.07, sz * 0.045, 0, Math.PI * 2);
-      c.fill();
-    }
-  }
-  const t = label(e);
-  c.fillStyle = ink(fill);
-  c.font = `800 ${Math.round(sz * (t.length > 3 ? 0.3 : t.length > 2 ? 0.36 : 0.44))}px Nunito, system-ui, sans-serif`;
-  c.textAlign = "center";
-  c.textBaseline = "middle";
-  c.fillText(t, cx, cy + 1);
-  c.globalAlpha = 1;
-}
-
-/** A bramble: dark, thorny and clearly not a seed. */
-function drawWeed(c: CanvasRenderingContext2D, cx: number, cy: number, sz: number): void {
-  c.fillStyle = "rgba(40,50,30,0.25)";
-  roundRect(c, cx - sz / 2, cy - sz / 2 + 3, sz, sz, sz * 0.18);
-  c.fill();
-  c.fillStyle = "#3f5f32";
-  roundRect(c, cx - sz / 2, cy - sz / 2, sz, sz, sz * 0.18);
-  c.fill();
-  c.strokeStyle = "#a7c98a";
-  c.lineWidth = Math.max(1.5, sz * 0.06);
-  c.lineCap = "round";
-  for (let i = 0; i < 3; i++) {
-    const x = cx + (i - 1) * sz * 0.24;
-    c.beginPath();
-    c.moveTo(x, cy + sz * 0.32);
-    c.quadraticCurveTo(x + sz * 0.12 * (i % 2 ? 1 : -1), cy, x, cy - sz * 0.3);
-    c.stroke();
-    c.beginPath();
-    c.moveTo(x, cy - sz * 0.02);
-    c.lineTo(x + sz * 0.1, cy - sz * 0.1);
-    c.stroke();
-  }
-}
-
 function render(): boolean {
   const c = view.ctx;
+  T.cell = L.cell;
+  T.dpr = view.dpr;
+  T.clock = clock;
   if (!backdrop(c, L.w, L.h, view.dpr)) {
     c.fillStyle = "#eef3df";
     c.fillRect(0, 0, L.w, L.h);
@@ -816,12 +811,13 @@ function render(): boolean {
   // Beds
   for (let i = 0; i < COLS; i++) {
     const on = live && i === aim;
-    c.fillStyle = on ? (shovelMode ? "rgba(227,211,184,0.85)" : "rgba(211,226,179,0.85)") : "rgba(223,232,200,0.7)";
+    const picked = shiftFrom >= 0 && i === shiftFrom;
+    c.fillStyle = picked ? "rgba(198,164,227,0.75)" : on ? (shovelMode ? "rgba(227,211,184,0.85)" : shiftFrom > -2 ? "rgba(214,196,236,0.8)" : "rgba(211,226,179,0.85)") : "rgba(223,232,200,0.7)";
     roundRect(c, cellX(i) + 2, L.by - 2, L.cell - 4, L.cell * ROWS + 4, 10);
     c.fill();
   }
-  if (shovelMode) {
-    c.strokeStyle = "#8a6a4a";
+  if (shovelMode || shiftFrom > -2) {
+    c.strokeStyle = shovelMode ? "#8a6a4a" : "#7b4cc0";
     c.lineWidth = 3;
     c.setLineDash([8, 6]);
     roundRect(c, L.bx - 4, L.by - 6, L.cell * COLS + 8, L.cell * ROWS + 12, 12);
@@ -837,7 +833,7 @@ function render(): boolean {
   for (const g of ghosts) drawTile(c, g.e, g.x, g.y, 0.9, Math.max(0, g.a));
 
   // The seed in hand, over the aimed bed, with a guide line.
-  if (live && !busy) {
+  if (live && !busy && shiftFrom === -2) {
     const ok = canDrop(board, aim, cur);
     c.strokeStyle = ok ? "rgba(58,47,42,0.25)" : "rgba(163,67,75,0.5)";
     c.lineWidth = 2;
@@ -896,18 +892,21 @@ function render(): boolean {
   // Tools
   for (const t of L.tools) {
     const n = tools[t.k];
-    const on = (t.k === "shovel" && shovelMode) || false;
-    c.fillStyle = on ? "#2f6d78" : n > 0 ? "#fffaf2" : "#e6e2d6";
+    const on = (t.k === "shovel" && shovelMode) || (t.k === "shift" && shiftFrom > -2);
+    const rare = t.k === "shift" && n > 0;
+    c.fillStyle = on ? (t.k === "shift" ? "#7b4cc0" : "#2f6d78") : rare ? "#f1e6fb" : n > 0 ? "#fffaf2" : "#e6e2d6";
     roundRect(c, t.x, L.toolY, t.w, L.toolH, 14);
     c.fill();
-    c.strokeStyle = "#d8cbb8";
-    c.lineWidth = 1.5;
+    c.strokeStyle = rare ? "#b48ad8" : "#d8cbb8";
+    c.lineWidth = rare ? 2.5 : 1.5;
     c.stroke();
     c.fillStyle = on ? "#ffffff" : n > 0 ? "#3a2f2a" : "#8a7d72";
     c.textAlign = "center";
     c.font = "800 15px Nunito, system-ui, sans-serif";
-    const name = t.k === "undo" ? "Undo" : t.k === "swap" ? "Swap" : "Hammer";
+    const name = t.k === "undo" ? "Undo" : t.k === "swap" ? "Swap" : t.k === "shovel" ? "Hammer" : "Columns";
     c.textBaseline = "middle";
+    const fit = (t.w - 10) / c.measureText(name).width;
+    if (fit < 1) c.font = `800 ${Math.max(11, Math.floor(15 * fit))}px Nunito, system-ui, sans-serif`;
     c.fillText(name, t.x + t.w / 2, L.toolY + L.toolH / 2 - 8);
     c.font = "700 12px Nunito, system-ui, sans-serif";
     c.fillText(n === ZEN_UNDO ? "free" : `${n} left`, t.x + t.w / 2, L.toolY + L.toolH / 2 + 10);
