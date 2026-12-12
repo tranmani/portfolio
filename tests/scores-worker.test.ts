@@ -9,7 +9,9 @@ describe("scores worker", () => {
     const fromCatalog = Object.fromEntries(
       games.map((g) => [g.slug, g.modes.map((m) => m.id).filter((id) => id !== "daily" && !unscored.has(`${g.slug}:${id}`))]),
     );
-    expect(MODES).toEqual(fromCatalog);
+    // Retired games keep their boards: Skyrift was replaced by Worldseed.
+    const retired: Record<string, string[]> = { skyrift: ["run"] };
+    expect(MODES).toEqual({ ...fromCatalog, ...retired });
   });
 
   it("keeps game details and drops anything else", () => {

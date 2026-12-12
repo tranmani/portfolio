@@ -18,6 +18,8 @@ export const MODES = {
   "petal-grid": ["classic", "zen"],
   brickwild: ["run"],
   rollbound: ["run"],
+  worldseed: ["run"],
+  // Skyrift was replaced by Worldseed; kept so its old boards and any open runs still work.
   skyrift: ["run"],
 };
 const GAMES = new Set(Object.keys(MODES));
