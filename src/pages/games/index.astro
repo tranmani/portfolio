@@ -5,6 +5,7 @@ import { games } from "../../games/catalog";
 import { site } from "../../lib/site";
 import { gamePath, libraryFaq, libraryGraph, numberWord, OG_LIBRARY, OG_SIZE } from "../../games/seo";
 import { SCORES_API } from "../../games/core/online";
+import { versioned } from "../../games/assetver";
 import "../../styles/games.css";
 
 /**
@@ -19,7 +20,7 @@ const description = `${Count} free games for your phone or desktop: survival, ro
 const online = SCORES_API !== "";
 const graph = libraryGraph(games, Astro.site!.toString(), title, description, online);
 const faq = libraryFaq(online);
-const share = { src: OG_LIBRARY, alt: `${Count} free browser games by ${site.name}`, ...OG_SIZE };
+const share = { src: versioned(OG_LIBRARY), alt: `${Count} free browser games by ${site.name}`, ...OG_SIZE };
 ---
 
 <Postcards title={title} description={description} schema={graph.extra} image={share} ogType="website" page={graph.page}>

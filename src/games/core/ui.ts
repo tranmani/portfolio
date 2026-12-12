@@ -14,6 +14,8 @@ import { todayKey } from "./rng";
 export interface Shell {
   game: string;
   title: string;
+  /** The menu cover URL, with its content version from the build. */
+  cover: string;
   stage: HTMLElement;
   canvas: HTMLCanvasElement;
   overlay: HTMLElement;
@@ -97,6 +99,7 @@ export function shell(): Shell {
   const sh: Shell = {
     game: root.dataset.game ?? "game",
     title: root.dataset.title ?? "",
+    cover: root.dataset.cover ?? `/games/covers/${root.dataset.game ?? "game"}-s.webp`,
     stage: q<HTMLElement>(".gx-stage"),
     canvas: q<HTMLCanvasElement>(".gx-canvas"),
     overlay: q<HTMLElement>(".gx-overlay"),
@@ -673,7 +676,7 @@ export function menu(sh: Shell, o: MenuOpts): void {
     }
     first = false;
   }
-  showPanel(sh, { hero: `/games/covers/${sh.game}-s.webp`, kicker: "Free, no ads, nothing to buy", title: sh.title, body: [h("p", { class: "gx-blurb" }, o.blurb)], actions: [...actions, ...(o.extra ?? [])] });
+  showPanel(sh, { hero: sh.cover, kicker: "Free, no ads, nothing to buy", title: sh.title, body: [h("p", { class: "gx-blurb" }, o.blurb)], actions: [...actions, ...(o.extra ?? [])] });
 }
 
 function savedChoice(sh: Shell, o: MenuOpts, m: Mode, summary: string): void {

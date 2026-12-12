@@ -6,6 +6,7 @@ import { SCORES_API } from "../games/core/online";
 import { gameFacts, gameFaq, gameGraph, gamePath, gameTitle, listWords, ogImagePath, OG_SIZE, rankedModes } from "../games/seo";
 import { readdirSync } from "node:fs";
 import { publicDir } from "astro:config/server";
+import { versioned } from "../games/assetver";
 import "../styles/games.css";
 import "../styles/game-skins.css";
 
@@ -21,7 +22,7 @@ const { game } = Astro.props;
 const others = games.filter((g) => g.slug !== game.slug);
 // Every picture the game can show, read at build time, so the game can load (and decode) all of
 // it behind the loading screen instead of art popping in mid-run. Menu cover first.
-const cover = `/games/covers/${game.slug}-s.webp`;
+const cover = versioned(`/games/covers/${game.slug}-s.webp`);
 let files: string[] = [];
 try {
   files = readdirSync(new URL(`games/${game.slug}/`, publicDir)).filter((f) => f.endsWith(".webp")).sort();
@@ -37,7 +38,7 @@ const boardModes = listWords(rankedModes(game).map((m) => m.label));
 const unranked = game.modes.filter((m) => m.unranked).map((m) => m.label);
 const starsNote = unranked.length > 0 ? ` ${listWords(unranked)} counts stars instead of scores, so it has no board.` : "";
 const faq = gameFaq(game, online);
-const share = { src: ogImagePath(game.slug), alt: `${game.title}: ${game.tagline}`, ...OG_SIZE };
+const share = { src: versioned(ogImagePath(game.slug)), alt: `${game.title}: ${game.tagline}`, ...OG_SIZE };
 ---
 
 <Postcards title={gameTitle(game)} description={game.meta} schema={graph.extra} image={share} ogType="website" page={graph.page}>
@@ -49,7 +50,7 @@ const share = { src: ogImagePath(game.slug), alt: `${game.title}: ${game.tagline
     <meta name="apple-mobile-web-app-title" content={game.title} />
   </Fragment>
   <main id="main" class="gx-page">
-    <section class="gx" data-game={game.slug} data-title={game.title} data-assets={assets} aria-labelledby="gx-title">
+    <section class="gx" data-game={game.slug} data-title={game.title} data-cover={cover} data-assets={assets} aria-labelledby="gx-title">
       <div class="gx-bar">
         <a class="gx-back" href="/games/">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg>
