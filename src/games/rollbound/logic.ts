@@ -5,6 +5,7 @@
  */
 import { Rand } from "../core/rng";
 import { setupKit } from "./kits";
+import { bestScore } from "./score";
 import { LANES, floorRamp, floorsOf, makeMap, type MapNode } from "./map";
 import {
   ACTS,
@@ -12,6 +13,10 @@ import {
   BOSS_RULES,
   CHARMS,
   ELITES,
+  ELITE_ALTS,
+  AFFIXES,
+  affixById,
+  isHit,
   FOES,
   HANDS,
   MAX_CHARMS,
@@ -21,6 +26,7 @@ import {
   ROOM_INFO,
   SHRINES,
   handById,
+  type AffixId,
   type FoeDef,
   type HandId,
   type Intent,
@@ -55,6 +61,10 @@ export interface Foe {
   rule?: string;
   /** Damage scale for this foe's moves. */
   scale: number;
+  /** Elite trait (see AFFIXES). Missing on saves from before traits. */
+  affix?: AffixId;
+  /** Gold it stole from you; paid back when it dies. */
+  loot?: number;
 }
 
 export interface Fight {
@@ -84,8 +94,16 @@ export interface Offer {
   sold?: boolean;
 }
 
+/**
+ * Encounter ruleset. Bump it when the same seed would deal different fights,
+ * so a Daily saved under the old rules is dealt again instead of mixing boards.
+ */
+export const RULES = 2;
+
 export interface Run {
   v: 1;
+  /** Encounter ruleset the run was dealt under; saves from before it have none (1). */
+  rules?: number;
   seed: number;
   /** Random id of this attempt, so its Soul Shards are paid once. Old saves have none. */
   uid?: number;
@@ -143,6 +161,7 @@ const plain = (): Die => [1, 2, 3, 4, 5, 6].map((n) => ({ n }));
 export function newRun(seed: number, kit: string, peril: number): Run {
   const r: Run = {
     v: 1,
+    rules: RULES,
     seed,
     rs: seed ^ 0x9e3779b9,
     kit,
@@ -336,6 +355,13 @@ export function makeFoe(r: Run, def: FoeDef, rule?: string): Foe {
   };
 }
 
+/** Gives a foe its trait: a name prefix, and Armor for the Armored. */
+export function addAffix(r: Run, foe: Foe, id: AffixId): void {
+  foe.affix = id;
+  foe.name = `${affixById(id)!.name} ${foe.name}`;
+  if (id === "armored") foe.armor += Math.round((3 + 3 * (r.act % ACTS)) * Math.pow(1.5, loopOf(r)));
+}
+
 function startFight(r: Run, room: Room): void {
   const a = r.act % ACTS;
   const foe = withRng(r, (g) => {
@@ -343,9 +369,10 @@ function startFight(r: Run, room: Room): void {
       if (r.act < ACTS) return makeFoe(r, BOSSES[a]!);
       return makeFoe(r, g.pick(BOSSES), g.pick(BOSS_RULES).id);
     }
-    if (room === "elite") return makeFoe(r, ELITES[a]!);
-    const pool = FOES[a]!.filter((f) => f.id !== r.lastFoe);
-    return makeFoe(r, g.pick(pool));
+    const foe = room === "elite" ? makeFoe(r, g.pick([ELITES[a]!, ELITE_ALTS[a]!].filter((e) => e.id !== r.lastFoe))) : makeFoe(r, g.pick(FOES[a]!.filter((f) => f.id !== r.lastFoe)));
+    // Elites from act 2 on carry a trait; in Endless any foe may.
+    if ((room === "elite" && (a > 0 || loopOf(r) > 0)) || (loopOf(r) > 0 && g.chance(0.35))) addAffix(r, foe, g.pick(AFFIXES).id);
+    return foe;
   });
   r.lastFoe = foe.id;
   if (r.peril >= 9) foe.guard = Math.round(8 * foe.scale * (a + 1));
@@ -414,136 +441,9 @@ export function reroll(r: Run, ev: Ev[]): boolean {
   return true;
 }
 
-// ---- Scoring ----
+// ---- Scoring lives in score.ts ----
 
-export interface Score {
-  hand: HandId;
-  /** Die indexes that make the hand. */
-  dice: number[];
-  /** Values the dice count as, wilds resolved. */
-  values: number[];
-  base: number;
-  mult: number;
-  /** Product of the percentage boosts. */
-  x: number;
-  dmg: number;
-  crit: number;
-  forced: boolean;
-}
-
-interface Cand {
-  hand: HandId;
-  idx: number[];
-}
-
-/**
- * Every hand the numbers can make. When several dice share a number, the
- * enchanted ones come first, so a Rune or Crit face is always the one used.
- */
-function candidates(vals: number[], pref: number[]): Cand[] {
-  const at: number[][] = [[], [], [], [], [], [], []];
-  vals.forEach((v, i) => at[v]!.push(i));
-  for (const a of at) a.sort((x, y) => pref[y]! - pref[x]! || x - y);
-  const out: Cand[] = [];
-  let hi = 0;
-  vals.forEach((v, i) => {
-    if (v > vals[hi]! || (v === vals[hi]! && pref[i]! > pref[hi]!)) hi = i;
-  });
-  out.push({ hand: "high", idx: [hi] });
-  for (let v = 1; v <= 6; v++) {
-    const a = at[v]!;
-    if (a.length >= 2) out.push({ hand: "pair", idx: a.slice(0, 2) });
-    if (a.length >= 3) out.push({ hand: "three", idx: a.slice(0, 3) });
-    if (a.length >= 4) out.push({ hand: "four", idx: a.slice(0, 4) });
-    if (a.length >= 5) out.push({ hand: "five", idx: a.slice(0, 5) });
-    for (let w = 1; w <= 6; w++) {
-      if (w === v) continue;
-      const b = at[w]!;
-      if (w > v && a.length >= 2 && b.length >= 2) out.push({ hand: "two", idx: [...a.slice(0, 2), ...b.slice(0, 2)] });
-      if (a.length >= 3 && b.length >= 2) out.push({ hand: "full", idx: [...a.slice(0, 3), ...b.slice(0, 2)] });
-    }
-  }
-  for (let s = 1; s <= 3; s++) if ([0, 1, 2, 3].every((k) => at[s + k]!.length)) out.push({ hand: "small", idx: [0, 1, 2, 3].map((k) => at[s + k]![0]!) });
-  for (let s = 1; s <= 2; s++) if ([0, 1, 2, 3, 4].every((k) => at[s + k]!.length)) out.push({ hand: "large", idx: [0, 1, 2, 3, 4].map((k) => at[s + k]![0]!) });
-  return out;
-}
-
-const STRAIGHT: HandId[] = ["small", "large"];
-const MANY: HandId[] = ["three", "full", "four", "five"];
-
-/** Damage of one hand before crit. */
-function price(r: Run, f: Fight, c: Cand, vals: number[], fog: boolean): Score {
-  const h = handById(c.hand);
-  const lv = r.tomes[c.hand] ?? 0;
-  const used = c.idx.map((i) => vals[i]!);
-  let base = h.base + lv * h.stepBase + used.reduce((a, b) => a + b, 0);
-  let mult = h.mult + lv * h.stepMult;
-  let forced = f.keen;
-  for (const i of c.idx) {
-    const m = fog ? undefined : faceOf(r, i).mod;
-    if (m === "rune") mult += 1;
-    if (m === "crit") forced = true;
-  }
-  if (has(r, "loaded")) base += 3 * used.filter((v) => v === 6).length;
-  if (has(r, "odd") && used.every((v) => v % 2 === 1)) mult += 2;
-  if (has(r, "even") && used.every((v) => v % 2 === 0)) mult += 2;
-  if (has(r, "twins") && (c.hand === "pair" || c.hand === "two")) mult += 1.5;
-  if (has(r, "eye") && MANY.includes(c.hand)) base += 10;
-  if (has(r, "midas")) base += Math.min(10, Math.floor(r.gold / 10));
-  if (has(r, "berserk")) mult += Math.floor((r.max - r.hp) / 10);
-  let x = 1;
-  if (has(r, "glass")) x *= 1.4;
-  if (has(r, "stand") && r.hp < r.max * 0.3) x *= 1.5;
-  if (has(r, "edge") && STRAIGHT.includes(c.hand)) x *= 1.5;
-  if (has(r, "under") && c.hand === "high") x *= 3;
-  if (has(r, "patience")) x *= 1 + 0.2 * f.rerolls;
-  if (has(r, "frost") && (f.foe.chill || (!fog && r.dice.some((_, i) => faceOf(r, i).mod === "ice")))) x *= 1.25;
-  if (has(r, "gambit") && f.strikes === 0) x *= 2;
-  if (f.foe.rule === "mirror" && (c.hand === "pair" || c.hand === "two")) x *= 0.5;
-  const crit = Math.min(1, r.crit + (has(r, "whet") ? 0.1 : 0));
-  return { hand: c.hand, dice: c.idx, values: vals, base, mult, x, dmg: Math.round(base * mult * x), crit, forced };
-}
-
-/** Every way to give k wilds values 1 to 6, ignoring order (wilds are alike). */
-function wildSets(k: number, from = 1): number[][] {
-  if (k === 0) return [[]];
-  const out: number[][] = [];
-  for (let v = from; v <= 6; v++) for (const rest of wildSets(k - 1, v)) out.push([v, ...rest]);
-  return out;
-}
-
-/** The best hand the dice showing now make. */
-export function bestScore(r: Run): Score | null {
-  const f = r.fight;
-  if (!f) return null;
-  const fog = f.foe.rule === "fog";
-  const faces = r.dice.map((_, i) => faceOf(r, i));
-  const wild = fog ? [] : faces.flatMap((fc, i) => (fc.mod === "wild" ? [i] : []));
-  // Dice that share a number: Rune faces go first. Each hand is also tried with one
-  // unused Crit face swapped in for a die of the same number, since one Crit is enough.
-  const pref = faces.map((fc) => (fog || !fc.mod ? 0 : fc.mod === "rune" ? 3 : fc.mod === "crit" ? 2 : 1));
-  const crits = fog ? [] : faces.flatMap((fc, i) => (fc.mod === "crit" ? [i] : []));
-  // Rank by expected damage, so a guaranteed crit counts double.
-  const worth = (s: Score) => s.dmg * (s.forced ? 2 : 1 + s.crit);
-  let best: Score | null = null;
-  for (const set of wildSets(wild.length)) {
-    const vals = faces.map((fc) => fc.n);
-    wild.forEach((i, k) => (vals[i] = set[k]!));
-    for (const c0 of candidates(vals, pref)) {
-      const tries = [c0];
-      if (!c0.idx.some((i) => crits.includes(i)))
-        for (const u of crits)
-          for (let k = 0; k < c0.idx.length; k++)
-            if (!c0.idx.includes(u) && vals[c0.idx[k]!] === vals[u]) tries.push({ hand: c0.hand, idx: c0.idx.map((j, n) => (n === k ? u : j)) });
-      for (const c of tries) {
-        const s = price(r, f, c, vals, fog);
-        const d = best ? worth(s) - worth(best) : 1;
-        if (!best || d > 1e-9 || (Math.abs(d) <= 1e-9 && HANDS.findIndex((h) => h.id === s.hand) > HANDS.findIndex((h) => h.id === best!.hand))) best = s;
-      }
-    }
-  }
-  return best;
-}
+export { bestScore, type Score } from "./score";
 
 // ---- Events, for the drawing and the sound ----
 
@@ -556,28 +456,33 @@ export type Ev =
   | { t: "armor"; n: number }
   | { t: "heal"; who: "p" | "f"; n: number }
   | { t: "chill" }
-  | { t: "hurt"; n: number; blocked: number }
+  /** back: retaliation from the hero's own strike (Thorny, Spiked), not a foe action. */
+  | { t: "hurt"; n: number; blocked: number; back?: boolean }
   | { t: "thorns"; n: number }
+  | { t: "steal"; n: number }
   | { t: "foe"; kind: Intent["kind"]; n: number }
   | { t: "kill"; boss: boolean }
   | { t: "dead" }
   | { t: "potion"; id: string };
 
-function hurtPlayer(r: Run, n: number, ev: Ev[], pierce = false): void {
+/** Returns the HP it really took. A piercing hit stays silent unless loud is set. */
+function hurtPlayer(r: Run, n: number, ev: Ev[], pierce = false, loud = !pierce): number {
   let blocked = 0;
   if (!pierce) {
     blocked = Math.min(r.armor, n);
     r.armor -= blocked;
     n -= blocked;
   }
+  const lost = Math.max(0, Math.min(n, r.hp));
   r.hp -= n;
   if (r.fight) r.fight.hurt += n;
-  if (!pierce) ev.push({ t: "hurt", n, blocked });
+  if (loud) ev.push({ t: "hurt", n, blocked });
   if (r.hp <= 0) {
     r.hp = 0;
     r.phase = "dead";
     ev.push({ t: "dead" });
   }
+  return lost;
 }
 
 /** Damage to the foe through its Armor and Guard. Returns what reached its HP. */
@@ -593,11 +498,16 @@ function hitFoe(f: Fight, n: number, pierce = false): number {
   return n;
 }
 
+/** Gold a steal move takes, at most. */
+export const stealOf = (r: Run): number => 4 + 4 * (r.act % ACTS) + 4 * loopOf(r);
+/** HP a Spiked foe costs you per attack. */
+export const spikeOf = (r: Run): number => Math.round((2 + (r.act % ACTS)) * Math.pow(1.3, loopOf(r)));
+
 /** A foe move with its real numbers at this point of the run. */
 export function resolveMove(r: Run, m: Intent): Intent {
   const foe = r.fight!.foe;
   const s = foe.scale;
-  if (m.kind === "attack") return { kind: "attack", n: Math.round((m.n * s + foe.str) * (foe.chill ? 0.7 : 1)), hits: m.hits };
+  if (isHit(m.kind)) return { kind: m.kind, n: Math.round((m.n * s + foe.str) * (foe.chill ? 0.7 : 1)), hits: m.hits };
   if (m.kind === "guard" || m.kind === "heal") return { kind: m.kind, n: Math.round(m.n * s) };
   if (m.kind === "burn") return { kind: "burn", n: Math.round(m.n * Math.pow(1.3, loopOf(r))) };
   if (m.kind === "buff") return { kind: "buff", n: Math.round(m.n * (1 + 0.5 * (r.act % ACTS)) * Math.pow(1.4, loopOf(r))) };
@@ -656,8 +566,13 @@ export function strike(r: Run, ev: Ev[]): boolean {
   if (has(r, "fang")) healPlayer(r, Math.min(6, Math.round(dealt * 0.1)), ev);
   if (foe.rule === "thorny") {
     // Pierces Armor, so hurtPlayer stays silent; the event lets the HUD show the 2 HP land.
-    ev.push({ t: "hurt", n: 2, blocked: 0 });
+    ev.push({ t: "hurt", n: 2, blocked: 0, back: true });
     hurtPlayer(r, 2, ev, true);
+  }
+  if (foe.affix === "spiked" && r.phase === "fight") {
+    const n = spikeOf(r);
+    ev.push({ t: "hurt", n, blocked: 0, back: true });
+    hurtPlayer(r, n, ev, true);
   }
   if ((r.phase as Phase) === "dead") return true;
   if (foe.hp <= 0) return winFight(r, ev);
@@ -689,13 +604,29 @@ function foeTurn(r: Run, ev: Ev[]): void {
   foe.guard = 0;
   const m = intentOf(r)!;
   foe.move++;
-  if (m.kind === "attack") {
+  if (isHit(m.kind)) {
     for (let k = 0; k < (m.hits ?? 1) && r.phase !== "dead" && foe.hp > 0; k++) {
-      hurtPlayer(r, m.n, ev);
+      const took = hurtPlayer(r, m.n, ev, m.kind === "pierce", true);
+      // Drain heals the foe by what got through; a Vampiric foe heals half of any hit.
+      const back = Math.min(foe.max - foe.hp, (m.kind === "drain" ? took : 0) + (foe.affix === "vampiric" ? Math.round(took / 2) : 0));
+      if (back > 0 && foe.hp > 0) {
+        foe.hp += back;
+        ev.push({ t: "heal", who: "f", n: back });
+      }
       if (has(r, "thorns")) {
         const n = hitFoe(f, 4, true);
         r.dealt += n;
         ev.push({ t: "thorns", n });
+      }
+    }
+    // A thief killed by Thorns mid-swing takes nothing.
+    if (m.kind === "steal" && r.phase !== "dead" && foe.hp > 0) {
+      const n = Math.min(r.gold, stealOf(r));
+      // An empty purse leaves only the hit; no theft to show.
+      if (n > 0) {
+        r.gold -= n;
+        foe.loot = (foe.loot ?? 0) + n;
+        ev.push({ t: "steal", n });
       }
     }
     foe.chill = false;
@@ -720,6 +651,8 @@ function foeTurn(r: Run, ev: Ev[]): void {
       ev.push({ t: "heal", who: "f", n: got });
     }
   }
+  if (foe.affix === "frenzied") foe.str += Math.round((1 + (r.act % ACTS)) * Math.pow(1.4, loopOf(r)));
+  if (foe.affix === "warded") foe.guard += Math.round(5 * foe.scale * (1 + (r.act % ACTS)));
   if (foe.rule === "tithe" && r.gold > 0) {
     const n = Math.min(2, r.gold);
     r.gold -= n;
@@ -734,11 +667,15 @@ function winFight(r: Run, ev: Ev[]): boolean {
   const boss = room === "boss";
   f.foe.hp = 0;
   r.kills++;
-  r.score += Math.round(f.foe.max * (1 + 0.15 * r.peril)) + (boss ? 500 * (r.act + 1) : 0);
+  r.score += Math.round(f.foe.max * (1 + 0.15 * r.peril) * (f.foe.affix ? 1.25 : 1)) + (boss ? 500 * (r.act + 1) : 0);
   ev.push({ t: "kill", boss });
   const a = r.act % ACTS;
   let gold = withRng(r, (g) => (boss ? 60 + a * 30 : room === "elite" ? 26 + a * 12 + g.int(0, 6) : 9 + a * 6 + g.int(0, 5)));
-  if (has(r, "piggy")) gold += Math.min(6, Math.floor(r.gold / 5));
+  if (f.foe.affix) gold = Math.round(gold * 1.5);
+  // Stolen gold comes back first, so Piggy Bank counts it as held.
+  const back = f.foe.loot ?? 0;
+  if (has(r, "piggy")) gold += Math.min(6, Math.floor((r.gold + back) / 5));
+  gold += back;
   r.gold += gold;
   ev.push({ t: "gold", n: gold });
   if (f.hurt === 0) r.flawless++;

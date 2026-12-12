@@ -7,6 +7,7 @@ import { roundRect } from "../core/canvas";
 import { h, showPanel, toast, type Action, type Shell } from "../core/ui";
 import {
   BOSS_RULES,
+  affixById,
   CHARMS,
   HANDS,
   KITS,
@@ -20,7 +21,7 @@ import {
   type HandId,
   type Intent,
 } from "./content";
-import { actName, canTake, resolveMove, restHeal, potionSlots, baseRerolls, type Offer, type Pick, type Run } from "./logic";
+import { actName, canTake, resolveMove, spikeOf, stealOf, restHeal, potionSlots, baseRerolls, type Offer, type Pick, type Run } from "./logic";
 import { drawFace } from "./draw";
 import { INK } from "./foes";
 import { journal, kitOpen } from "./feats";
@@ -460,15 +461,18 @@ export function bagPanel(sh: Shell, r: Run, onBack: () => void, hooks?: BagHooks
 export function foePanel(sh: Shell, r: Run, onBack: () => void): void {
   const f = r.fight?.foe;
   if (!f) return onBack();
-  const word = { attack: "Attack", guard: "Shield", buff: "ATK up", jinx: "Debuff (-reroll)", heal: "Heal", burn: "Burn on you" } as const;
+  const word = { attack: "Attack", pierce: "Pierce (ignores Armor)", drain: "Drain (heals itself)", steal: "Thief strike", guard: "Shield", buff: "ATK up", jinx: "Debuff (-reroll)", heal: "Heal", burn: "Burn on you" } as const;
   const rule = f.rule ? BOSS_RULES.find((x) => x.id === f.rule) : null;
+  const trait = affixById(f.affix);
   showPanel(sh, {
     kicker: `${f.hp}/${f.max} HP${f.armor ? ` · Armor ${f.armor} (cut from each hit)` : ""}`,
     title: f.name,
     body: [
       rule ? h("p", { class: "rb-warn" }, `${rule.name}: ${rule.text}`) : null,
+      trait ? h("p", { class: "rb-warn" }, `${trait.name}: ${trait.text}${f.affix === "spiked" ? ` Now ${spikeOf(r)} HP per attack, Armor does not block it, and it can finish you.` : ""}`) : null,
+      f.loot ? h("p", { class: "rb-stat" }, `Holds ${f.loot} of your gold. Win to take it back.`) : null,
       h("p", { class: "rb-stat" }, "Attack pattern, in order, then repeat:"),
-      h("ol", { class: "rb-moves" }, ...f.moves.map((m, i) => h("li", { class: i === f.move % f.moves.length ? "rb-now" : "" }, `${word[m.kind]} ${moveSize(r, m)}${m.hits && m.hits > 1 ? ` × ${m.hits}` : ""}`))),
+      h("ol", { class: "rb-moves" }, ...f.moves.map((m, i) => h("li", { class: i === f.move % f.moves.length ? "rb-now" : "" }, `${word[m.kind]} ${moveSize(r, m)}${m.hits && m.hits > 1 ? ` × ${m.hits}` : ""}${m.kind === "steal" ? `, takes up to ${stealOf(r)} gold` : ""}`))),
     ],
     actions: [{ label: "Back", primary: true, onClick: onBack }],
   });

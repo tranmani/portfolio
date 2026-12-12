@@ -375,7 +375,7 @@ function node(c: C, r: Run, g: Geo, n: MapNode, i: number, state: "reach" | "wal
     else {
       // Endless: an unknown boss, drawn as a dark silhouette.
       c.filter = "brightness(0.15)";
-      drawFoe(c, "king", "#555", BR * 0.62, t, 0);
+      drawFoe(c, "king", "#555555", BR * 0.62, t, 0);
       c.filter = "none";
     }
     c.restore();

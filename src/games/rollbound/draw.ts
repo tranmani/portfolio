@@ -6,11 +6,11 @@
  */
 import { Fx, glowSprite } from "../core/fx";
 import { roundRect, type View } from "../core/canvas";
-import { handById, modInfo, type Intent } from "./content";
+import { affixById, handById, isHit, modInfo, type Intent } from "./content";
 import { itemCanvas } from "./itemart";
 import { card, cardOpen, drawCard, drawFlight, resetCard, stepCard } from "./itemcard";
 import { bestScore, intentOf, potionSlots, actName, type Run } from "./logic";
-import { INK, drawFoe, foeShadow, foeTop, shade, softFill } from "./foes";
+import { INK, drawFoe, foeReach, foeShadow, foeTop, shade, softFill } from "./foes";
 import { drawHero } from "./hero";
 import { ambient, backdrop, type Area } from "./scene";
 import { calm, clearVfx, drawBanners, drawWorldVfx, stepVfx, vfxBusy } from "./vfx";
@@ -117,6 +117,8 @@ export const A = {
   shown: [] as number[],
   hit: 0,
   lunge: 0,
+  /** The foe's attack pose; set only for hits, so a Guard or Heal lunge does not swing. */
+  swing: 0,
   hurt: 0,
   die: 0,
   blink: 0,
@@ -166,7 +168,7 @@ const rolling = (): boolean => !A.frozen && A.roll.some((x) => x > 0);
 let wasRolling = false;
 
 export function resetAnim(): void {
-  A.hit = A.lunge = A.hurt = A.die = A.strikeGlow = A.heroAtk = A.heroDie = 0;
+  A.hit = A.lunge = A.swing = A.hurt = A.die = A.strikeGlow = A.heroAtk = A.heroDie = 0;
   A.stage = false;
   A.foeShow = A.heroShow = null;
   A.roll = [];
@@ -195,6 +197,7 @@ export function tick(dt: number, r: Run | null): boolean {
   if (A.heroDie > 0) A.heroDie = Math.min(1, A.heroDie + dt * 1.4);
   A.hit = Math.max(0, A.hit - dt);
   A.lunge = Math.max(0, A.lunge - dt);
+  A.swing = Math.max(0, A.swing - dt);
   A.hurt = Math.max(0, A.hurt - dt);
   A.strikeGlow = Math.max(0, A.strikeGlow - dt);
   if (A.die > 0) A.die = Math.min(1, A.die + dt * 1.6);
@@ -452,6 +455,9 @@ function hud(c: CanvasRenderingContext2D, r: Run): void {
 
 const INTENT_COLOR: Record<Intent["kind"], string> = {
   attack: "#ef5b6b",
+  pierce: "#ff8a3c",
+  drain: "#c8304a",
+  steal: "#f4c542",
   guard: "#5aa8e6",
   buff: "#f0a24b",
   jinx: "#c58cf0",
@@ -459,10 +465,15 @@ const INTENT_COLOR: Record<Intent["kind"], string> = {
   burn: "#f07a3c",
 };
 
-function intentBubble(c: CanvasRenderingContext2D, m: Intent, x: number, y: number): void {
-  const label = m.kind === "attack" ? `${m.n}${m.hits && m.hits > 1 ? `x${m.hits}` : ""}` : m.kind === "jinx" ? `-${m.n} Reroll` : m.kind === "buff" ? `+${m.n} ATK` : String(m.n);
+/** name: the foe name's right edge and centre line, which the bubble steps below when it would cover it. */
+function intentBubble(c: CanvasRenderingContext2D, m: Intent, x: number, y: number, name: [number, number]): void {
+  const hit = `${m.n}${m.hits && m.hits > 1 ? `x${m.hits}` : ""}`;
+  const label = m.kind === "attack" ? hit : m.kind === "pierce" ? `${hit} Pierce` : m.kind === "drain" ? `${hit} Drain` : m.kind === "steal" ? `${hit} +Steal` : m.kind === "jinx" ? `-${m.n} Reroll` : m.kind === "buff" ? `+${m.n} ATK` : String(m.n);
   c.font = `900 15px ${FONT}`;
   const w = Math.max(44, c.measureText(label).width + 34);
+  // Long labels ("12x2 Pierce") would run off the right edge.
+  x = Math.max(w / 2 + 4, Math.min((L.side ? L.split : L.w) - w / 2 - 4, x));
+  if (x - w / 2 < name[0] + 4 && Math.abs(y - name[1]) < 25) y = name[1] + 26;
   c.fillStyle = "#fffaf0";
   c.strokeStyle = INK;
   c.lineWidth = 2.5;
@@ -473,7 +484,7 @@ function intentBubble(c: CanvasRenderingContext2D, m: Intent, x: number, y: numb
   c.fillStyle = INTENT_COLOR[m.kind];
   c.strokeStyle = INK;
   c.lineWidth = 1.5;
-  if (m.kind === "attack") {
+  if (isHit(m.kind)) {
     c.save();
     c.translate(ix, y);
     c.rotate(-0.8);
@@ -550,7 +561,10 @@ function auras(c: CanvasRenderingContext2D, r: Run, R: number): void {
 function foeBlock(c: CanvasRenderingContext2D, r: Run): void {
   const f = r.fight!;
   const foe = f.foe;
-  const R = L.foeR;
+  // A foe taller than the layout's allowance (crowns, raised blades) draws smaller,
+  // so its name, and a boss's rule line above that, stay clear of it.
+  const headroom = L.foeY - L.sceneTop - (foe.rule ? 50 : 32);
+  const R = Math.min(L.foeR, headroom / (foeReach(foe.shape) + 0.15));
   const [sx, sy] = fx.offset();
   const reach = Math.max(0, L.foeX - L.heroX - R - L.heroR * 0.6);
   c.save();
@@ -571,15 +585,19 @@ function foeBlock(c: CanvasRenderingContext2D, r: Run): void {
     c.drawImage(g, -gs / 2, -R * foeTop(foe.shape) * 0.55 - gs / 2, gs, gs);
     c.restore();
   }
-  const squash = A.hit > 0 ? 1 + Math.sin((A.hit / 0.35) * Math.PI) * 0.12 : 1;
+  const hurt = A.hit > 0 ? Math.min(1, A.hit / 0.35) : 0;
+  const squash = 1 + Math.sin(hurt * Math.PI) * 0.06;
   c.scale(squash, 1 / squash);
   if (A.die > 0) c.translate(0, A.die * R * 0.4);
-  drawFoe(c, foe.shape, A.hit > 0.22 ? "#ffffff" : foe.chill ? shade(foe.color.length === 7 ? foe.color : "#888888", 0.25) : foe.color, R, A.t, A.blink > 0 ? 1 : 0);
+  const atk = A.swing > 0 ? Math.max(0, Math.min(1, 1 - A.swing / 0.3)) : 0;
+  const flash = A.hit > 0.22 ? Math.min(1, (A.hit - 0.22) / 0.1) : 0;
+  const col = foe.chill ? shade(foe.color.length === 7 ? foe.color : "#888888", 0.25) : foe.color;
+  drawFoe(c, foe.shape, col, R, A.t, A.blink > 0 ? 1 : 0, atk, hurt, flash);
   const fhp = shown(foe.hp, A.foeShow, foe.max);
   if (fhp > 0) auras(c, r, R);
   c.restore();
   c.globalAlpha = 1;
-  const top = L.foeY - R * (foeTop(foe.shape) + 0.15);
+  const top = L.foeY - R * (foeReach(foe.shape) + 0.15);
   // Name, HP and the statuses.
   const nameY = Math.max(L.sceneTop + (foe.rule ? 31 : 14), top - 16);
   otext(c, foe.name, L.foeX, nameY, 15, foe.rule ? "#ffd2a8" : foe.elite ? "#ffe48a" : "#fff6dc");
@@ -599,24 +617,35 @@ function foeBlock(c: CanvasRenderingContext2D, r: Run): void {
   if (foe.str > 0) chips.push([`ATK +${foe.str}`, "#f0a24b"]);
   if (foe.burn > 0) chips.push([`Burn ${foe.burn}`, "#f07a3c"]);
   if (foe.chill) chips.push(["Frozen", "#9fe3f0"]);
+  const trait = affixById(foe.affix);
+  if (trait) chips.unshift([trait.name, trait.color]);
+  if (foe.loot) chips.push([`Loot ${foe.loot}`, "#f4c542"]);
   c.font = `800 11px ${FONT}`;
   const widths = chips.map(([s]) => c.measureText(s).width + 12);
-  const total = widths.reduce((a, w) => a + w + 4, -4);
+  // A long row shrinks to fit the pane rather than run under the controls.
+  const room = (L.side ? L.split : L.w) - 12;
+  const total0 = widths.reduce((a, w) => a + w + 4, -4);
+  const k = total0 > room ? room / total0 : 1;
+  const total = total0 * k;
   let cx = Math.max(6, Math.min((L.side ? L.split : L.w) - total - 6, bx + bw / 2 - total / 2));
   chips.forEach(([s, col], i) => {
-    const w = widths[i]!;
+    const w = widths[i]! * k;
     c.fillStyle = col;
     roundRect(c, cx, by + 21, w, 17, 8);
     c.fill();
     c.strokeStyle = INK;
     c.lineWidth = 1.5;
     c.stroke();
-    text(c, s, cx + w / 2, by + 30, 11, INK, "center");
-    cx += w + 4;
+    text(c, s, cx + w / 2, by + 30, 11 * k, INK, "center");
+    cx += w + 4 * k;
   });
   if (r.phase === "fight" && foe.hp > 0) {
     const m = intentOf(r);
-    if (m) intentBubble(c, m, Math.min((L.side ? L.split : L.w) - 50, L.foeX + R * 1.2), Math.max(L.sceneTop + 22, top + 4));
+    if (m) {
+      c.font = `900 15px ${FONT}`;
+      const nameR = L.foeX + c.measureText(foe.name).width / 2;
+      intentBubble(c, m, Math.min((L.side ? L.split : L.w) - 50, L.foeX + R * 1.2), Math.max(L.sceneTop + 22, top + 4), [nameR, nameY]);
+    }
   }
   if (foe.rule) {
     const rule = { chain: "Chains", mirror: "Mirror", hollow: "Hollow", thorny: "Thorns", fog: "Fog", tithe: "Tithe" }[foe.rule] ?? foe.rule;
@@ -646,8 +675,8 @@ function heroBlock(c: CanvasRenderingContext2D, r: Run): void {
     c.ellipse(0, -R * 1.15, R * 0.95, R * 1.3, 0, 0, Math.PI * 2);
     c.stroke();
   }
-  // Falling backwards needs about 2.7 radii of room behind the hero.
-  if (A.heroDie > 0) c.translate(Math.max(0, R * 2.7 - L.heroX) * A.heroDie, 0);
+  // The collapse slides the legs out about 1.2 radii behind the hero.
+  if (A.heroDie > 0) c.translate(Math.max(0, R * 1.2 - L.heroX) * A.heroDie, 0);
   drawHero(c, r.kit, R, A.t, { atk: A.heroAtk / HERO_SWING, hurt: A.hurt / 0.35, die: A.heroDie, blink: A.blink > 0 });
   c.restore();
   if (r.burn > 0) {
