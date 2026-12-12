@@ -1,6 +1,6 @@
 /**
- * Rollbound's achievements and lifetime records. Four of them open the other
- * kits; winning a run at the highest Peril open opens the next Peril.
+ * Rollbound's achievements and lifetime records. Four of them open other
+ * classes (three more are bought with Soul Shards, see meta.ts); winning a run at the highest Peril open opens the next Peril.
  */
 import { Journal, type Feat, type Rec } from "../core/journal";
 import { ACTS, KITS, MAX_PERIL } from "./content";
@@ -53,7 +53,11 @@ export const journal = new Journal<FeatCtx>("rollbound", FEATS, RECORDS);
 /** Highest Peril the player may pick. */
 export const perilOpen = (): number => Math.min(MAX_PERIL, journal.stat("perilOpen"));
 
+/** A class is open from the start, by its achievement, or once bought with Soul Shards. */
 export const kitOpen = (id: string): boolean => {
   const k = KITS.find((x) => x.id === id);
-  return !!k && (!k.feat || journal.has(k.feat));
+  if (!k) return false;
+  if (k.feat) return journal.has(k.feat);
+  if (k.cost) return journal.stat(`kit:${id}`) > 0;
+  return true;
 };

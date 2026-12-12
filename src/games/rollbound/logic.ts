@@ -4,7 +4,8 @@
  * and the tests can play whole runs without a browser.
  */
 import { Rand } from "../core/rng";
-import { LANES, makeMap, type MapNode } from "./map";
+import { setupKit } from "./kits";
+import { LANES, floorRamp, floorsOf, makeMap, type MapNode } from "./map";
 import {
   ACTS,
   BOSSES,
@@ -86,6 +87,8 @@ export interface Offer {
 export interface Run {
   v: 1;
   seed: number;
+  /** Random id of this attempt, so its Soul Shards are paid once. Old saves have none. */
+  uid?: number;
   /** Generator state. */
   rs: number;
   kit: string;
@@ -129,6 +132,8 @@ export interface Run {
   flawless: number;
   /** The win is already counted in the lifetime records. */
   banked?: boolean;
+  /** Talent ranks that act inside battles and shops (none in the Daily). */
+  perks?: { ward?: number; quick?: number; haggle?: number };
 }
 
 // ---- Setup ----
@@ -174,29 +179,8 @@ export function newRun(seed: number, kit: string, peril: number): Run {
     dealt: 0,
     flawless: 0,
   };
-  const d = r.dice;
-  if (kit === "wanderer") r.potions.push("heal");
-  else if (kit === "smith") {
-    r.max = 55;
-    r.gold = 30;
-    d[0]![0] = { n: 6 };
-    d[1]![0] = { n: 6 };
-  } else if (kit === "mystic") {
-    r.max = 50;
-    d[0]![0] = { n: 1, mod: "wild" };
-    d[1]![0] = { n: 1, mod: "wild" };
-    d[2]![5] = { n: 6, mod: "rune" };
-  } else if (kit === "knight") {
-    r.max = 70;
-    r.crit = 0;
-    for (let i = 0; i < 3; i++) d[i]![1] = { n: 2, mod: "shield" };
-    r.charms.push("bulwark");
-  } else if (kit === "gambler") {
-    r.max = 45;
-    r.gold = 0;
-    r.charms.push("spare");
-    d[0]![5] = { n: 6, mod: "crit" };
-  }
+  setupKit(r);
+  r.potions = r.potions.slice(0, potionSlots(r));
   if (peril >= 4) r.max -= 8;
   r.hp = r.max;
   r.map = mapFor(r);
@@ -213,7 +197,7 @@ export function withRng<T>(r: Run, fn: (g: Rand) => T): T {
 
 export const has = (r: Run, id: string): boolean => r.charms.includes(id);
 export const potionSlots = (r: Run): number => (r.peril >= 8 ? 2 : 3);
-export const baseRerolls = (r: Run): number => 2 + (has(r, "spare") ? 1 : 0);
+export const baseRerolls = (r: Run): number => 2 + (has(r, "spare") ? 1 : 0) - (r.kit === "reaver" ? 1 : 0);
 export const loopOf = (r: Run): number => Math.floor(r.act / ACTS);
 export const actName = (r: Run): string => (r.act < ACTS || !r.endless ? `Act ${Math.min(r.act, ACTS - 1) + 1}` : `Endless ${r.act - ACTS + 1}`);
 
@@ -257,7 +241,7 @@ export function nextNodes(r: Run): number[] {
   const here = r.map[r.at];
   if (here && here.r === r.room - 1) return here.next;
   // Start of an act (or an old save): any room on this floor.
-  return r.map.flatMap((n, i) => (n.r === Math.min(r.room, ROOMS_PER_ACT - 1) ? [i] : []));
+  return r.map.flatMap((n, i) => (n.r === Math.min(r.room, floorsOf(r.map) - 1) ? [i] : []));
 }
 
 export function enter(r: Run, node: number): void {
@@ -284,7 +268,7 @@ export function enter(r: Run, node: number): void {
 export function moveOn(r: Run): void {
   if (r.phase === "won" || r.phase === "dead" || r.phase === "fight" || r.phase === "doors") return;
   r.room++;
-  if (r.room >= ROOMS_PER_ACT) {
+  if (r.room >= floorsOf(r.map)) {
     r.room = 0;
     r.act++;
     r.at = -1;
@@ -313,16 +297,21 @@ export function skip(r: Run): void {
 
 // ---- Fights ----
 
+/** The in-act ramp, only on full-length acts: an act saved before maps grew keeps its old balance. */
+function ramp(r: Run, boss: boolean): { hp: number; hit: number } {
+  return floorsOf(r.map) >= ROOMS_PER_ACT ? floorRamp(r.room, boss) : { hp: 1, hit: 1 };
+}
+
 function hpScale(r: Run, boss: boolean): number {
   let s = 1;
   if (r.peril >= 1) s *= 1.1;
   if (r.peril >= 7) s *= 1.15;
   if (boss && r.peril >= 10) s *= 1.25;
-  return s * Math.pow(1.75, loopOf(r));
+  return s * Math.pow(1.75, loopOf(r)) * ramp(r, boss).hp;
 }
 
-function hitScale(r: Run): number {
-  return (r.peril >= 3 ? 1.1 : 1) * Math.pow(1.4, loopOf(r));
+function hitScale(r: Run, boss = false): number {
+  return (r.peril >= 3 ? 1.1 : 1) * Math.pow(1.4, loopOf(r)) * ramp(r, boss).hit;
 }
 
 export function makeFoe(r: Run, def: FoeDef, rule?: string): Foe {
@@ -343,7 +332,7 @@ export function makeFoe(r: Run, def: FoeDef, rule?: string): Foe {
     moves: def.moves,
     elite: def.elite,
     rule: rule ?? def.boss,
-    scale: hitScale(r),
+    scale: hitScale(r, !!def.boss),
   };
 }
 
@@ -391,6 +380,10 @@ function newTurn(r: Run, ev: Ev[] = []): void {
   }
   f.held = r.dice.map(() => false);
   f.rerolls = Math.max(0, baseRerolls(r) - f.jinx - (f.foe.rule === "hollow" ? 1 : 0));
+  if (f.turn === 1) {
+    f.rerolls += r.perks?.quick ?? 0;
+    r.armor += 3 * (r.perks?.ward ?? 0);
+  }
   f.jinx = 0;
   f.chained = -1;
   withRng(r, (g) => rollFree(r, f, g));
@@ -816,7 +809,7 @@ function rewards(r: Run, room: Room): Offer[] {
   });
 }
 
-export const shopMark = (r: Run): number => (r.peril >= 2 ? 1.15 : 1) * (1 + 0.1 * (r.act % ACTS));
+export const shopMark = (r: Run): number => (r.peril >= 2 ? 1.15 : 1) * (1 + 0.1 * (r.act % ACTS)) * (1 - 0.05 * (r.perks?.haggle ?? 0));
 
 function shopOffers(r: Run): Offer[] {
   const k = shopMark(r);

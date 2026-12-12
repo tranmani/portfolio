@@ -201,8 +201,8 @@ export const ROOM_INFO: Record<Room, { name: string; text: string }> = {
   boss: { name: "Boss", text: "The guardian of this act." },
 };
 
-/** Floors per act on the map: six picks, then the boss. */
-export const ROOMS_PER_ACT = 7;
+/** Floors per act on a new map: eleven picks, then the boss. Saved maps keep their own count. */
+export const ROOMS_PER_ACT = 12;
 export const ACTS = 3;
 
 export const PERIL_RULES = [
@@ -241,6 +241,8 @@ export interface Kit {
   text: string;
   /** Achievement id that opens it. */
   feat?: string;
+  /** Soul Shards that buy it instead. */
+  cost?: number;
 }
 
 export const KITS: Kit[] = [
@@ -249,4 +251,7 @@ export const KITS: Kit[] = [
   { id: "mystic", name: "Mystic", text: "50 HP. Two dice have a Wild face, one a Rune face.", feat: "mirror" },
   { id: "knight", name: "Knight", text: "70 HP, three Shield faces and Bulwark, but no base Crit.", feat: "king" },
   { id: "gambler", name: "Gambler", text: "45 HP, no gold, a Spare Hand and a Crit face.", feat: "five" },
+  { id: "alchemist", name: "Alchemist", text: "50 HP, 20 gold. Fire Flask, Iron Skin and Healing Draught, and two Fire faces.", cost: 150 },
+  { id: "cleric", name: "Cleric", text: "60 HP, no base Crit. Two Heal faces, an Ice face and Frostbite.", cost: 200 },
+  { id: "reaver", name: "Reaver", text: "64 HP and Berserker (+1 Mult per 10 HP missing), but one fewer reroll every turn.", cost: 260 },
 ];

@@ -15,7 +15,7 @@ import { drawHero } from "./hero";
 import { ambient, backdrop, type Area } from "./scene";
 import { calm, clearVfx, drawBanners, drawWorldVfx, stepVfx, vfxBusy } from "./vfx";
 import { drawMap } from "./mapdraw";
-import { ROOMS_PER_ACT } from "./content";
+import { floorsOf } from "./map";
 import { drawTumble, driftX, landFlash, touchdowns, turnsFor } from "./dice";
 
 /** The HP a bar shows: the rules' value plus whatever has not landed yet. */
@@ -420,7 +420,7 @@ function hud(c: CanvasRenderingContext2D, r: Run): void {
   const lastCharm = charmRect(Math.max(r.charms.length, 1) - 1, r.charms.length);
   const left = lastCharm[0] + lastCharm[2] + 4;
   const right = potionRect(0)[0] - 6;
-  text(c, `${actName(r)} · ${Math.min(r.room + 1, ROOMS_PER_ACT)}/${ROOMS_PER_ACT}`, (left + right) / 2, 49, right - left < 100 ? 10 : 11, "#b9ad94", "center", 700);
+  text(c, `${actName(r)} · ${Math.min(r.room + 1, floorsOf(r.map))}/${floorsOf(r.map)}`, (left + right) / 2, 49, right - left < 100 ? 10 : 11, "#b9ad94", "center", 700);
   // Charms on the left, potions on the right: the same pictures as the inventory.
   r.charms.forEach((id, i) => {
     const [cx, cy, s] = charmRect(i, r.charms.length);

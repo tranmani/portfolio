@@ -5,9 +5,9 @@
  */
 import { glowSprite } from "../core/fx";
 import { roundRect } from "../core/canvas";
-import { BOSS_RULES, BOSSES, ACTS, ROOMS_PER_ACT, ROOM_INFO, type Room } from "./content";
+import { BOSS_RULES, BOSSES, ACTS, ROOM_INFO, type Room } from "./content";
 import { actName, nextNodes, restHeal, type Run } from "./logic";
-import { LANES, type MapNode } from "./map";
+import { LANES, floorsOf, type MapNode } from "./map";
 import { INK, drawFoe } from "./foes";
 import { drawHero } from "./hero";
 import { calm } from "./vfx";
@@ -32,18 +32,40 @@ export const M = {
   pop: 0,
   /** Walk to a picked node: target and progress 0 to 1, or null. */
   walk: null as { to: number; k: number } | null,
+  /** How far the map is scrolled up from the bottom floor, in CSS pixels, and where it eases to. */
+  scroll: 0,
+  target: 0,
+  /** The view follows the hero, the selection or the open rooms until the player scrolls by hand. */
+  follow: true,
+  drag: null as { y: number; s: number; moved: boolean } | null,
+  max: 0,
+  /** Jump straight to the followed spot on the next frame (new map, resume, back from a room). */
+  snap: true,
 };
 
 export function resetMap(): void {
   M.sel = -1;
   M.pop = 0;
   M.walk = null;
+  M.scroll = M.target = 0;
+  M.follow = true;
+  M.drag = null;
+  M.snap = true;
+}
+
+/** A canceled press (system gesture, lost pointer) ends a drag without a tap. */
+export function mapCancel(): void {
+  if (M.drag?.moved) M.follow = false;
+  M.drag = null;
 }
 
 /** Advances the map's own animation. Returns true when a walk just finished. */
 export function stepMap(dt: number): boolean {
   M.pop = Math.max(0, M.pop - dt);
+  M.scroll += (M.target - M.scroll) * Math.min(1, dt * (calm() ? 40 : 9));
+  if (Math.abs(M.target - M.scroll) < 0.3) M.scroll = M.target;
   if (!M.walk) return false;
+  M.follow = true;
   M.walk.k = Math.min(1, M.walk.k + dt / (calm() ? 0.12 : 0.5));
   return M.walk.k >= 1;
 }
@@ -60,9 +82,17 @@ interface Geo {
   cw: number;
   ch: number;
   R: number;
+  floors: number;
+  /** Distance between floors, floor 0's height above the bottom, and the whole trail's height. */
+  gap: number;
+  base: number;
+  span: number;
+  /** Space added below a trail shorter than the view, so it sits centred. */
+  lift: number;
+  max: number;
 }
 
-function geo(): Geo {
+function geo(r: Run): Geo {
   const portrait = L.h >= L.w * 0.9;
   const py = L.hud + 8;
   let px: number, pw: number, ph: number, cx: number, cy: number, cw: number, ch: number;
@@ -83,12 +113,19 @@ function geo(): Geo {
     pw = cx - px - 10;
     ph = ch;
   }
-  const along = (portrait ? ph : pw) / (ROOMS_PER_ACT + 0.9);
-  const across = (portrait ? pw : ph) / LANES;
-  // Short stages shrink the markers rather than let neighbours overlap.
-  const R = Math.max(5, Math.min(along * 0.32, across * 0.3, 24));
-  return { portrait, px, py, pw, ph, cx, cy, cw, ch, R };
+  const floors = floorsOf(r.map);
+  const R = Math.max(12, Math.min((pw / LANES) * 0.27, 22));
+  // Floors sit far apart, so rings and trails never crowd; the view scrolls instead.
+  // Short landscape panels tighten the gap a little so three floors still fit.
+  const gap = Math.min(Math.max(R * 4.4, 70), Math.max(ph / 3.1, R * 3.4));
+  const base = gap * 1.35;
+  const span = base + (floors - 1) * gap + R * 3.6;
+  const lift = Math.max(0, (ph - span) / 2);
+  return { portrait, px, py, pw, ph, cx, cy, cw, ch, R, floors, gap, base, span, lift, max: Math.max(0, span - ph) };
 }
+
+/** Screen y of a height on the trail, measured up from its bottom. */
+const sy = (g: Geo, h: number): number => g.py + g.ph - g.lift - (h - M.scroll);
 
 /** Small fixed wobble per node so the trail does not look like a grid. */
 function wobble(i: number): [number, number] {
@@ -97,27 +134,74 @@ function wobble(i: number): [number, number] {
   return [(s - Math.floor(s) - 0.5) * 0.2, (t - Math.floor(t) - 0.5) * 0.24];
 }
 
+/** Height of a node on the trail: floor 0 above the hero's start spot, the boss at the top. */
+function heightOf(g: Geo, n: MapNode, i: number): number {
+  const wb = n.room === "boss" ? 0 : wobble(i)[1];
+  return g.base + (n.r + wb * 0.5) * g.gap;
+}
+
 function pos(g: Geo, n: MapNode, i: number): [number, number] {
-  const boss = n.room === "boss";
-  const [wa, wb] = boss ? [0, 0] : wobble(i);
-  // Floor 0 sits above the hero's start spot, the boss near the far edge.
-  const f = (n.r + 1.35 + wb) / (ROOMS_PER_ACT + 0.9);
+  const wa = n.room === "boss" ? 0 : wobble(i)[0];
   const lane = (n.c + 0.5 + wa) / LANES;
-  if (g.portrait) return [g.px + lane * g.pw, g.py + g.ph - f * g.ph];
-  return [g.px + f * g.pw, g.py + lane * g.ph];
+  return [g.px + lane * g.pw, sy(g, heightOf(g, n, i))];
 }
 
 /** Where the hero stands before the first floor. */
 function startPos(g: Geo): [number, number] {
-  const f = 0.4 / (ROOMS_PER_ACT + 0.9);
-  return g.portrait ? [g.px + g.pw / 2, g.py + g.ph * (1 - f) + g.R * 0.6] : [g.px + g.pw * f, g.py + g.ph / 2 + g.R * 0.5];
+  return [g.px + g.pw / 2, sy(g, g.base - g.gap * 0.95)];
+}
+
+const clampScroll = (v: number): number => Math.max(0, Math.min(M.max, v));
+
+// ---- Scrolling ----
+
+/** Pill buttons on the edges that say more of the trail is above or below. */
+let moreUp: [number, number, number, number] | null = null;
+let moreDown: [number, number, number, number] | null = null;
+
+const inView = (g: Geo, x: number, y: number): boolean => x >= g.px && x <= g.px + g.pw && y >= g.py && y <= g.py + g.ph;
+
+export function mapDown(r: Run, x: number, y: number): void {
+  if (inView(geo(r), x, y)) M.drag = { y, s: M.scroll, moved: false };
+}
+
+export function mapMove(y: number): void {
+  const d = M.drag;
+  if (!d) return;
+  if (!d.moved && Math.abs(y - d.y) < 8) return;
+  d.moved = true;
+  M.follow = false;
+  // The trail follows the finger: dragging down shows the floors above.
+  M.scroll = M.target = clampScroll(d.s + (y - d.y));
+}
+
+/** Ends a press on the map. True when it was a drag, so the tap is not used. */
+export function mapUp(): boolean {
+  const moved = !!M.drag?.moved;
+  M.drag = null;
+  return moved;
+}
+
+/** Scrolls the trail by a wheel step; false when it is already at that end, so the page may scroll instead. */
+export function mapWheel(dy: number): boolean {
+  const to = clampScroll(M.target - dy);
+  if (to === M.target) return false;
+  M.follow = false;
+  M.target = to;
+  return true;
+}
+
+/** Scrolls a page toward the boss (1) or back down (-1). */
+export function mapPage(r: Run, dir: 1 | -1): void {
+  M.follow = false;
+  M.target = clampScroll(M.target + dir * geo(r).ph * 0.6);
 }
 
 const bossOf = (r: Run) => (r.act < ACTS ? BOSSES[r.act % ACTS]! : null);
 
 // ---- Hit testing ----
 
-export type MapHit = { k: "node"; i: number } | { k: "go" } | { k: "stats" };
+export type MapHit = { k: "node"; i: number } | { k: "go" } | { k: "stats" } | { k: "page"; d: 1 | -1 };
 
 function goRect(g: Geo): [number, number, number, number] {
   if (!g.portrait) return [g.cx + 12, g.cy + g.ch - 58, g.cw - 24, 46];
@@ -128,13 +212,19 @@ function goRect(g: Geo): [number, number, number, number] {
 
 export function mapHit(r: Run, x: number, y: number): MapHit | null {
   if (y < 34) return { k: "stats" };
-  const g = geo();
-  const [bx, by, bw, bh] = goRect(g);
-  if (x >= bx - 4 && x <= bx + bw + 4 && y >= by - 4 && y <= by + bh + 4) return { k: "go" };
+  const g = geo(r);
+  const inR = (q: [number, number, number, number] | null, p: number) => !!q && x >= q[0] - p && x <= q[0] + q[2] + p && y >= q[1] - p && y <= q[1] + q[3] + p;
+  if (inR(goRect(g), 4)) return { k: "go" };
+  if (inR(moreUp, 6)) return { k: "page", d: 1 };
+  if (inR(moreDown, 6)) return { k: "page", d: -1 };
+  // Rooms scrolled out of the view cannot be tapped through the card or the HUD.
+  if (!inView(g, x, y)) return null;
   let best = -1;
   let bd = Infinity;
   r.map.forEach((n, i) => {
     const [nx, ny] = pos(g, n, i);
+    // A room whose marker is clipped away entirely cannot catch a tap on blank parchment.
+    if (ny < g.py - g.R || ny > g.py + g.ph + g.R) return;
     const reach = Math.max(14, (n.room === "boss" ? 2.2 : 1.5) * g.R);
     const d = Math.hypot(x - nx, y - ny);
     if (d < reach && d < bd) {
@@ -381,7 +471,7 @@ function card(c: C, r: Run, g: Geo, reach: number[]): void {
   c.textBaseline = "alphabetic";
   c.fillStyle = "#c9a86a";
   c.font = `800 11px ${FONT}`;
-  c.fillText(`${actName(r)} · Floor ${Math.min(r.room + 1, ROOMS_PER_ACT)} of ${ROOMS_PER_ACT}${r.peril ? ` · Ascension ${r.peril}` : ""}`.toUpperCase(), tx, y + 20, tw);
+  c.fillText(`${actName(r)} · Floor ${Math.min(r.room + 1, g.floors)} of ${g.floors}${r.peril ? ` · Ascension ${r.peril}` : ""}`.toUpperCase(), tx, y + 20, tw);
   const sel = r.map[M.sel];
   const [title, body] = sel ? roomText(r, sel, reach.includes(M.sel)) : ["Choose your path", r.hunted ? "You are hunted: your next Battle is an Elite." : "Tap a glowing room to see it. Paths fork and merge; plan the route to the boss."];
   c.fillStyle = "#fbf3e0";
@@ -431,16 +521,41 @@ function card(c: C, r: Run, g: Geo, reach: number[]): void {
   c.fillText(M.walk ? "On the way" : sel === undefined ? "Pick a room" : ok ? (sel.room === "boss" ? "Fight!" : "Go") : "Out of reach", bx + bw / 2, by + bh / 2 + 1);
 }
 
+/** Height the view should centre on: the walking hero, the picked room, or the rooms open now. */
+function focus(g: Geo, r: Run, reach: number[]): number {
+  const here = r.map[r.at];
+  const start = here && here.r === r.room - 1 ? heightOf(g, here, r.at) : g.base - g.gap * 0.95;
+  const to = M.walk ? r.map[M.walk.to] : undefined;
+  if (M.walk && to) return start + (heightOf(g, to, M.walk.to) - start) * M.walk.k;
+  const sel = r.map[M.sel];
+  if (sel) return heightOf(g, sel, M.sel) - g.gap * 0.4;
+  if (!reach.length) return start;
+  // Show where the hero stands and the floor it can step onto.
+  return (start + heightOf(g, r.map[reach[0]!]!, reach[0]!)) / 2;
+}
+
 export function drawMap(c: C, r: Run): void {
-  const g = geo();
+  const g = geo(r);
   // Reduced motion: every highlight stays visible but holds still.
   const t = calm() ? 0 : A.t;
   c.fillStyle = "rgba(14,10,24,0.45)";
   c.fillRect(0, L.hud, L.w, L.h - L.hud);
   paper(c, g, r.act % 3);
   const reach = M.walk ? [] : nextNodes(r);
+  M.max = g.max;
+  if (M.follow && !M.drag) M.target = clampScroll(focus(g, r, reach) - g.ph * 0.42);
+  M.target = clampScroll(M.target);
+  if (M.snap) {
+    M.scroll = M.target;
+    M.snap = false;
+  }
+  M.scroll = clampScroll(M.scroll);
   const walked = new Set(r.path ?? []);
   const here = r.map[r.at];
+  c.save();
+  roundRect(c, g.px + 3, g.py + 3, g.pw - 6, g.ph - 6, 12);
+  c.clip();
+  const seen = (y: number) => y > g.py - g.R * 4 && y < g.py + g.ph + g.R * 4;
   // Trails: plain ink, the walked route in red, the open choices in moving gold.
   c.lineCap = "round";
   r.map.forEach((n, i) => {
@@ -448,6 +563,7 @@ export function drawMap(c: C, r: Run): void {
     for (const k of n.next) {
       const m = r.map[k]!;
       const [x1, y1] = pos(g, m, k);
+      if (!seen(y0) && !seen(y1)) continue;
       const [a, b, cc, d] = edgeLine(x0, y0, x1, y1, g.R);
       const route = walked.has(i) && walked.has(k);
       const open = i === r.at && reach.includes(k) && here?.r === r.room - 1;
@@ -464,6 +580,7 @@ export function drawMap(c: C, r: Run): void {
   c.setLineDash([]);
   const floor = here && here.r === r.room - 1 ? here.r : r.room - 1;
   r.map.forEach((n, i) => {
+    if (!seen(pos(g, n, i)[1])) return;
     const state = reach.includes(i) ? "reach" : walked.has(i) ? "walked" : n.r <= floor ? "past" : "ahead";
     node(c, r, g, n, i, state, t);
   });
@@ -491,5 +608,83 @@ export function drawMap(c: C, r: Run): void {
   c.fill();
   drawHero(c, r.kit, hr, t, { atk: 0, hurt: 0, die: 0, blink: A.blink > 0 });
   c.restore();
+  c.restore();
+  edges(c, r, g, reach, t);
   card(c, r, g, reach);
+}
+
+/** Fades, arrows and a scroll bar that say more of the trail is above or below the view. */
+function edges(c: C, r: Run, g: Geo, reach: number[], t: number): void {
+  moreUp = moreDown = null;
+  if (g.max <= 0) return;
+  const top = M.scroll + g.ph;
+  const bottom = M.scroll;
+  const above = new Set<number>();
+  const below = new Set<number>();
+  let openAbove = false;
+  let openBelow = false;
+  r.map.forEach((n, i) => {
+    const h = heightOf(g, n, i);
+    if (h > top - g.R * 0.5) {
+      above.add(n.r);
+      if (reach.includes(i)) openAbove = true;
+    } else if (h < bottom + g.R * 0.5) {
+      below.add(n.r);
+      if (reach.includes(i)) openBelow = true;
+    }
+  });
+  const bossUp = r.map.some((n, i) => n.room === "boss" && heightOf(g, n, i) > top - g.R);
+  const pill = (dir: 1 | -1, label: string, hot: boolean): [number, number, number, number] => {
+    // A band of shade under the pill shows the trail runs on past the edge.
+    const y0 = dir === 1 ? g.py + 3 : g.py + g.ph - 3;
+    const band = c.createLinearGradient(0, y0, 0, y0 + dir * 44);
+    band.addColorStop(0, "rgba(60,38,16,0.42)");
+    band.addColorStop(1, "rgba(60,38,16,0)");
+    c.fillStyle = band;
+    c.fillRect(g.px + 3, dir === 1 ? y0 : y0 - 44, g.pw - 6, 44);
+    c.font = `900 12px ${FONT}`;
+    const w = c.measureText(label).width + 40;
+    const h = 26;
+    const bob = calm() ? 0 : Math.sin(t * 4) * 2.5 * dir;
+    const x = g.px + (g.pw - w) / 2;
+    const y = (dir === 1 ? g.py + 8 : g.py + g.ph - 8 - h) - bob;
+    c.fillStyle = hot ? "#f2b73c" : "rgba(42,30,52,0.88)";
+    roundRect(c, x, y, w, h, 13);
+    c.fill();
+    c.strokeStyle = hot ? INK : "rgba(255,230,180,0.35)";
+    c.lineWidth = 1.5;
+    c.stroke();
+    // Chevron pointing the way the trail continues.
+    const ax = x + 16;
+    const ay = y + h / 2;
+    c.strokeStyle = hot ? INK : "#f3dfb0";
+    c.lineWidth = 2.5;
+    c.lineCap = "round";
+    c.beginPath();
+    c.moveTo(ax - 5, ay + 3 * dir);
+    c.lineTo(ax, ay - 3 * dir);
+    c.lineTo(ax + 5, ay + 3 * dir);
+    c.stroke();
+    c.fillStyle = hot ? INK : "#f3dfb0";
+    c.textAlign = "left";
+    c.textBaseline = "middle";
+    c.fillText(label, ax + 11, ay + 1);
+    return [x, y, w, h];
+  };
+  const floors = (n: number) => `${n} floor${n === 1 ? "" : "s"}`;
+  if (above.size) moreUp = pill(1, `${floors(above.size)} up${bossUp ? " · Boss" : ""}`, openAbove);
+  if (below.size) moreDown = pill(-1, `${floors(below.size)} down`, openBelow);
+  // A thin bar on the right edge: where this view sits on the whole trail.
+  const tx = g.px + g.pw - 9;
+  const ty = g.py + 40;
+  const th = g.ph - 80;
+  if (th < 40) return;
+  const knob = Math.max(24, (th * g.ph) / g.span);
+  const k = 1 - M.scroll / g.max;
+  c.fillStyle = "rgba(60,38,16,0.18)";
+  roundRect(c, tx, ty, 4, th, 2);
+  c.fill();
+  c.fillStyle = "rgba(110,60,20,0.65)";
+  roundRect(c, tx, ty + (th - knob) * k, 4, knob, 2);
+  c.fill();
 }

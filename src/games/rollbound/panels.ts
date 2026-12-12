@@ -24,6 +24,7 @@ import { actName, canTake, resolveMove, restHeal, potionSlots, baseRerolls, type
 import { drawFace } from "./draw";
 import { INK } from "./foes";
 import { journal, kitOpen } from "./feats";
+import { buyKit, shards } from "./talents";
 import { isRare, itemUrl, type ItemKind } from "./itemart";
 
 // ---- Pictures for buttons ----
@@ -298,14 +299,27 @@ export function handPicker(sh: Shell, r: Run, title: string, levels: number, onP
 }
 
 export function kitPanel(sh: Shell, onPick: (id: string) => void, onBack: () => void): void {
+  // Another tab may have earned Shards or bought a class since this one loaded.
+  journal.sync();
+  const have = shards();
   showPanel(sh, {
-    kicker: "New run",
+    kicker: `New run · ${have} Soul Shards`,
     title: "Choose a class",
     actions: [
       ...KITS.map((k): Action => {
         const open = kitOpen(k.id);
         const wins = journal.stat(`win:${k.id}`);
         const feat = k.feat ? journal.feats.find((f) => f.id === k.feat) : null;
+        if (!open && k.cost) {
+          return {
+            label: `${k.name} · ${k.cost} Shards`,
+            sub: `${k.text} ${have >= k.cost ? "Tap to unlock." : `Earn ${k.cost - have} more Shards.`}`,
+            disabled: have < k.cost,
+            onClick: () => {
+              if (buyKit(sh, k.id)) kitPanel(sh, onPick, onBack);
+            },
+          };
+        }
         return {
           label: `${k.name}${wins ? ` · ${wins} ${wins === 1 ? "win" : "wins"}` : ""}`,
           sub: open ? k.text : `Locked: ${feat?.text ?? "keep playing"}`,

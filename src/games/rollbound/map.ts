@@ -4,7 +4,7 @@
  * one connected room per floor. Generation only, drawing is in mapdraw.ts.
  */
 import type { Rand } from "../core/rng";
-import type { Room } from "./content";
+import { ROOMS_PER_ACT, type Room } from "./content";
 
 export interface MapNode {
   /** Floor, from 0. The last floor holds only the boss. */
@@ -18,6 +18,22 @@ export interface MapNode {
 
 export const LANES = 5;
 const PATHS = 4;
+
+/** Floors on this map, boss included. A save from before longer acts keeps its seven. */
+export function floorsOf(map: readonly MapNode[]): number {
+  const boss = map.find((n) => n.room === "boss");
+  return boss ? boss.r + 1 : ROOMS_PER_ACT;
+}
+
+/**
+ * Enemies get tougher floor by floor within an act, so the extra rooms of a
+ * long act pay for the loot they hand out. HP and damage multipliers.
+ */
+export function floorRamp(floor: number, boss: boolean): { hp: number; hit: number } {
+  if (boss) return { hp: 1.25, hit: 1.12 };
+  const k = Math.min(Math.max(0, floor), 10);
+  return { hp: 1 + 0.05 * k, hit: 1 + 0.025 * k };
+}
 
 /**
  * Builds one act's map with `floors` floors, the last being the boss.

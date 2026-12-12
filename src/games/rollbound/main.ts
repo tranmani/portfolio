@@ -11,10 +11,13 @@ import { ACTS, CHARMS, KITS, POTIONS, ROOM_INFO, ROOMS_PER_ACT, handById, modInf
 import { bestScore, faceOf, intentOf, enter, ensureMap, nextNodes, goEndless, moveOn, newRun, reroll, rest, shrine, skip, strike, take, toggleHold, usePotion, actName, type Ev, type Pick, type Run } from "./logic";
 import { A, draw, hitTest, layout, potionRect, resetAnim, startRoll, tick } from "./draw";
 import { card, cardHit, cardOpen, closeCard, drinkBlock, flying, launch, openCard } from "./itemcard";
-import { M, mapHit, resetMap, roomText, stepMap } from "./mapdraw";
+import { M, mapCancel, mapDown, mapHit, mapMove, mapPage, mapUp, mapWheel, resetMap, roomText, stepMap } from "./mapdraw";
+import { floorsOf } from "./map";
 import { feed, heroChest, owe } from "./feed";
 import { calm, later } from "./vfx";
 import { journal, perilOpen, kitOpen } from "./feats";
+import { applyTalents } from "./meta";
+import { payShards, rank, shards, talentPanel } from "./talents";
 import {
   bagPanel,
   facePicker,
@@ -161,7 +164,7 @@ function mapReader(): HTMLButtonElement {
     const label = (i: number) => nodeLabel(r, i);
     const order = r.map.map((_, i) => i).sort((a, z) => r.map[a]!.r - r.map[z]!.r || r.map[a]!.c - r.map[z]!.c);
     const lines = order
-      .filter((i) => r.map[i]!.r >= Math.min(r.room, ROOMS_PER_ACT - 1))
+      .filter((i) => r.map[i]!.r >= Math.min(r.room, floorsOf(r.map) - 1))
       .map((i) => `${label(i)}${r.map[i]!.next.length ? ` leads to ${r.map[i]!.next.map(label).join(" or ")}` : ""}.`);
     sr.textContent = `Map of ${actName(r)}. ${lines.join(" ")}`;
   });
@@ -221,12 +224,16 @@ function savedRun(id: string): Saved | null {
   if (s.mode === "daily" && !dailyStillOpen(s.date)) return null;
   if (s.run.phase === "dead") return null;
   ensureMap(s.run);
+  // A Daily saved before acts grew to twelve floors plays a different map than
+  // today's fresh attempts, and both would post to one board; deal it again instead.
+  if (s.mode === "daily" && s.run.map && floorsOf(s.run.map) !== ROOMS_PER_ACT) return null;
   return s;
 }
 
 // ---- Run lifecycle ----
 function begin(m: Mode, r: Run): void {
   mode = m;
+  r.uid ??= randomSeed() || 1;
   run = r;
   seconds = 0;
   runDate = todayKey();
@@ -250,23 +257,34 @@ function play(m: Mode): void {
     toast(sh, `Daily: ${KITS.find((x) => x.id === kit)!.name} class, Ascension 3`, 2400);
     return;
   }
+  // Talents apply to every run but the Daily.
+  const fresh = (kit: string, p: number) => {
+    const r = newRun(randomSeed(), kit, p);
+    // Another tab may have bought or refunded talents since this one loaded.
+    journal.sync();
+    applyTalents(r, rank);
+    begin(m, r);
+  };
   const pickKit = () =>
     kitPanel(
       sh,
       (kit) => {
         if (!kitOpen(kit)) return;
-        if (perilOpen() === 0) begin(m, newRun(randomSeed(), kit, 0));
-        else perilPanel(sh, perilOpen(), (p) => begin(m, newRun(randomSeed(), kit, p)), pickKit);
+        if (perilOpen() === 0) fresh(kit, 0);
+        else perilPanel(sh, perilOpen(), (p) => fresh(kit, p), pickKit);
       },
       showMenu,
     );
-  if (KITS.some((k) => k.feat && kitOpen(k.id))) pickKit();
-  else if (perilOpen() > 0) perilPanel(sh, perilOpen(), (p) => begin(m, newRun(randomSeed(), "wanderer", p)), showMenu);
-  else begin(m, newRun(randomSeed(), "wanderer", 0));
+  journal.sync();
+  if (journal.stat("runs") > 0 || KITS.some((k) => k.id !== "wanderer" && kitOpen(k.id))) pickKit();
+  else if (perilOpen() > 0) perilPanel(sh, perilOpen(), (p) => fresh("wanderer", p), showMenu);
+  else fresh("wanderer", 0);
 }
 
 function resume(s: Saved): void {
   mode = info.modes.find((x) => x.id === s.mode) ?? info.modes[0]!;
+  // Saves from before run ids get one from their seed, the same in every tab.
+  s.run.uid ??= (s.run.seed ^ 0x51ed270b) >>> 0 || 1;
   run = s.run;
   seconds = s.seconds || 0;
   runDate = s.date || todayKey();
@@ -420,6 +438,7 @@ function pick(i: number): void {
   const r = run;
   if (!r || M.walk) return;
   M.sel = i;
+  M.follow = true;
   M.pop = 0.25;
   tone(nextNodes(r).includes(i) ? 560 : 300, 0.05, { type: "triangle", vol: 0.12 });
   say();
@@ -498,7 +517,11 @@ function feats(): void {
   journal.check(sh, { r, daily: mode.id === "daily", kitWins: (k) => journal.stat(`win:${k}`) });
 }
 
+/** Soul Shards the run that just ended actually banked, for the result screen. */
+let paidShards = 0;
+
 function lifetime(r: Run): void {
+  paidShards = payShards(r);
   journal.add("runs");
   journal.add("kills", r.kills);
   journal.add("bosses", r.bosses);
@@ -524,6 +547,7 @@ function result(r: Run, won: boolean): Omit<EndOpts, "onAgain" | "onMenu"> {
       ["Bosses", String(r.bosses)],
       ["Best attack", String(r.bestHit)],
       ["Ascension", String(r.peril)],
+      ["Soul Shards", `+${paidShards} (${shards()} total)`],
     ],
     started: mode.id === "daily" ? dayOf(runDate) : undefined,
   };
@@ -562,6 +586,7 @@ function showMenu(): void {
     },
     extra: [
       { label: "How to play", onClick: () => howPanel(sh, showMenu) },
+      { label: "Talents", sub: `${shards()} Soul Shards · permanent upgrades`, onClick: () => talentPanel(sh, showMenu) },
       { label: "Achievements", sub: `${journal.earned}/${journal.feats.length} · Ascension ${perilOpen()} unlocked`, onClick: () => journal.panel(sh, showMenu) },
     ],
   });
@@ -759,14 +784,21 @@ function drink(i: number): void {
 }
 
 // ---- Input ----
+const onMap = (): boolean => !!run && live && run.phase === "doors" && !panelOpen(sh);
 pointer(sh.canvas, {
-  down: () => {},
-  move: () => {},
+  down: (x, y) => {
+    if (onMap()) mapDown(run!, x, y);
+  },
+  move: (_x, y) => mapMove(y),
+  cancel: () => mapCancel(),
   up: (x, y) => {
     const r = run;
+    // A drag scrolled the map; it is not a tap on a room.
+    if (mapUp()) return;
     if (r && live && r.phase === "doors" && !panelOpen(sh) && !M.walk) {
       const m = mapHit(r, x, y);
       if (m?.k === "node") mapTap(m.i);
+      else if (m?.k === "page") mapPage(r, m.d);
       else if (m?.k === "go" && M.sel >= 0) walkTo(M.sel);
       else if (m?.k === "stats") openBag(back);
       return;
@@ -795,6 +827,16 @@ pointer(sh.canvas, {
     else if (t.k === "stats") openBag(toFight);
   },
 });
+
+sh.canvas.addEventListener(
+  "wheel",
+  (e) => {
+    // Ctrl+wheel is the browser's zoom (and a trackpad pinch); leave it alone.
+    if (!onMap() || e.ctrlKey) return;
+    if (mapWheel(e.deltaMode === 1 ? e.deltaY * 32 : e.deltaY)) e.preventDefault();
+  },
+  { passive: false },
+);
 
 for (const type of ["keydown", "keyup"] as const) {
   window.addEventListener(
@@ -847,6 +889,11 @@ window.addEventListener("keydown", (e) => {
     kick();
   }
   if (run.phase === "doors") {
+    // Page Up and Page Down look along the trail without picking a room.
+    if (e.code === "PageUp" || e.code === "PageDown") {
+      e.preventDefault();
+      return mapPage(run, e.code === "PageUp" ? 1 : -1);
+    }
     const reach = nextNodes(run);
     const n = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
     const k = reach.indexOf(M.sel);
