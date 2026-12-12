@@ -9,12 +9,13 @@ import { shell, boot, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, 
 import { SECTORS, SHIPS, XL, YL, biomeOf, bossFor, isBossSector, shipDef, type ShipId } from "./content";
 import { step } from "./sim";
 import { carryOf, newCarry, newWorld, type Carry, type Fx, type World } from "./world";
-import { buy, goEndless, launch, openHangar, pickCard, pickMod, reroll, skipCard, type Hangar } from "./hangar";
+import { buy, fitOffers, goEndless, launch, openHangar, pickCard, pickMod, reroll, skipCard, type Hangar } from "./hangar";
 import { View } from "./view3d";
 import { usesLock } from "./weapons";
 import { applyPerk } from "./academy";
 import { academyPanel, flux, payFlux, startPerk } from "./academyui";
 import { riftDef } from "./rifts";
+import { dealSay } from "./contracts";
 import { Hud } from "./hud";
 import { journal, diffOpen, shipOpen } from "./feats";
 import { diffPanel, hangarPanel, howPanel, loadoutPanel, recipes, shipPanel } from "./panels";
@@ -217,6 +218,7 @@ function resume(s: Saved): void {
   if (s.hg) {
     carry = s.c;
     hg = s.hg;
+    fitOffers(carry, hg);
     w = newWorld(carry);
     w.phase = "done";
     view?.reset();
@@ -444,12 +446,18 @@ function sound(f: Fx): void {
     buzz(120);
   } else if (f.k === "part") noise(0.4, 0.2, 900);
   else if (f.k === "revive") chime(392, 5, 0.06);
+  else if (f.k === "deal") {
+    say(f.paid ? `Contract paid: ${f.paid}.` : f.ok ? "Contract met." : "Contract lost.");
+    if (f.ok) chime(523, 4, 0.06);
+    else tone(196, 0.3, { type: "triangle", vol: 0.06 });
+  }
   else if (f.k === "beam") tone(f.evo ? 330 : 440, 0.2, { type: "sawtooth", vol: 0.06 });
 }
 
 function phases(cw: World): void {
   if (cw.phase !== lastPhase) {
-    if (cw.phase === "clear" && lastPhase === "fly") hud.banner("SECTOR CLEAR", cw.hurt ? "" : "No hits taken: x2 clear bonus", "#5dff8a", 2);
+    // The contract result comes at the gate, once the last shot of the sector is done.
+    if (cw.phase === "clear" && lastPhase === "fly") hud.banner("SECTOR CLEAR", cw.hurt ? "" : "No hits: x2 clear bonus", "#5dff8a", 2);
     lastPhase = cw.phase;
   }
   const ready = cw.od >= 100 && cw.odT <= 0;
@@ -462,7 +470,7 @@ function phases(cw: World): void {
   srT += 1;
   if (srT >= 180) {
     srT = 0;
-    say(`Sector ${cw.sector}. HP ${Math.ceil(cw.hp)} of ${cw.st.maxHp}. Score ${Math.round(cw.score)}.${cw.boss && cw.boss.hp > 0 ? ` Boss ${Math.round((cw.boss.hp / cw.boss.max) * 100)}%.` : ""}`);
+    say(`Sector ${cw.sector}. HP ${Math.ceil(cw.hp)} of ${cw.st.maxHp}. Score ${Math.round(cw.score)}.${cw.boss && cw.boss.hp > 0 ? ` Boss ${Math.round((cw.boss.hp / cw.boss.max) * 100)}%.` : ""} ${dealSay(cw)}`);
   }
   if (cw.phase === "done") sectorDone(cw);
   else if (cw.phase === "dead") died(cw);

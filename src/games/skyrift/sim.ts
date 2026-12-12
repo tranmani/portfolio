@@ -1,5 +1,6 @@
-import { SECTOR_TIME, XL, YL, diffMods, isBossSector } from "./content";
-import { emit } from "./combat";
+import { BOSS_LEAD, CORE_CAP, SECTOR_TIME, XL, YL, diffMods, isBossSector } from "./content";
+import { DEAL_REPAIR, dealScrap, dealState, rewardText } from "./contracts";
+import { emit, heal } from "./combat";
 import { riftDef } from "./rifts";
 import { rollWave, runQueue, sendHunter, updateBullets, updateEnemies, updateObstacles, updatePickups } from "./foes";
 import { spawnBoss, updateBoss } from "./boss";
@@ -11,10 +12,10 @@ import { hasMod, type World } from "./world";
  * events in w.fx for the renderer and the sound to drain.
  */
 
-/** Seconds of small waves before a boss arrives. */
-const BOSS_LEAD = 12;
 /** Seconds the gate takes to fly in once a sector is clear. */
 const GATE_TIME = 2.2;
+/** Seconds to the next wave once the field is clear. */
+const PACE = 0.8;
 
 export function odLength(w: World): number {
   return 6 + (hasMod(w, "battery") ? 2 : 0);
@@ -32,7 +33,7 @@ export function step(w: World, dt: number): void {
   move(w, dt);
   w.inv = Math.max(0, w.inv - dt);
   w.calm += dt;
-  if (w.calm > 2.5 && w.shield < w.st.shieldMax) w.shield = Math.min(w.st.shieldMax, w.shield + w.st.shieldMax * 0.25 * dt);
+  if (w.calm > 3 && w.shield < w.st.shieldMax) w.shield = Math.min(w.st.shieldMax, w.shield + w.st.shieldMax * 0.15 * dt);
   if (w.comboT > 0) {
     w.comboT -= dt;
     if (w.comboT <= 0) w.combo = 0;
@@ -50,6 +51,7 @@ export function step(w: World, dt: number): void {
   w.input.od = false;
 
   director(w);
+  if (w.phase === "fly" || w.phase === "clear") watchDeal(w);
   runQueue(w);
   updateEnemies(w, dt);
   if (over(w)) return;
@@ -100,6 +102,9 @@ function director(w: World): void {
       if (w.boss && w.boss.hp <= 0) beginClear(w);
     } else {
       if (w.t >= w.nextWave && w.t < SECTOR_TIME - 3) rollWave(w);
+      // The pace follows the guns: once the field is clear, the next wave comes at once.
+      // Not in the Daily, where every attempt must meet the same seeded wave schedule.
+      else if (w.mode !== "daily" && w.nextWave - w.t > pace(w) && w.t < SECTOR_TIME - 3 && calm(w)) w.nextWave = w.t + pace(w);
       // Hunting Ground: elite Brutes join at 35% and 70% of the sector.
       const hunt = riftDef(w.rift).hunters;
       if (w.hunted < hunt && w.t >= SECTOR_TIME * (0.35 + 0.35 * w.hunted)) {
@@ -111,11 +116,55 @@ function director(w: World): void {
   } else if (w.phase === "clear") {
     const quiet = !w.enemies.some((e) => e.hp > 0 && e.z < 90) && !w.bullets.length && !w.lasers.length && !w.pickups.length;
     if (quiet || w.t - w.gateT > 6) {
+      // Combat ends at the gate: what is still in the air is gone and the ship cannot be hit, so the contract settles now.
       w.phase = "gate";
       w.gateT = w.t;
       w.pickups.length = 0;
+      w.bullets.length = 0;
+      w.lasers.length = 0;
+      w.shots.length = 0;
+      w.obstacles.length = 0;
+      // A gunship still on its way out at the gate has escaped; it can no longer be caught.
+      for (const e of w.enemies) if (e.fled && e.hp > 0) {
+        w.tally.escaped++;
+        e.fled = false;
+      }
+      settleDeal(w);
     }
   }
+}
+
+/** Delay before the next wave once the field is clear; the route's wave speed still applies. */
+const pace = (w: World): number => PACE * riftDef(w.rift).gap;
+
+/** Nothing hostile is left or on its way. */
+function calm(w: World): boolean {
+  return !w.queue.length && !w.enemies.some((e) => e.hp > 0 && e.phase !== "out") && !w.obstacles.some((o) => !o.done);
+}
+
+/** Tells the HUD when the contract is met or lost during the sector. */
+function watchDeal(w: World): void {
+  const s = dealState(w);
+  if (s !== "on" && s !== w.dealSaid) {
+    w.dealSaid = s;
+    emit(w, { k: "deal", ok: s === "met" });
+  }
+}
+
+/** The contract settles at the gate, after the last shot of the sector: elite cores are capped, and a met contract pays. */
+function settleDeal(w: World): void {
+  const ok = dealState(w, true) === "met";
+  const was = w.dealSaid;
+  w.dealSaid = ok ? "met" : "lost";
+  w.cores = Math.min(CORE_CAP, w.cores);
+  if (!ok) {
+    if (was !== "lost") emit(w, { k: "deal", ok: false });
+    return;
+  }
+  emit(w, { k: "deal", ok: true, paid: rewardText(w.deal, w.sector) });
+  if (w.deal.reward === "pick") w.cores++;
+  else if (w.deal.reward === "scrap") w.scrap += dealScrap(w.sector);
+  else heal(w, w.st.maxHp * DEAL_REPAIR);
 }
 
 function beginClear(w: World): void {
@@ -123,7 +172,13 @@ function beginClear(w: World): void {
   w.gateT = w.t;
   w.queue.length = 0;
   // Everything on screen leaves; scrap still in the air is pulled in at once.
-  for (const e of w.enemies) if (e.phase !== "in" || e.z > 60) e.phase = "out";
+  for (const e of w.enemies) {
+    if (e.phase !== "in" || e.z > 60) {
+      // A gunship still holding its post when the sector ends gets away too.
+      if (e.phase === "hold" && e.hp > 0 && !e.minion) e.fled = true;
+      e.phase = "out";
+    }
+  }
   for (const p of w.pickups) p.z = Math.min(p.z, 10);
 }
 

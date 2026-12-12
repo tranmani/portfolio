@@ -10,6 +10,7 @@ import { DIFF_RULES, MODS, SECTORS, SHIPS, WEAPONS, MODULES, biomeOf, isBossSect
 import { calcStats, type Carry } from "./world";
 import { SKIP_SCRAP, maxHp, rerollCost, routes, shop, type Hangar } from "./hangar";
 import { riftDef, type RiftId } from "./rifts";
+import { contractFor, contractText, rewardText } from "./contracts";
 import type { Card, ShopItem } from "./upgrades";
 import { journal, shipOpen } from "./feats";
 
@@ -195,6 +196,13 @@ function nextLine(c: Carry): string {
   return isBossSector(s) ? `Sector ${s}: ${bossFor(s).name}` : `Sector ${s} · ${b.name}`;
 }
 
+/** The next sector's contract, so the route and the build can be picked for it. */
+function dealLine(c: Carry): string {
+  const s = c.sector + 1;
+  const d = contractFor(c.seed, s);
+  return `Sector ${s} contract: ${contractText(d)}. Pays ${rewardText(d, s)}.`;
+}
+
 export function hangarPanel(sh: Shell, c: Carry, hg: Hangar, a: HangarActs): void {
   const more: Action[] = [{ label: "Loadout", sub: "Stats, weapons, modules and mods", onClick: a.loadout }];
   if (hg.step === "won") {
@@ -226,6 +234,7 @@ export function hangarPanel(sh: Shell, c: Carry, hg: Hangar, a: HangarActs): voi
     showPanel(sh, {
       kicker: `Sector ${c.sector} clear${hg.repaired ? ` · +${hg.repaired} HP` : ""} · ${hpLine(c)}`,
       title: hg.picks > 1 ? `Upgrade (${hg.picks} picks)` : "Upgrade",
+      body: [h("p", { class: "gx-blurb" }, dealLine(c))],
       actions: [
         ...hg.cards.map((card, i): Action => ({
           label: card.lv > 1 && card.kind !== "evo" ? `${card.title} Lv${card.lv}` : card.title,
@@ -253,7 +262,10 @@ export function hangarPanel(sh: Shell, c: Carry, hg: Hangar, a: HangarActs): voi
   showPanel(sh, {
     kicker: hpLine(c),
     title: "Hangar shop",
-    body: ways.length ? [h("p", { class: "gx-blurb" }, "Pick your route through the rift. Each lane changes the next sector and what it pays.")] : undefined,
+    body: [
+      ...(ways.length ? [h("p", { class: "gx-blurb" }, "Pick your route through the rift. Each lane changes the next sector and what it pays.")] : []),
+      h("p", { class: "gx-blurb" }, dealLine(c)),
+    ],
     actions: [
       ...launches,
       ...items.map((it): Action => ({ label: `${it.title} · ◆ ${it.cost}`, sub: it.text, icon: shopIcon(it, hg), disabled: c.scrap < it.cost, onClick: () => a.buy(it.id) })),

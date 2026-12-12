@@ -1,7 +1,7 @@
 import { ENEMIES, SHIP_R, XL, YL, bulletSpeed, diffMods, dmgScale, hpScale, scrollSpeed, type EnemyKind } from "./content";
 import { addOd, addScore, emit, heal, hurtEnemy, hurtShip } from "./combat";
 import { riftDef } from "./rifts";
-import { hasMod, type Enemy, type ObstacleKind, type Spawn, type World } from "./world";
+import { hasMod, tallying, type Enemy, type ObstacleKind, type Spawn, type World } from "./world";
 
 /**
  * Enemies, their bullets and lasers, the obstacles, pickups, and the wave
@@ -14,6 +14,8 @@ const BULLET_DMG = 11;
 /** Depth from which incoming gunships start shooting. */
 const ENGAGE = 70;
 const ENEMY_CAP = 16;
+/** How fast a gunship warps in from the far edge. */
+const WARP_SPEED = 85;
 
 // ---- Spawning ----
 
@@ -54,6 +56,7 @@ export function spawnEnemy(w: World, kind: EnemyKind, x: number, y: number, elit
     minion,
   };
   w.enemies.push(e);
+  w.tally.spawned++;
   return e;
 }
 
@@ -275,24 +278,37 @@ export function updateEnemies(w: World, dt: number): void {
   }
   for (let i = w.enemies.length - 1; i >= 0; i--) {
     const e = w.enemies[i]!;
-    if (e.hp <= 0 || e.z < -6 || e.z > FAR + 20) w.enemies.splice(i, 1);
+    if (e.hp <= 0 || e.z < -6 || e.z > FAR + 20) {
+      // A gunship counts as escaped only once it is really gone, not while it can still be shot on its way out.
+      if (e.fled && e.hp > 0 && tallying(w)) w.tally.escaped++;
+      w.enemies.splice(i, 1);
+    }
   }
 }
 
 function hover(w: World, e: Enemy, dt: number, fire: number): void {
   if (e.phase === "in") {
-    e.z -= 42 * dt;
+    // A fast warp in behind a shield; the first volley comes as soon as it arrives.
+    e.z -= WARP_SPEED * dt;
     if (e.z <= e.hz) {
       e.z = e.hz;
       e.phase = "hold";
       e.t = 0;
+      e.fire = Math.min(e.fire, 0.25);
     }
   } else if (e.phase === "hold") {
     const swing = e.kind === "weaver" ? 3.2 : e.ax;
     const k = e.kind === "weaver" ? 1.4 : 0.8;
     e.x = clampX(e.hx + Math.sin(e.t * k + e.seed) * swing);
     e.y = clampY(e.hy + Math.sin(e.t * k * 1.3 + e.seed * 2) * e.ay);
-    if (e.t > e.stay || w.phase !== "fly") e.phase = "out";
+    if (e.t > e.stay || w.phase !== "fly") {
+      e.phase = "out";
+      // A gunship left alive gets away, and fires a parting burst as it goes.
+      if (tallying(w) && !e.minion) e.fled = true;
+      if (w.phase === "fly" && !e.minion) {
+        for (let i = -2; i <= 2; i++) aimAt(w, e.x, e.y, e.z, 0.9, i * 0.4, 1.2);
+      }
+    }
   } else {
     e.z += 30 * dt;
     e.y += 4 * dt;
@@ -372,6 +388,7 @@ export function updateBullets(w: World, dt: number): void {
         }
       } else if (d < b.r + SHIP_R + gr && w.inv <= 0) {
         w.run.grazes++;
+        if (tallying(w)) w.tally.grazes++;
         addOd(w, 2.2);
         addScore(w, 6);
         if (hasMod(w, "graze")) heal(w, 1);
@@ -417,6 +434,7 @@ export function updateObstacles(w: World, dt: number): void {
         w.combo++;
         w.comboT = 2.5;
         w.run.bestCombo = Math.max(w.run.bestCombo, w.combo);
+        if (tallying(w)) w.tally.combo = Math.max(w.tally.combo, w.combo);
         w.scrap += Math.round((3 + w.sector * 0.5) * w.st.scrapMul);
         addScore(w, 40 + 6 * w.sector);
         addOd(w, 6);

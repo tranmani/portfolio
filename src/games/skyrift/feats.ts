@@ -24,7 +24,7 @@ export const FEATS: Feat<FeatCtx>[] = [
   { id: "sector8", name: "Deep Diver", text: "Clear sector 8.", opens: "the Viper", test: (c) => c.cleared >= 8 },
   { id: "win", name: "Rift Runner", text: `Clear all ${SECTORS} sectors.`, opens: "the Halo", test: won },
   { id: "evo", name: "Evolution", text: "Evolve a weapon.", test: (c) => c.c.evo.length >= 1 },
-  { id: "evo4", name: "Apex Arsenal", text: "Hold 4 evolved weapons at once.", test: (c) => c.c.evo.length >= 4 },
+  { id: "evo4", name: "Apex Arsenal", text: "Hold 3 evolved weapons at once.", test: (c) => c.c.evo.length >= 3 },
   { id: "combo40", name: "Chain Gunner", text: "Reach a 40 combo.", test: (c) => c.c.run.bestCombo >= 40 },
   { id: "graze", name: "Close Shave", text: "Graze 100 bullets in one run.", test: (c) => c.c.run.grazes >= 100 },
   { id: "flawless", name: "Untouchable", text: "Defeat a boss without taking a hit in its sector.", test: (c) => c.flawlessBoss },

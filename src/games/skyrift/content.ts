@@ -15,8 +15,15 @@ export const SECTORS = 16;
 /** Seconds of flight in a normal sector before the gate opens. */
 export const SECTOR_TIME = 48;
 export const MAX_LV = 5;
-export const MAX_WEAPONS = 4;
-export const MAX_MODULES = 4;
+export const MAX_WEAPONS = 3;
+export const MAX_MODULES = 3;
+
+/** Seconds of small waves before a boss arrives. */
+export const BOSS_LEAD = 12;
+/** Elite cores that each count as an extra upgrade pick, per sector. */
+export const CORE_CAP = 1;
+/** DMG a gunship takes while it warps in. */
+export const WARP_GUARD = 0.2;
 
 export const isBossSector = (s: number): boolean => s % 4 === 0;
 
@@ -86,7 +93,7 @@ export const MODULES: readonly ModuleDef[] = [
   { id: "lens", name: "Focus Lens", text: "+5% Crit Chance, +15% Crit DMG and 10% wider Lock-on per level." },
   { id: "plating", name: "Plating", text: "+1 Armor and +10 Max HP per level." },
   { id: "reactor", name: "Reactor", text: "+12% DMG per level." },
-  { id: "barrier", name: "Barrier", text: "+15 Shield per level. Shield recharges after 2.5 s without a hit." },
+  { id: "barrier", name: "Barrier", text: "+10 Shield per level. Shield recharges after 3 s without a hit." },
   { id: "magnet", name: "Magnet", text: "+35% pickup range and +8% Scrap per level." },
   { id: "thrusters", name: "Thrusters", text: "+10% move speed and +15% Graze range per level." },
 ];
@@ -143,7 +150,7 @@ export interface ShipDef {
 
 export const SHIPS: readonly ShipDef[] = [
   { id: "wisp", name: "Wisp", text: "Balanced starter. Pulse Cannon.", hp: 100, armor: 0, shield: 0, crit: 0.05, critDmg: 1.5, speed: 1, weapons: ["pulse"], color: 0xf2efe6, trim: 0x46c6ff },
-  { id: "bulwark", name: "Bulwark", text: "+40 HP, 2 Armor, slower. Pulse Cannon and Aegis Orbs.", hp: 140, armor: 2, shield: 0, crit: 0.05, critDmg: 1.5, speed: 0.88, weapons: ["pulse", "aegis"], feat: "boss1", color: 0x9aa7b4, trim: 0xffb547 },
+  { id: "bulwark", name: "Bulwark", text: "+20 HP, 1 Armor, slower. Pulse Cannon and Aegis Orbs.", hp: 120, armor: 1, shield: 0, crit: 0.05, critDmg: 1.5, speed: 0.88, weapons: ["pulse", "aegis"], feat: "boss1", color: 0x9aa7b4, trim: 0xffb547 },
   { id: "viper", name: "Viper", text: "70 HP, +10% Crit Chance, +25% Crit DMG, fast. Pulse Cannon and Rail Lance.", hp: 70, armor: 0, shield: 0, crit: 0.15, critDmg: 1.75, speed: 1.15, weapons: ["pulse", "rail"], feat: "sector8", color: 0x2b2d36, trim: 0xff4f6d },
   { id: "halo", name: "Halo", text: "85 HP, 20 Shield. Arc Coil and Wing Drones.", hp: 85, armor: 0, shield: 20, crit: 0.05, critDmg: 1.5, speed: 1, weapons: ["arc", "drones"], feat: "win", color: 0xfff4c9, trim: 0xb07cff },
 ];

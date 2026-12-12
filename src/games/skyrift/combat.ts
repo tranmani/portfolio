@@ -1,6 +1,6 @@
-import { ENEMIES, diffMods } from "./content";
+import { BOSS_LEAD, ENEMIES, WARP_GUARD, diffMods } from "./content";
 import { perkLv } from "./academy";
-import { hasMod, type Boss, type BossPart, type Enemy, type World } from "./world";
+import { hasMod, tallying, warping, type Boss, type BossPart, type Enemy, type World } from "./world";
 
 /**
  * Damage in both directions, kills, loot and score. Weapons, enemies and the
@@ -39,7 +39,10 @@ export function roll(w: World, base: number, always = false, heavy = false): { n
 
 export function hurtEnemy(w: World, e: Enemy, base: number, always = false): void {
   if (e.hp <= 0) return;
-  const { n, crit } = roll(w, base, always, e.elite);
+  const r = roll(w, base, always, e.elite);
+  const crit = r.crit;
+  // Gunships warp in behind a shield, so every wave gets to shoot before it can be cleared.
+  const n = warping(e) ? r.n * WARP_GUARD : r.n;
   e.hp -= n;
   e.flash = 0.12;
   emit(w, { k: "hit", x: e.x, y: e.y, z: e.z, n, crit });
@@ -52,12 +55,16 @@ function kill(w: World, e: Enemy): void {
   w.comboT = 2.5;
   if (w.combo > w.run.bestCombo) w.run.bestCombo = w.combo;
   w.run.kills++;
+  if (tallying(w)) {
+    w.tally.kills++;
+    w.tally.combo = Math.max(w.tally.combo, w.combo);
+  }
   addScore(w, def.score * (1 + 0.15 * (w.sector - 1)) * (e.elite ? 4 : 1));
   addOd(w, e.elite ? 8 : 1.5);
   emit(w, { k: "kill", x: e.x, y: e.y, z: e.z, elite: e.elite, kind: e.kind });
   if (hasMod(w, "leech")) heal(w, e.elite ? 10 : 1);
   if (e.elite) {
-    w.cores++;
+    if (tallying(w)) w.cores++;
     w.run.elites++;
   }
   if (!e.minion) drop(w, e.x, e.y, e.z, def.scrap * (e.elite ? 3 : 1), e.elite);
@@ -97,7 +104,7 @@ function drop(w: World, x: number, y: number, z: number, scrap: number, elite: b
     left -= v;
     chips++;
   }
-  if (w.rng.chance(elite ? 0.45 : 0.025)) w.pickups.push({ k: "repair", x, y, z, v: 0.12 });
+  if (w.rng.chance(elite ? 0.25 : 0.006)) w.pickups.push({ k: "repair", x, y, z, v: 0.12 });
   if (w.rng.chance(elite ? 0.3 : 0.025)) w.pickups.push({ k: "cell", x, y: y + 0.4, z, v: 25 });
 }
 
@@ -135,6 +142,7 @@ function bossDown(w: World, b: Boss): void {
   b.hp = 0;
   for (const p of b.parts) p.hp = 0;
   w.run.bosses++;
+  w.tally.bossT = Math.max(0, w.t - BOSS_LEAD);
   addScore(w, 4000 * (1 + 0.25 * (w.sector / 4 - 1)));
   emit(w, { k: "bossDown" });
   emit(w, { k: "boom", x: b.x, y: b.y, z: b.z, r: 7, c: 0xffe2a0 });
@@ -142,14 +150,14 @@ function bossDown(w: World, b: Boss): void {
   w.bullets.length = 0;
   w.lasers.length = 0;
   for (const e of w.enemies) if (e.minion) e.hp = 0;
-  heal(w, w.st.maxHp * 0.4);
+  heal(w, w.st.maxHp * 0.3);
 }
 
 // ---- The ship ----
 
 /** DMG to the ship. Armor blocks at most 70% of a hit; the shield takes what is left first. */
 export function hurtShip(w: World, raw: number, contact = false): boolean {
-  if (w.inv > 0 || w.odT > 0 || w.phase === "dead") return false;
+  if (w.inv > 0 || w.odT > 0 || w.phase === "dead" || w.phase === "gate" || w.phase === "done") return false;
   let n = raw * diffMods(w.diff).dmg * w.st.dmgIn;
   if (contact && hasMod(w, "spikes")) n *= 0.5;
   n = Math.max(n * 0.3, n - w.st.armor);

@@ -3,6 +3,7 @@ import { WEAPONS, biomeOf, isBossSector, type WeaponId } from "./content";
 import { comboMul } from "./combat";
 import { bossDef } from "./boss";
 import { odLength, sectorProgress } from "./sim";
+import { contractText, dealProgress, rewardText } from "./contracts";
 import type { Fx, World } from "./world";
 
 /**
@@ -94,6 +95,7 @@ export class Hud {
     else if (f.k === "bossDown") this.banner("BOSS DOWN", "", "#ffe2a0", 2.2);
     else if (f.k === "revive") this.banner("SECOND WIND", "Revived with 50% HP", "#5dff8a", 2);
     else if (f.k === "repair") this.banner("EMERGENCY REPAIR", "+40% HP · used for this run", "#5dff8a", 2);
+    else if (f.k === "deal") this.banner(f.paid ? "CONTRACT PAID" : f.ok ? "CONTRACT MET" : "CONTRACT LOST", f.paid ?? (f.ok ? "Paid at the gate" : ""), f.ok ? "#5dff8a" : "#ff8a9a", 1.6);
   }
 
   /** The Overdrive button, in CSS px. */
@@ -245,12 +247,28 @@ export class Hud {
         c.arc(W / 2 + (i - (b.parts.length - 1) / 2) * 14, y0 + 30, 4, 0, Math.PI * 2);
         c.fill();
       });
+      this.deal(w, y0 + 46);
       return;
     }
     const bio = biomeOf(w.sector);
     this.label(`SECTOR ${w.sector}`, W / 2, 14, 13, "#fff", "center");
     this.label(bio.name.toUpperCase(), W / 2, 29, 9, `#${bio.accent.toString(16).padStart(6, "0")}`, "center", 800);
     this.bar(x + bw * 0.15, 38, bw * 0.7, 5, sectorProgress(w), isBossSector(w.sector) ? "#ff4f6d" : "#ffd45a");
+    // Narrow screens: the shield bar sits at the left of this row, so the contract drops a little lower.
+    this.deal(w, W < 480 ? 64 : 56);
+  }
+
+  /** The sector contract and its progress, under the top block. */
+  private deal(w: World, y: number): void {
+    if (w.phase !== "fly" && w.phase !== "clear") return;
+    const W = this.w;
+    const s = w.dealSaid;
+    const prog = s === "on" ? dealProgress(w) : "";
+    const mark = s === "met" ? "✓ " : s === "lost" ? "✗ " : "";
+    const color = s === "met" ? "#5dff8a" : s === "lost" ? "#8a8398" : "#ffd45a";
+    const size = Math.min(11, W / 34);
+    this.label(`${mark}${contractText(w.deal)}${prog ? `  ${prog}` : ""}`, W / 2, y, size, color, "center", 800);
+    if (s !== "lost") this.label(rewardText(w.deal, w.sector), W / 2, y + size + 3, size - 1, "#c8c0d8", "center", 700);
   }
 
   private topRight(w: World, dt: number): void {

@@ -1,9 +1,9 @@
 import { Rand, hashString } from "../core/rng";
-import { MODS, SECTORS, isBossSector, type ModId } from "./content";
+import { MODS, SECTORS, isBossSector, moduleDef, type ModId, type ModuleId } from "./content";
 import { perkLv } from "./academy";
 import { riftDef, riftOffers, type RiftId } from "./rifts";
 import { calcStats, type Carry } from "./world";
-import { gateRepair, modOffers, offers, priceK, shopItems, takeCard, type Card, type ShopItem } from "./upgrades";
+import { gateRepair, modOffers, offers, priceK, shopItems, slotFits, takeCard, type Card, type ShopItem } from "./upgrades";
 
 /**
  * The hangar between sectors as plain state, so a run can be saved and
@@ -43,7 +43,7 @@ export function openHangar(c: Carry, cores: number): Hangar {
   const before = c.hp;
   gateRepair(c, max);
   const boss = isBossSector(c.sector);
-  if (boss) c.hp = Math.min(max, c.hp + max * 0.5);
+  if (boss) c.hp = Math.min(max, c.hp + max * 0.25);
   const mods = boss ? modOffers(c, rand(c, "mod")) : [];
   const pool = MODS.filter((m) => !c.mods.includes(m.id) && !mods.includes(m.id));
   const modFor = c.sector >= 4 && pool.length ? rand(c, "shop").pick(pool).id : null;
@@ -74,6 +74,18 @@ function next(c: Carry, h: Hangar): void {
     h.step = "cards";
     roll(c, h);
   } else h.step = "shop";
+}
+
+/**
+ * A hangar saved before the slot limits changed can hold offers for a fourth weapon or module.
+ * Those cards are dropped, and if that leaves the earned pick with nothing, a fresh free offer is rolled.
+ */
+export function fitOffers(c: Carry, h: Hangar): void {
+  const before = h.cards.length;
+  h.cards = h.cards.filter((card) => slotFits(c, card));
+  // Saved module cards show today's numbers, not the ones they were offered with.
+  for (const card of h.cards) if (card.kind === "module") card.text = moduleDef(card.id as ModuleId).text;
+  if (h.step === "cards" && before > 0 && h.cards.length === 0) roll(c, h);
 }
 
 function roll(c: Carry, h: Hangar): void {

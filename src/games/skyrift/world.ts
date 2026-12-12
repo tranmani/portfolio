@@ -12,6 +12,7 @@ import {
 } from "./content";
 import { perkLv, type Perk, type TalentId } from "./academy";
 import { riftDef, type RiftId } from "./rifts";
+import { contractFor, newTally, type Contract, type DealState, type Tally } from "./contracts";
 
 /**
  * The state of one sector of flight. The ship sits at z = 0 and looks down +z;
@@ -83,6 +84,8 @@ export interface Enemy {
   shot: boolean;
   /** Spawned by a boss; gives no scrap. */
   minion: boolean;
+  /** Left alive on its own: counted as escaped once it is off the field. */
+  fled?: boolean;
   /** Has already rammed the ship once. */
   rammed?: boolean;
 }
@@ -202,7 +205,8 @@ export type Fx =
   | { k: "boss"; name: string }
   | { k: "bossDown" }
   | { k: "part"; x: number; y: number; z: number }
-  | { k: "fire"; w: string };
+  | { k: "fire"; w: string }
+  | { k: "deal"; ok: boolean; paid?: string };
 
 export type Phase = "fly" | "clear" | "gate" | "done" | "dead";
 
@@ -304,7 +308,19 @@ export interface World {
   emsUsed: boolean;
   /** Hunters sent so far this sector. */
   hunted: number;
+  /** This sector's contract, what counts toward it, and the last state the HUD was told. */
+  deal: Contract;
+  tally: Tally;
+  dealSaid: DealState;
   uid?: number;
+}
+
+/** A gunship still warping in: shielded, and not yet in its firing spot. */
+/** The sector tally and elite cores stop counting once the gate opens and the contract has settled. */
+export const tallying = (w: World): boolean => w.phase === "fly" || w.phase === "clear";
+
+export function warping(e: Enemy): boolean {
+  return e.phase === "in" && e.kind !== "dart" && e.kind !== "mine" && e.kind !== "rock";
 }
 
 export function lvW(w: World, id: WeaponId): number {
@@ -335,7 +351,7 @@ export function calcStats(w: Pick<World, "ship" | "diff" | "modules" | "mods"> &
   return {
     maxHp: Math.round((sh.hp + 10 * lvM("plating") + 8 * p("hull")) * dm.maxHp * (glass ? 0.7 : 1)),
     armor: sh.armor + lvM("plating") + p("armor"),
-    shieldMax: sh.shield + 15 * lvM("barrier"),
+    shieldMax: sh.shield + 10 * lvM("barrier"),
     crit: sh.crit + 0.05 * lvM("lens") + (hasMod("lucky") ? 0.08 : 0) + 0.02 * p("crit"),
     critDmg: sh.critDmg + 0.15 * lvM("lens"),
     dmg: (1 + 0.12 * lvM("reactor") + 0.04 * p("dmg")) * (glass ? 1.4 : 1) * rf.dmgOut,
@@ -466,6 +482,9 @@ export function newWorld(c: Carry): World {
     rift: c.rift ?? null,
     emsUsed: c.emsUsed ?? false,
     hunted: 0,
+    deal: contractFor(c.seed, c.sector),
+    tally: newTally(),
+    dealSaid: "on",
     uid: c.uid,
   };
   w.st = calcStats(w);

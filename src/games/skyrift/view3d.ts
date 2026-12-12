@@ -6,7 +6,7 @@ import { Arcs, Beams, Particles, Pulses } from "./fx3d";
 import { BEAM_REACH, bossLock, droneCount, droneSpot, locked, orbCount, usesLock } from "./weapons";
 import { gateProgress } from "./sim";
 import { bossDef } from "./boss";
-import type { Fx, ShotKind, World } from "./world";
+import { warping, type Fx, type ShotKind, type World } from "./world";
 
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -42,6 +42,7 @@ const cl = new THREE.Color();
 const WHITE = new THREE.Color(3, 3, 3);
 const GOLD = new THREE.Color(1.5, 1.15, 0.45);
 const PLAIN = new THREE.Color(1, 1, 1);
+const WARP = new THREE.Color(0.5, 1.6, 2.2);
 
 function put(m: THREE.InstancedMesh, i: number, x: number, y: number, z: number, rx: number, ry: number, rz: number, s: number, sy = s, sz = s): void {
   pv.set(-x, y, z);
@@ -369,8 +370,10 @@ export class View {
       } else if (e.kind === "dart") rz = e.vx * 0.15;
       else if (e.kind === "lancer") rz = e.charge > 0 ? e.t * 12 : 0;
       else rz = Math.sin(e.t * 2 + e.seed) * 0.25;
-      put(m, i, e.x, e.y, e.z, rx, ry, rz, s);
-      m.setColorAt(i, e.flash > 0 ? WHITE : e.elite ? GOLD : PLAIN);
+      // A warping gunship is drawn stretched along its flight and tinted cyan: shielded until it stops.
+      const warp = warping(e);
+      put(m, i, e.x, e.y, e.z, rx, ry, rz, warp ? s * 0.8 : s, warp ? s * 0.8 : s, warp ? s * 2.6 : s);
+      m.setColorAt(i, warp ? WARP : e.flash > 0 ? WHITE : e.elite ? GOLD : PLAIN);
     }
     for (const k of KINDS) done(this.foes.get(k)!, counts.get(k) ?? 0);
   }

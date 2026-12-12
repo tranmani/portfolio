@@ -27,6 +27,13 @@ export function evoReady(c: Carry): WeaponId[] {
   return WEAPONS.filter((d) => lvW(c, d.id) >= MAX_LV && lvM(c, d.pair) > 0 && !c.evo.includes(d.id)).map((d) => d.id);
 }
 
+/** False for a card that would add a weapon or module past the slot limit (a hangar saved before the limits changed). */
+export function slotFits(c: Carry, card: Card): boolean {
+  if (card.kind === "weapon") return card.id in c.weapons || Object.keys(c.weapons).length < MAX_WEAPONS;
+  if (card.kind === "module") return card.id in c.modules || Object.keys(c.modules).length < MAX_MODULES;
+  return true;
+}
+
 export function offers(c: Carry, rng: Rand, n: number): Card[] {
   const out: Card[] = [];
   for (const id of evoReady(c)) {
