@@ -1,5 +1,6 @@
 import { Rand, hashString } from "../core/rng";
 import {
+  LOCK_R,
   MAX_LV,
   diffMods,
   shipDef,
@@ -40,6 +41,8 @@ export interface Stats {
   dmgIn: number;
   /** Overdrive charge factor. */
   odMul: number;
+  /** Lock-on reach across the flight plane; homing weapons only pick targets inside it. */
+  lock: number;
 }
 
 export interface Enemy {
@@ -111,6 +114,8 @@ export interface Shot {
   life: number;
   /** Target enemy id for missiles and flak; -1 for none, -2 for the boss. */
   tgt: number;
+  /** With tgt -2: the boss part index to home on, -1 for the core. */
+  part: number;
   /** Flak bursts at this z. */
   bz: number;
   bounce: number;
@@ -344,6 +349,7 @@ export function calcStats(w: Pick<World, "ship" | "diff" | "modules" | "mods"> &
     shotMul: rf.shot,
     dmgIn: rf.dmgIn,
     odMul: rf.od,
+    lock: LOCK_R * (1 + 0.1 * lvM("lens")),
   };
 }
 

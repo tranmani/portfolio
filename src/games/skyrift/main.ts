@@ -11,6 +11,7 @@ import { step } from "./sim";
 import { carryOf, newCarry, newWorld, type Carry, type Fx, type World } from "./world";
 import { buy, goEndless, launch, openHangar, pickCard, pickMod, reroll, skipCard, type Hangar } from "./hangar";
 import { View } from "./view3d";
+import { usesLock } from "./weapons";
 import { applyPerk } from "./academy";
 import { academyPanel, flux, payFlux, startPerk } from "./academyui";
 import { riftDef } from "./rifts";
@@ -234,7 +235,14 @@ function fly(c: Carry): void {
   lastPhase = "";
   view?.reset();
   hud.reset(w);
-  hud.hint = c.sector === 1 && journal.stat("runs") < 2 ? (matchMedia("(pointer: coarse)").matches ? "Drag anywhere to fly" : "WASD, arrows or drag to fly") : "";
+  const fresh = journal.stat("runs") < 3;
+  const steer = matchMedia("(pointer: coarse)").matches ? "Drag anywhere to fly" : "WASD, arrows or drag to fly";
+  // The second lesson: homing guns only lock onto foes inside the ring ahead of the ship.
+  hud.hint = c.sector === 1 && fresh ? steer : "";
+  // The Lock-on lesson comes with the first homing weapon, once per page visit (after the steering hint in sector 1).
+  const teach = fresh && !hud.taught && usesLock(c.weapons);
+  hud.lesson = "Line up: guns lock onto foes inside your ring";
+  hud.lessonT = teach ? 7 : 0;
   const b = biomeOf(c.sector);
   const rf = c.rift ? riftDef(c.rift) : null;
   hud.banner(`SECTOR ${c.sector}`, isBossSector(c.sector) ? `${b.name} · Boss: ${bossFor(c.sector).name}` : rf ? `${b.name} · ${rf.name}` : b.name, rf ? rf.color : "#ffffff", 2.2);

@@ -47,6 +47,11 @@ export class Hud {
   private scoreShown = 0;
   /** Shown until the player first moves in a run. */
   hint = "";
+  /** A one-off lesson that stays for lessonT seconds, even while the player steers. */
+  lesson = "";
+  lessonT = 0;
+  /** True once the lesson has been on screen; it then is not queued again on this page. */
+  taught = false;
 
   constructor(under: HTMLElement) {
     this.canvas = document.createElement("canvas");
@@ -119,11 +124,19 @@ export class Hud {
     this.bottomLeft(w);
     this.overdrive(w);
     this.drawBanners(dt);
-    if (this.hint) {
+    // The lesson waits for the steering hint to clear, then runs its clock.
+    if (!this.hint) this.lessonT = Math.max(0, this.lessonT - dt);
+    const text = this.hint || (this.lessonT > 0 ? this.lesson : "");
+    if (text && text === this.lesson) this.taught = true;
+    if (text) {
       c.textAlign = "center";
-      c.font = `800 ${Math.min(18, W / 24)}px ${FONT}`;
+      let px = Math.min(18, W / 24);
+      c.font = `800 ${px}px ${FONT}`;
+      // Shrink the hint until it fits a narrow phone with a margin on both sides.
+      const wide = c.measureText(text).width;
+      if (wide > W * 0.9) c.font = `800 ${(px = (px * W * 0.9) / wide)}px ${FONT}`;
       c.fillStyle = `rgba(255,255,255,${0.65 + 0.3 * Math.sin(performance.now() / 300)})`;
-      c.fillText(this.hint, W / 2, H * 0.72);
+      c.fillText(text, W / 2, H * 0.72);
     }
   }
 

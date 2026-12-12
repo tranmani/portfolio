@@ -3,7 +3,7 @@ import { biomeOf, scrollSpeed, shipDef, type EnemyKind } from "./content";
 import { bossCore, bossPart, droneModel, enemyModel, gateModel, pickupModel, ringModel, rockModel, shipModel, slabModel } from "./models";
 import { follow, makeStage, resizeStage, scrollStage, setBiome, type Stage } from "./scene";
 import { Arcs, Beams, Particles, Pulses } from "./fx3d";
-import { droneCount, droneSpot, orbCount } from "./weapons";
+import { BEAM_REACH, bossLock, droneCount, droneSpot, locked, orbCount, usesLock } from "./weapons";
 import { gateProgress } from "./sim";
 import { bossDef } from "./boss";
 import type { Fx, ShotKind, World } from "./world";
@@ -42,6 +42,12 @@ const cl = new THREE.Color();
 const WHITE = new THREE.Color(3, 3, 3);
 const GOLD = new THREE.Color(1.5, 1.15, 0.45);
 const PLAIN = new THREE.Color(1, 1, 1);
+/** Depth and opacity of each ring that draws the Lock-on tube. */
+const LOCK_RINGS: [number, number][] = [
+  [14, 0.4],
+  [32, 0.26],
+  [56, 0.16],
+];
 
 function put(m: THREE.InstancedMesh, i: number, x: number, y: number, z: number, rx: number, ry: number, rz: number, s: number, sy = s, sz = s): void {
   pv.set(-x, y, z);
@@ -80,6 +86,9 @@ export class View {
   private bossParts: THREE.Mesh[] = [];
   private bossId = "";
   private warp: THREE.Mesh;
+  /** The Lock-on tube, as rings at several depths, and a diamond on each locked target. */
+  private lockRings: THREE.Mesh[] = [];
+  private marks: THREE.InstancedMesh;
   private shield: THREE.Mesh;
   readonly sparks = new Particles();
   private pulses: Pulses;
@@ -123,6 +132,14 @@ export class View {
     this.warp = new THREE.Mesh(new THREE.TorusGeometry(7, 0.35, 8, 48), glow(0x7ef3ff, 0.9));
     this.warp.visible = false;
     scene.add(this.warp);
+    const ringGeo = new THREE.TorusGeometry(1, 0.035, 6, 64);
+    for (const [z, o] of LOCK_RINGS) {
+      const m = new THREE.Mesh(ringGeo, glow(0x9ff3ff, o));
+      m.position.z = z;
+      scene.add(m);
+      this.lockRings.push(m);
+    }
+    this.marks = inst(new THREE.TorusGeometry(1, 0.07, 4, 4), glow(0xffa54a, 0.9), 48, scene);
     scene.add(this.sparks.points);
     this.pulses = new Pulses(scene);
     this.beams = new Beams(scene);
@@ -189,7 +206,7 @@ export class View {
         break;
       case "beam": {
         const c = f.evo ? 0xff5fd2 : 0x9ff3ff;
-        this.beams.fire(-f.x, f.y, 0.8, 140, f.w * 1.2, c);
+        this.beams.fire(-f.x, f.y, 0.8, BEAM_REACH, f.w * 1.2, c);
         this.pulses.flash(-f.x, f.y, 1.2, c, 0.9, 0.12);
         break;
       }
@@ -275,6 +292,7 @@ export class View {
     this.drawObstacles(w);
     this.drawLasers(w);
     this.drawBoss(w);
+    this.drawLock(w, live);
     // The sector gate: a ring of light that rushes up and swallows the ship.
     this.warp.visible = gp > 0;
     if (gp > 0) {
@@ -488,6 +506,34 @@ export class View {
       m.rotation.set(0, 0, b.t * 1.5 + i);
       (m.material as THREE.MeshLambertMaterial).emissive.setHex(p.flash > 0 ? 0x664444 : 0);
     });
+  }
+
+  private drawLock(w: World, live: boolean): void {
+    // Only a loadout with a Lock-on weapon gets the tube and the diamonds.
+    const on = live && (w.phase === "fly" || w.phase === "clear") && usesLock(w.weapons);
+    for (const m of this.lockRings) m.visible = on;
+    if (!on) return done(this.marks, 0);
+    // Lock-on is a tube straight ahead of the ship. Rings at a few depths show it in perspective;
+    // the diamonds are the exact answer.
+    const r = w.st.lock;
+    for (const m of this.lockRings) {
+      m.position.x = -w.x;
+      m.position.y = w.y;
+      m.scale.set(r, r, r);
+    }
+    const spin = performance.now() / 700;
+    let n = 0;
+    const list = locked(w);
+    for (const e of list) {
+      if (n >= 48) break;
+      put(this.marks, n++, e.x, e.y, e.z, 0, 0, spin, e.r * 1.45);
+    }
+    const b = w.boss;
+    // Missiles and the Rail Lance pick a locked enemy over the boss; only the Arc Coil strikes both.
+    const bossFirst = list.length === 0 || (w.weapons.arc ?? 0) > 0;
+    const aim = bossFirst && usesLock(w.weapons, true) ? bossLock(w) : null;
+    if (b && aim && n < 48) put(this.marks, n++, aim.x, aim.y, b.z - 0.6, 0, 0, spin, aim.r * 1.3);
+    done(this.marks, n);
   }
 
   /** Screen position (CSS px) of a world point, for HUD numbers. Null when behind the camera. */

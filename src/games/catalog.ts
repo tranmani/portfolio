@@ -209,7 +209,8 @@ export const games: readonly GameInfo[] = [
     canvasLabel: "Skyrift flight. Your ship flies into the screen through 3D terrain while enemies and bullets come toward you. HP is top left, the sector or boss bar top centre, score top right, the Overdrive button bottom right.",
     how: [
       "Drag anywhere to steer: the ship follows your finger's movement, not its spot, so your thumb never covers the ship. On a keyboard use WASD or the arrow keys.",
-      "Your weapons fire on their own. Stay alive, line up with enemies and fly through gold rings for scrap.",
+      "Your weapons fire on their own, but homing weapons (missiles, flak, arcs, drones, the rail lance) only lock onto enemies inside the faint rings ahead of your ship, and a diamond marks each locked foe. Line up with a foe to kill it, which also puts you in its fire. Enemies shoot while they fly in, so the faster you lock on, the less they shoot.",
+      "Fly through gold rings for scrap.",
       "Bullets that pass close without hitting are Grazes: they charge Overdrive. Overdrive wipes every bullet, makes you immune and doubles score for a few seconds.",
       "Kills chain into a combo that multiplies score. Elites drop cores: each one is an extra upgrade pick after the sector.",
       "Between sectors pick upgrade cards: new weapons, levels and modules. A level 5 weapon plus its paired module offers an Evolution.",

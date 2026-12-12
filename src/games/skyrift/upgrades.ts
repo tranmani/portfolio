@@ -107,7 +107,7 @@ export function shopItems(c: Carry, bought: { [k: string]: number }, modFor: Mod
 
 /** Free repair at each gate: smaller on high difficulty. */
 export function gateRepair(c: Carry, maxHp: number): number {
-  const amt = maxHp * 0.15 * diffMods(c.diff).repair * riftDef(c.rift).repair;
+  const amt = maxHp * 0.1 * diffMods(c.diff).repair * riftDef(c.rift).repair;
   const before = c.hp;
   c.hp = Math.min(maxHp, c.hp + amt);
   return Math.round(c.hp - before);

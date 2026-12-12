@@ -8,6 +8,8 @@
 export const XL = 5;
 export const YL = 4;
 export const SHIP_R = 0.45;
+/** Lock-on reach: homing weapons only pick targets this close to the ship's line, across the flight plane. */
+export const LOCK_R = 2;
 /** Sectors in a full run; every fourth ends in a boss. Past the last the run goes on as Endless. */
 export const SECTORS = 16;
 /** Seconds of flight in a normal sector before the gate opens. */
@@ -64,7 +66,7 @@ export interface WeaponDef {
 
 export const WEAPONS: readonly WeaponDef[] = [
   { id: "pulse", name: "Pulse Cannon", text: "Rapid twin shots straight ahead. Levels add DMG, fire rate and shots.", pair: "capacitor", evo: "Storm Pulse", evoText: "Five shots that pierce two enemies each." },
-  { id: "seeker", name: "Seeker Missiles", text: "Homing missiles that explode on impact (area DMG).", pair: "payload", evo: "Swarm Rack", evoText: "Twice the missiles and a wider blast." },
+  { id: "seeker", name: "Seeker Missiles", text: "Homing missiles for foes inside your Lock-on ring. They explode on impact (area DMG).", pair: "payload", evo: "Swarm Rack", evoText: "Twice the missiles and a wider blast." },
   { id: "rail", name: "Rail Lance", text: "A charged beam that pierces every enemy in its line.", pair: "lens", evo: "Sunspear", evoText: "Always crits, twice as wide, fires 30% faster." },
   { id: "aegis", name: "Aegis Orbs", text: "Orbs circle your ship, destroy enemy bullets and hit anything close.", pair: "plating", evo: "Mirror Halo", evoText: "Six orbs. Bullets they catch fly back at enemies." },
   { id: "arc", name: "Arc Coil", text: "Lightning that chains from enemy to enemy.", pair: "reactor", evo: "Tempest", evoText: "Chains to 10 targets and stuns them briefly." },
@@ -81,7 +83,7 @@ export interface ModuleDef {
 export const MODULES: readonly ModuleDef[] = [
   { id: "capacitor", name: "Capacitor", text: "-8% Cooldown on every weapon per level." },
   { id: "payload", name: "Payload", text: "+12% Area per level." },
-  { id: "lens", name: "Focus Lens", text: "+5% Crit Chance and +15% Crit DMG per level." },
+  { id: "lens", name: "Focus Lens", text: "+5% Crit Chance, +15% Crit DMG and 10% wider Lock-on per level." },
   { id: "plating", name: "Plating", text: "+1 Armor and +10 Max HP per level." },
   { id: "reactor", name: "Reactor", text: "+12% DMG per level." },
   { id: "barrier", name: "Barrier", text: "+15 Shield per level. Shield recharges after 2.5 s without a hit." },
@@ -177,16 +179,16 @@ export const ENEMIES: Readonly<Record<EnemyKind, EnemyDef>> = {
 /** Enemy HP grows about 16% a sector (your build grows faster than that), and much faster past the last boss. */
 export function hpScale(sector: number): number {
   const s = sector - 1;
-  return Math.pow(1.16, s) * (1 + 0.06 * s) * (1 + Math.pow(Math.max(0, sector - SECTORS) / 6, 2));
+  return 1.5 * Math.pow(1.17, s) * (1 + 0.06 * s) * (1 + Math.pow(Math.max(0, sector - SECTORS) / 6, 2));
 }
 
 /** Enemy bullet and ram DMG. */
 export function dmgScale(sector: number): number {
-  return (1 + 0.06 * (sector - 1)) * (1 + Math.max(0, sector - SECTORS) * 0.05);
+  return (1 + 0.09 * (sector - 1)) * (1 + Math.max(0, sector - SECTORS) * 0.05);
 }
 
 export function bulletSpeed(sector: number): number {
-  return Math.min(26, 15 + 0.45 * (sector - 1));
+  return Math.min(30, 18 + 0.55 * (sector - 1));
 }
 
 // ---- Difficulty ----

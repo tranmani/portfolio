@@ -10,7 +10,9 @@ import { hasMod, type Enemy, type ObstacleKind, type Spawn, type World } from ".
  */
 
 export const FAR = 115;
-const BULLET_DMG = 9;
+const BULLET_DMG = 11;
+/** Depth from which incoming gunships start shooting. */
+const ENGAGE = 70;
 const ENEMY_CAP = 16;
 
 // ---- Spawning ----
@@ -40,7 +42,7 @@ export function spawnEnemy(w: World, kind: EnemyKind, x: number, y: number, elit
     ay: r.range(0.3, 1.2),
     stay: kind === "brute" ? r.range(14, 18) : r.range(9, 13),
     seed: r.range(0, 6.28),
-    fire: r.range(0.6, 1.8),
+    fire: r.range(0.3, 1),
     fire2: r.range(1, 3),
     charge: 0,
     flash: 0,
@@ -295,14 +297,16 @@ function hover(w: World, e: Enemy, dt: number, fire: number): void {
     e.z += 30 * dt;
     e.y += 4 * dt;
   }
-  if (e.phase !== "hold") return;
+  // Gunships open fire on the way in, once they are close enough to aim: killing them in time is the job.
+  // No new volleys once the sector is clear.
+  if (e.phase === "out" || w.phase !== "fly" || (e.phase === "in" && e.z > ENGAGE)) return;
   e.fire -= dt;
   if (e.fire > 0) return;
-  const elite = e.elite ? 0.75 : 1;
+  const elite = (e.elite ? 0.75 : 1) * 0.8;
   switch (e.kind) {
     case "drone":
       aimAt(w, e.x, e.y, e.z, 1);
-      if (e.elite || w.sector >= 6) {
+      if (e.elite || w.sector >= 3) {
         aimAt(w, e.x, e.y, e.z, 1, -0.7);
         aimAt(w, e.x, e.y, e.z, 1, 0.7);
       }

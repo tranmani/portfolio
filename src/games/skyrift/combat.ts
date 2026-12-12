@@ -97,7 +97,7 @@ function drop(w: World, x: number, y: number, z: number, scrap: number, elite: b
     left -= v;
     chips++;
   }
-  if (w.rng.chance(elite ? 0.45 : 0.035)) w.pickups.push({ k: "repair", x, y, z, v: 0.12 });
+  if (w.rng.chance(elite ? 0.45 : 0.025)) w.pickups.push({ k: "repair", x, y, z, v: 0.12 });
   if (w.rng.chance(elite ? 0.3 : 0.025)) w.pickups.push({ k: "cell", x, y: y + 0.4, z, v: 25 });
 }
 
