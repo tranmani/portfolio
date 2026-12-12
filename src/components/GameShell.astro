@@ -3,7 +3,7 @@ import Postcards from "../layouts/Postcards.astro";
 import GameArt from "./GameArt.astro";
 import { games, type GameInfo } from "../games/catalog";
 import { SCORES_API } from "../games/core/online";
-import { site } from "../lib/site";
+import { gameFacts, gameFaq, gameGraph, gamePath, gameTitle, listWords, ogImagePath, OG_SIZE, rankedModes } from "../games/seo";
 import { readdirSync } from "node:fs";
 import { publicDir } from "astro:config/server";
 import "../styles/games.css";
@@ -29,23 +29,18 @@ try {
   files = [];
 }
 const assets = JSON.stringify([cover, ...files.map((f) => `/games/${game.slug}/${f}`)]);
-const schema = {
-  "@context": "https://schema.org",
-  "@type": "VideoGame",
-  name: game.title,
-  description: game.description,
-  url: new URL(`/games/${game.slug}`, Astro.site).toString(),
-  genre: game.genre,
-  gamePlatform: ["Web browser", "Mobile web"],
-  applicationCategory: "Game",
-  operatingSystem: "Any",
-  isAccessibleForFree: true,
-  offers: { "@type": "Offer", price: "0", priceCurrency: "EUR" },
-  author: { "@id": `${Astro.site}#person` },
-};
+const online = SCORES_API !== "";
+const home = Astro.site!.toString();
+const graph = gameGraph(game, home, online);
+const facts = gameFacts(game);
+const boardModes = listWords(rankedModes(game).map((m) => m.label));
+const unranked = game.modes.filter((m) => m.unranked).map((m) => m.label);
+const starsNote = unranked.length > 0 ? ` ${listWords(unranked)} counts stars instead of scores, so it has no board.` : "";
+const faq = gameFaq(game, online);
+const share = { src: ogImagePath(game.slug), alt: `${game.title}: ${game.tagline}`, ...OG_SIZE };
 ---
 
-<Postcards title={`${game.title} - free ${game.genre.toLowerCase()} game | ${site.name}`} description={game.description} schema={[schema]}>
+<Postcards title={gameTitle(game)} description={game.meta} schema={graph.extra} image={share} ogType="website" page={graph.page}>
   <Fragment slot="head">
     <link rel="manifest" href={`/games/${game.slug}.webmanifest`} />
     <meta name="mobile-web-app-capable" content="yes" />
@@ -56,7 +51,7 @@ const schema = {
   <main id="main" class="gx-page">
     <section class="gx" data-game={game.slug} data-title={game.title} data-assets={assets} aria-labelledby="gx-title">
       <div class="gx-bar">
-        <a class="gx-back" href="/games">
+        <a class="gx-back" href="/games/">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg>
           <span>Games</span>
         </a>
@@ -87,6 +82,21 @@ const schema = {
     </section>
 
     <div class="gx-info">
+      <section class="gx-card gx-wide" aria-labelledby="about-h">
+        <h2 id="about-h">About {game.title}</h2>
+        <p>{game.description}</p>
+        <dl class="gx-ctl gx-facts">
+          {
+            facts.map((f) => (
+              <>
+                <dt>{f.term}</dt>
+                <dd>{f.detail}</dd>
+              </>
+            ))
+          }
+        </dl>
+      </section>
+
       <section class="gx-card" aria-labelledby="how-h">
         <h2 id="how-h">How to play</h2>
         <p class="gx-tag">{game.tagline}</p>
@@ -107,15 +117,27 @@ const schema = {
       </section>
 
       <section class="gx-card gx-wide" aria-labelledby="board-h">
-        <h2 id="board-h">{SCORES_API ? "Leaderboards" : "Your leaderboard"}</h2>
+        <h2 id="board-h">{online ? "Leaderboards" : "Your leaderboard"}</h2>
         <p>
           {
-            SCORES_API
-              ? "The world top 20 for each mode, with your best score and the name you set, plus your own top ten kept on this device. No account needed. The daily boards reset at midnight UTC."
-              : "Your top ten for each mode, kept on this device. The daily board resets at midnight UTC."
+            online
+              ? `The world top 20 for ${boardModes}, with your best score and the name you set, plus your own top ten kept on this device. No account needed. The daily board resets at midnight UTC.${starsNote}`
+              : `Your top ten for ${boardModes}, kept on this device. The daily board resets at midnight UTC.${starsNote}`
           }
         </p>
         <div id="gx-boards" class="gx-boards"></div>
+      </section>
+
+      <section class="gx-card gx-wide" aria-labelledby="faq-h">
+        <h2 id="faq-h">Questions about {game.title}</h2>
+        {
+          faq.map((f) => (
+            <>
+              <h3 class="gx-q">{f.q}</h3>
+              <p>{f.a}</p>
+            </>
+          ))
+        }
       </section>
 
       <nav class="gx-card gx-wide" aria-labelledby="more-h">
@@ -124,7 +146,7 @@ const schema = {
           {
             others.map((g) => (
               <li>
-                <a href={`/games/${g.slug}`}>
+                <a href={gamePath(g.slug)}>
                   <GameArt slug={g.slug} />
                   <span>{g.title}</span>
                   <small>{g.genre}</small>

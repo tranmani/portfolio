@@ -78,7 +78,7 @@ let par = 0;
 const journal = new Journal<Ctx>(GAME, FEATS, RECORDS);
 const TRAIL_KEY = `${GAME}:trail`;
 /** Trail gardens keep stars, not scores, so they stay off the score tables. */
-const BOARD_MODES = info.modes.filter((m) => m.id !== "trail");
+const BOARD_MODES = info.modes.filter((m) => !m.unranked);
 function trailStars(): number[] {
   const raw = load<unknown>(TRAIL_KEY, []);
   return Array.from({ length: GARDENS }, (_, i) => {

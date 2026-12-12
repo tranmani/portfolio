@@ -14,6 +14,7 @@
     "test": "vitest run",
     "verify": "npm run check && npm run test && npm run build && node scripts/a11y.mjs",
     "og": "node --experimental-strip-types scripts/og.mjs",
+    "og:games": "node --experimental-strip-types scripts/og-games.mjs",
     "cv": "node --experimental-strip-types scripts/cv-pdf.mjs"
   },
   "dependencies": {

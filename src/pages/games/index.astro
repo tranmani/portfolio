@@ -3,6 +3,8 @@ import Postcards from "../../layouts/Postcards.astro";
 import GameArt from "../../components/GameArt.astro";
 import { games } from "../../games/catalog";
 import { site } from "../../lib/site";
+import { gamePath, libraryFaq, libraryGraph, numberWord, OG_LIBRARY, OG_SIZE } from "../../games/seo";
+import { SCORES_API } from "../../games/core/online";
 import "../../styles/games.css";
 
 /**
@@ -10,32 +12,25 @@ import "../../styles/games.css";
  * a phone first. The cards show the player's own best and play count, read
  * from this device after the page loads.
  */
-const schema = {
-  "@context": "https://schema.org",
-  "@type": "ItemList",
-  name: `Games by ${site.name}`,
-  itemListElement: games.map((g, i) => ({
-    "@type": "ListItem",
-    position: i + 1,
-    url: new URL(`/games/${g.slug}`, Astro.site).toString(),
-    name: g.title,
-  })),
-};
+const count = numberWord(games.length);
+const Count = count.charAt(0).toUpperCase() + count.slice(1);
+const title = `Free games to play in your browser | ${site.name}`;
+const description = `${Count} free games for your phone or desktop: survival, roguelikes, merge and block puzzles, a brick breaker and a 3D shooter. No ads, no account.`;
+const online = SCORES_API !== "";
+const graph = libraryGraph(games, Astro.site!.toString(), title, description, online);
+const faq = libraryFaq(online);
+const share = { src: OG_LIBRARY, alt: `${Count} free browser games by ${site.name}`, ...OG_SIZE };
 ---
 
-<Postcards
-  title={`Free games to play in your browser | ${site.name}`}
-  description="Six free games made for phones that play just as well on a desktop: survival, roguelike, merge and block puzzles, one-tap arcade and a brick breaker. No ads, no accounts, everything unlocked."
-  schema={[schema]}
->
+<Postcards title={title} description={description} schema={graph.extra} image={share} ogType="website" page={graph.page}>
   <main id="main" class="gl">
     <header class="gl-head">
       <p class="gl-kicker">The game library</p>
-      <h1>Games to play on the train</h1>
+      <h1>Free games to play on the train</h1>
       <p class="gl-intro">
-        Six games I made for phones first, and they play just as well with a keyboard. They cost nothing, show no ads and
-        need no account: everything other games make you pay for, from revives to skins to undo, is part of the game.
-        Each one has a daily challenge and a leaderboard kept on your device.
+        {Count} games I made for phones first, and they play just as well with a keyboard. They cost nothing, show no ads
+        and need no account: everything other games make you pay for, from revives to skins to undo, is part of the game.
+        Each one has a Daily mode, the same for everyone that day, and {online ? "world leaderboards" : "a leaderboard on your device"}.
       </p>
     </header>
 
@@ -43,7 +38,7 @@ const schema = {
       {
         games.map((g, i) => (
           <li class="gl-card" style={`--hue: ${g.hue}`}>
-            <a href={`/games/${g.slug}`} class="gl-link">
+            <a href={gamePath(g.slug)} class="gl-link">
               <GameArt slug={g.slug} eager={i < 2} />
               <span class="gl-body">
                 <span class="gl-genre">{g.genre}</span>
@@ -60,6 +55,18 @@ const schema = {
         ))
       }
     </ul>
+
+    <section class="gx-card gl-faq" aria-labelledby="faq-h">
+      <h2 id="faq-h">Questions</h2>
+      {
+        faq.map((f) => (
+          <>
+            <h3 class="gx-q">{f.q}</h3>
+            <p>{f.a}</p>
+          </>
+        ))
+      }
+    </section>
   </main>
 
   <script>

@@ -428,6 +428,8 @@ export interface Mode {
   id: string;
   label: string;
   blurb: string;
+  /** True for a mode that records something other than a score (stars, say), so it has no leaderboard. */
+  unranked?: boolean;
 }
 
 /** Fills the leaderboards section under the stage, one table per mode. */

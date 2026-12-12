@@ -12,12 +12,22 @@ interface Props {
   schema?: object[];
   /** For pages that should never be in an index, like the 404. */
   noindex?: boolean;
+  /** The share picture, when the page has its own instead of the site's postcard. */
+  image?: { src: string; alt: string; width: number; height: number };
+  /** og:type. Defaults to "profile", since most pages are about Huy. */
+  ogType?: "profile" | "website";
+  /** Replaces the ProfilePage node in the site graph, for pages that are not about Huy. */
+  page?: Record<string, unknown>;
 }
 
-const { title, description, schema = [], noindex = false } = Astro.props;
+const { title, description, schema = [], noindex = false, image, ogType = "profile", page } = Astro.props;
 
 const canonical = new URL(Astro.url.pathname, Astro.site);
-const ogImage = new URL("/og.png", Astro.site);
+const personImage = new URL("/og.png", Astro.site);
+const ogImage = new URL(image?.src ?? "/og.png", Astro.site);
+const ogAlt = image?.alt ?? `${site.name}, ${site.role}`;
+const ogW = image?.width ?? 1200;
+const ogH = image?.height ?? 630;
 
 const home = Astro.site!.toString();
 const graph = {
@@ -29,7 +39,7 @@ const graph = {
       name: site.name,
       jobTitle: site.jobTitle,
       url: home,
-      image: ogImage.toString(),
+      image: personImage.toString(),
       email: `mailto:${site.email}`,
       address: { "@type": "PostalAddress", addressLocality: site.location, addressCountry: "NL" },
       worksFor: [
@@ -53,6 +63,7 @@ const graph = {
         "Model Context Protocol",
         "LLM evaluation",
         "Docker",
+        "Browser game development",
       ],
       sameAs: [site.cta.github, site.cta.linkedin],
     },
@@ -64,7 +75,7 @@ const graph = {
       inLanguage: "en",
       publisher: { "@id": `${home}#person` },
     },
-    {
+    page ?? {
       "@type": "ProfilePage",
       "@id": `${canonical}#page`,
       url: canonical.toString(),
@@ -85,19 +96,29 @@ const graph = {
 <link rel="canonical" href={canonical} />
 <link rel="icon" href="/favicon.ico" />
 
-<meta property="og:type" content="profile" />
+<meta property="og:type" content={ogType} />
 <meta property="og:site_name" content={site.name} />
 <meta property="og:locale" content="en_GB" />
-<meta property="profile:first_name" content={site.name.split(" ")[0]} />
-<meta property="profile:last_name" content={site.name.split(" ").slice(1).join(" ")} />
+{
+  ogType === "profile" && (
+    <>
+      <meta property="profile:first_name" content={site.name.split(" ")[0]} />
+      <meta property="profile:last_name" content={site.name.split(" ").slice(1).join(" ")} />
+    </>
+  )
+}
 <meta property="og:title" content={title} />
 <meta property="og:description" content={description} />
 <meta property="og:url" content={canonical} />
 <meta property="og:image" content={ogImage} />
+<meta property="og:image:width" content={String(ogW)} />
+<meta property="og:image:height" content={String(ogH)} />
+<meta property="og:image:alt" content={ogAlt} />
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:title" content={title} />
 <meta name="twitter:description" content={description} />
 <meta name="twitter:image" content={ogImage} />
+<meta name="twitter:image:alt" content={ogAlt} />
 
 <script type="application/ld+json" set:html={JSON.stringify(graph)} is:inline />
 {schema.map((s) => <script type="application/ld+json" set:html={JSON.stringify(s)} is:inline />)}
