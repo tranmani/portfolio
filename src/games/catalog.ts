@@ -157,7 +157,8 @@ export const games: readonly GameInfo[] = [
     how: [
       "Each turn you roll five dice. Tap a die to lock it, then Reroll the rest. Attack when you like the hand.",
       "DMG is the hand's Base plus the pips you used, times its Mult. Crits double it. Pairs are weak, Full House and Straights are strong, Five of a Kind is huge.",
-      "The bubble over the enemy telegraphs its next move: attack, shield, burn, debuff and more. Armor absorbs hits until your next turn.",
+      "The bubble over the enemy telegraphs its next move: attack, shield, burn, debuff and more. Armor absorbs hits until your next turn, but Pierce goes straight through, Drain heals the enemy and Steal takes your gold until you win it back.",
+      "Elites, and later every enemy, can carry a trait such as Armored, Vampiric, Frenzied, Warded or Spiked. A trait makes the fight harder and pays more score and gold.",
       "After a battle choose your loot: a relic, an enchanted face, a Skill Book that levels a hand, or gold.",
       "Choose your path between battles: elites drop better loot, shops sell relics and potions, Rest Sites heal or forge a face, events offer a deal.",
       "Slay the boss of Act 3 to win, then push into the Endless. Every win unlocks an Ascension level, and bosses unlock new classes.",

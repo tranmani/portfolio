@@ -3,7 +3,7 @@
  * fight screen. Kept apart from draw.ts so neither file grows past a screenful
  * of concerns.
  */
-import { POTIONS, handById } from "./content";
+import { POTIONS, handById, isHit } from "./content";
 import type { Ev, Run } from "./logic";
 import { A, HERO_SWING, IMPACT, L, dieRect, fx, scoringNow, startRoll } from "./draw";
 import { banner, calm, claw, later, orb, slash, speedLines } from "./vfx";
@@ -99,7 +99,7 @@ export function feed(r: Run, ev: Ev[], play: Beat = quiet, start = 0): number {
     // An Echo's second hit lands 0.16 s after the first; leave a tick of margin so a kill never beats it.
     if (e.t === "strike") d += IMPACT + (e.echo ? 0.22 : 0.04);
     else if (e.t === "hurt") d += 0.18;
-    else if (e.t === "foe" && e.kind !== "attack") d += 0.12;
+    else if (e.t === "foe" && !isHit(e.kind)) d += 0.12;
   }
   return d;
 }
@@ -178,15 +178,17 @@ function one(r: Run, e: Ev, play: Beat): void {
     fx.ring(fx0, fy, "#bff3ff", R * 1.3, 0.4, 3);
     fx.text(fx0 - R * 0.9, fy - 20, "FROZEN", "#bff3ff", 15, 0.9);
   } else if (e.t === "hurt") {
-    A.lunge = 0.3;
-    later(0.12, () => {
+    // Retaliation lands without a foe lunge: the foe took no action.
+    if (!e.back) A.lunge = A.swing = 0.3;
+    later(e.back ? 0.04 : 0.12, () => {
       play(e);
       pay(e);
       if (e.n > 0) {
         A.hurt = 0.35;
         shake(6 + e.n / 4);
         fx.stop(e.n >= 20 ? 0.06 : 0.03);
-        claw(cx, cy, L.heroR * 1.1, "#ff5a6a");
+        if (e.back) fx.burst(cx, cy - L.heroR * 0.4, 10, "#a6d86a", { speed: 120, kind: 2 });
+        else claw(cx, cy, L.heroR * 1.1, "#ff5a6a");
         fx.text(heroLabelX(hx, `-${e.n}`, 24), hy - 8, `-${e.n}`, "#ff6a6a", 24, 0.9);
         fx.burst(cx, cy, 12, "#ff6a6a", { speed: 170, kind: 2 });
       }
@@ -198,7 +200,10 @@ function one(r: Run, e: Ev, play: Beat): void {
   } else if (e.t === "thorns") {
     slash(fx0, fy + R * 0.2, R * 0.6, "#a6d86a", 0.4);
     fx.text(fx0 + R, fy + 16, `Thorns ${e.n}`, "#a6d86a", 14, 0.8);
-  } else if (e.t === "foe" && e.kind !== "attack") {
+  } else if (e.t === "steal") {
+    orb(cx, cy, fx0, fy, "#f4c542", 0, 7, 0.3);
+    fx.text(heroLabelX(hx, `-${e.n} Gold`, 16), hy - 30, `-${e.n} Gold`, "#f4c542", 16, 1);
+  } else if (e.t === "foe" && !isHit(e.kind)) {
     A.lunge = 0.2;
     if (e.kind === "guard") {
       fx.ring(fx0, fy, "#8cc8ff", R * 1.4, 0.45, 4);

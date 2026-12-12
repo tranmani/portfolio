@@ -12,7 +12,7 @@ import { bounce, faceRing } from "../src/games/rollbound/dice";
 import { ART_IDS } from "../src/games/rollbound/itemart";
 import { drinkBlock } from "../src/games/rollbound/itemcard";
 import { CHARMS as RB_CHARMS, POTIONS as RB_POTIONS, ROOMS_PER_ACT as RB_ROOMS } from "../src/games/rollbound/content";
-import { bestScore as rbBestScore, enter as rbEnter, ensureMap as rbEnsureMap, nextNodes as rbNext, newRun as rbNewRun, reroll as rbReroll, toggleHold as rbToggleHold, type Run as RbRun } from "../src/games/rollbound/logic";
+import { addAffix as rbAddAffix, bestScore as rbBestScore, enter as rbEnter, strike as rbStrike, ensureMap as rbEnsureMap, nextNodes as rbNext, newRun as rbNewRun, reroll as rbReroll, spikeOf, stealOf, toggleHold as rbToggleHold, type Ev, type Run as RbRun } from "../src/games/rollbound/logic";
 import { playOn, playRun } from "./rollbound-bot";
 import { makeMap } from "../src/games/rollbound/map";
 
@@ -208,6 +208,56 @@ describe("Rollbound", () => {
     playOn(b);
     expect(b.score).toBe(a.score);
     expect(b.phase).toBe(a.phase);
+  });
+
+  it("runs the pierce, drain and steal moves and the elite traits", () => {
+    // One foe move against a weak 1-2-3-5-6 hand that cannot kill it.
+    const turn = (kind: "pierce" | "drain" | "steal", setup?: (r: RbRun) => void) => {
+      const r = fightRun(5);
+      const foe = r.fight!.foe;
+      foe.hp = foe.max = 5000;
+      foe.armor = 0;
+      foe.moves = [{ kind, n: 6 }];
+      foe.move = 0;
+      foe.scale = 1;
+      r.hp = r.max = 100;
+      r.gold = 30;
+      setup?.(r);
+      setFaces(r, [1, 2, 3, 5, 6]);
+      const ev: Ev[] = [];
+      expect(rbStrike(r, ev)).toBe(true);
+      return { r, foe, ev };
+    };
+    const p = turn("pierce", (r) => (r.armor = 50));
+    expect(p.r.hp).toBe(94);
+    expect(p.ev.some((e) => e.t === "hurt" && e.n === 6)).toBe(true);
+    const d = turn("drain");
+    expect(d.r.hp).toBe(94);
+    expect(d.ev.some((e) => e.t === "heal" && e.who === "f" && e.n === 6)).toBe(true);
+    const s = turn("steal");
+    expect(s.r.gold).toBe(30 - stealOf(s.r));
+    expect(s.foe.loot).toBe(stealOf(s.r));
+    // Stolen gold comes back when the foe dies: the same win with and without loot
+    // pays out exactly the stolen amount apart.
+    const win = (loot: boolean) => {
+      const r = structuredClone(s.r);
+      const f = r.fight!.foe;
+      if (!loot) f.loot = 0;
+      f.hp = 1;
+      setFaces(r, [6, 6, 6, 6, 6]);
+      const before = r.gold;
+      rbStrike(r, []);
+      expect(r.phase).toBe("reward");
+      return r.gold - before;
+    };
+    expect(win(true) - win(false)).toBe(stealOf(s.r));
+    const sp = turn("drain", (r) => rbAddAffix(r, r.fight!.foe, "spiked"));
+    expect(sp.foe.name.startsWith("Spiked ")).toBe(true);
+    expect(sp.r.hp).toBe(100 - 6 - spikeOf(sp.r));
+    const ar = fightRun(5);
+    const armor = ar.fight!.foe.armor;
+    rbAddAffix(ar, ar.fight!.foe, "armored");
+    expect(ar.fight!.foe.armor).toBeGreaterThan(armor);
   });
 
   it("builds act maps whose every room leads on to the boss", () => {

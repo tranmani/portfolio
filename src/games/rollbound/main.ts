@@ -8,7 +8,7 @@ import { best, type Result } from "../core/scores";
 import { forControl, pointer } from "../core/input";
 import { shell, boot, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, recordRun, renderPageBoards, toast, focusStage, type EndOpts, type Mode } from "../core/ui";
 import { ACTS, CHARMS, KITS, POTIONS, ROOM_INFO, ROOMS_PER_ACT, handById, modInfo, type HandId } from "./content";
-import { bestScore, faceOf, intentOf, enter, ensureMap, nextNodes, goEndless, moveOn, newRun, reroll, rest, shrine, skip, strike, take, toggleHold, usePotion, actName, type Ev, type Pick, type Run } from "./logic";
+import { RULES, bestScore, faceOf, intentOf, enter, ensureMap, nextNodes, goEndless, moveOn, newRun, reroll, rest, shrine, skip, strike, take, toggleHold, usePotion, actName, type Ev, type Pick, type Run } from "./logic";
 import { A, draw, hitTest, layout, potionRect, resetAnim, startRoll, tick } from "./draw";
 import { card, cardHit, cardOpen, closeCard, drinkBlock, flying, launch, openCard } from "./itemcard";
 import { M, mapCancel, mapDown, mapHit, mapMove, mapPage, mapUp, mapWheel, resetMap, roomText, stepMap } from "./mapdraw";
@@ -227,6 +227,8 @@ function savedRun(id: string): Saved | null {
   // A Daily saved before acts grew to twelve floors plays a different map than
   // today's fresh attempts, and both would post to one board; deal it again instead.
   if (s.mode === "daily" && s.run.map && floorsOf(s.run.map) !== ROOMS_PER_ACT) return null;
+  // Same for a Daily dealt before the foe pools changed.
+  if (s.mode === "daily" && (s.run.rules ?? 1) !== RULES) return null;
   return s;
 }
 
@@ -724,6 +726,7 @@ function sound(e: Ev): void {
     buzz(50);
   } else if (e.t === "hurt") tone(900, 0.06, { type: "square", vol: 0.1 });
   else if (e.t === "gold") tone(1320, 0.06, { type: "triangle", vol: 0.12 });
+  else if (e.t === "steal") tone(520, 0.12, { type: "triangle", vol: 0.12 });
   else if (e.t === "heal") tone(720, 0.15, { type: "sine", vol: 0.18 });
   else if (e.t === "burn") noise(0.2, 0.12, 900);
   else if (e.t === "chill") tone(1800, 0.1, { type: "sine", vol: 0.1 });

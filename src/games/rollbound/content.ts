@@ -114,7 +114,15 @@ export const POTIONS: Potion[] = [
 
 export const potionById = (id: string): Potion | undefined => POTIONS.find((p) => p.id === id);
 
-export type IntentKind = "attack" | "guard" | "buff" | "jinx" | "heal" | "burn";
+/**
+ * Foe moves. pierce, drain and steal are attacks too: pierce ignores your
+ * Armor, drain heals the foe by the HP it takes, steal also takes gold
+ * (paid back when the foe dies).
+ */
+export type IntentKind = "attack" | "pierce" | "drain" | "steal" | "guard" | "buff" | "jinx" | "heal" | "burn";
+
+/** Moves that hit you, so they scale, repeat and freeze the same way. */
+export const isHit = (k: IntentKind): boolean => k === "attack" || k === "pierce" || k === "drain" || k === "steal";
 
 /** A foe move. n is damage, guard, strength, heal or burn; hits repeats an attack. */
 export interface Intent {
@@ -123,7 +131,7 @@ export interface Intent {
   hits?: number;
 }
 
-export type Shape = "blob" | "rat" | "bat" | "shroom" | "ogre" | "bones" | "golem" | "wisp" | "cultist" | "blades" | "wraith" | "drake" | "acolyte" | "gargoyle" | "knight" | "warden" | "mirror" | "king";
+export type Shape = "blob" | "rat" | "bat" | "shroom" | "ogre" | "bones" | "golem" | "wisp" | "cultist" | "blades" | "wraith" | "drake" | "acolyte" | "gargoyle" | "knight" | "warden" | "mirror" | "king" | "toad" | "sprout" | "goblin" | "witch" | "spider" | "hound" | "mantis" | "wyrm" | "mimic" | "eye" | "reaper" | "minotaur";
 
 export interface FoeDef {
   id: string;
@@ -145,18 +153,27 @@ export const FOES: FoeDef[][] = [
     { id: "rat", name: "Rat Squire", shape: "rat", color: "#a58a6a", hp: 76, moves: [{ kind: "attack", n: 4, hits: 2 }, { kind: "attack", n: 9 }] },
     { id: "bat", name: "Dusk Bats", shape: "bat", color: "#7a5aa8", hp: 70, moves: [{ kind: "attack", n: 3, hits: 3 }, { kind: "jinx", n: 1 }] },
     { id: "shroom", name: "Spore Cap", shape: "shroom", color: "#e0705a", hp: 95, moves: [{ kind: "burn", n: 3 }, { kind: "attack", n: 7 }, { kind: "heal", n: 8 }] },
+    { id: "toad", name: "Bog Toad", shape: "toad", color: "#6a9a4a", hp: 90, moves: [{ kind: "drain", n: 6 }, { kind: "attack", n: 4, hits: 2 }, { kind: "guard", n: 6 }] },
+    { id: "sprout", name: "Thornling", shape: "sprout", color: "#7aa04a", hp: 80, moves: [{ kind: "pierce", n: 6 }, { kind: "attack", n: 8 }, { kind: "heal", n: 6 }] },
+    { id: "goblin", name: "Cutpurse", shape: "goblin", color: "#8ab04a", hp: 72, moves: [{ kind: "steal", n: 5 }, { kind: "attack", n: 4, hits: 2 }, { kind: "attack", n: 9 }] },
   ],
   [
     { id: "bones", name: "Rattlebones", shape: "bones", color: "#e8e0c8", hp: 240, moves: [{ kind: "attack", n: 11 }, { kind: "guard", n: 10 }, { kind: "attack", n: 6, hits: 2 }] },
     { id: "golem", name: "Clay Golem", shape: "golem", color: "#b08060", hp: 290, armor: 3, moves: [{ kind: "guard", n: 14 }, { kind: "attack", n: 16 }] },
     { id: "wisp", name: "Hex Wisp", shape: "wisp", color: "#8fd0f0", hp: 205, moves: [{ kind: "jinx", n: 1 }, { kind: "attack", n: 9 }, { kind: "burn", n: 4 }] },
     { id: "cultist", name: "Dice Cultist", shape: "cultist", color: "#a04a6a", hp: 220, moves: [{ kind: "buff", n: 3 }, { kind: "attack", n: 8 }, { kind: "attack", n: 10 }] },
+    { id: "spider", name: "Crypt Spider", shape: "spider", color: "#5a4a6a", hp: 225, moves: [{ kind: "pierce", n: 5, hits: 2 }, { kind: "burn", n: 4 }, { kind: "attack", n: 10 }] },
+    { id: "hound", name: "Grave Hound", shape: "hound", color: "#5a6a7a", hp: 230, moves: [{ kind: "drain", n: 10 }, { kind: "attack", n: 4, hits: 3 }, { kind: "buff", n: 2 }] },
+    { id: "mimic", name: "Gilded Mimic", shape: "mimic", color: "#c09040", hp: 260, armor: 2, moves: [{ kind: "steal", n: 9 }, { kind: "guard", n: 12 }, { kind: "attack", n: 14 }] },
   ],
   [
     { id: "wraith", name: "Pale Wraith", shape: "wraith", color: "#b8c8e8", hp: 520, moves: [{ kind: "attack", n: 9, hits: 2 }, { kind: "jinx", n: 1 }, { kind: "attack", n: 16 }] },
     { id: "drake", name: "Ember Drake", shape: "drake", color: "#e06040", hp: 580, moves: [{ kind: "burn", n: 6 }, { kind: "attack", n: 18 }, { kind: "guard", n: 14 }] },
     { id: "acolyte", name: "Grave Acolyte", shape: "acolyte", color: "#6a8a5a", hp: 480, moves: [{ kind: "heal", n: 18 }, { kind: "attack", n: 14 }, { kind: "buff", n: 4 }] },
     { id: "gargoyle", name: "Gargoyle", shape: "gargoyle", color: "#8a8a9a", hp: 610, armor: 6, moves: [{ kind: "guard", n: 20 }, { kind: "attack", n: 22 }] },
+    { id: "eye", name: "The Watcher", shape: "eye", color: "#b05a7a", hp: 500, moves: [{ kind: "jinx", n: 1 }, { kind: "pierce", n: 15 }, { kind: "attack", n: 8, hits: 2 }] },
+    { id: "wyrm", name: "Ash Wyrm", shape: "wyrm", color: "#a05a3a", hp: 600, moves: [{ kind: "burn", n: 5 }, { kind: "drain", n: 16 }, { kind: "guard", n: 16 }] },
+    { id: "mantis", name: "Ash Mantis", shape: "mantis", color: "#8a9a6a", hp: 470, moves: [{ kind: "attack", n: 7, hits: 3 }, { kind: "pierce", n: 18 }, { kind: "buff", n: 3 }] },
   ],
 ];
 
@@ -165,6 +182,36 @@ export const ELITES: FoeDef[] = [
   { id: "blades", name: "Twin Blades", shape: "blades", color: "#c0c8d8", hp: 420, elite: true, moves: [{ kind: "attack", n: 7, hits: 3 }, { kind: "guard", n: 12 }, { kind: "buff", n: 3 }] },
   { id: "knight", name: "Thorn Knight", shape: "knight", color: "#5a7a4a", hp: 860, armor: 5, elite: true, moves: [{ kind: "attack", n: 20 }, { kind: "burn", n: 6 }, { kind: "attack", n: 11, hits: 2 }, { kind: "guard", n: 18 }] },
 ];
+
+/** A second elite for each act; a fight picks one of the two. */
+export const ELITE_ALTS: FoeDef[] = [
+  { id: "witch", name: "Bog Witch", shape: "witch", color: "#6a5a8a", hp: 160, elite: true, moves: [{ kind: "burn", n: 4 }, { kind: "drain", n: 10 }, { kind: "jinx", n: 1 }, { kind: "attack", n: 4, hits: 3 }] },
+  { id: "reaper", name: "Grim Reaper", shape: "reaper", color: "#4a4a5a", hp: 440, armor: 2, elite: true, moves: [{ kind: "pierce", n: 14 }, { kind: "guard", n: 12 }, { kind: "drain", n: 7, hits: 2 }] },
+  { id: "minotaur", name: "Iron Minotaur", shape: "minotaur", color: "#6a4a3a", hp: 900, armor: 6, elite: true, moves: [{ kind: "attack", n: 22 }, { kind: "buff", n: 4 }, { kind: "pierce", n: 12, hits: 2 }, { kind: "guard", n: 20 }] },
+];
+
+/**
+ * Elite traits. From act 2 every elite has one, and in Endless any foe may.
+ * Each adds to the name, the chips and the reward.
+ */
+export type AffixId = "armored" | "vampiric" | "frenzied" | "warded" | "spiked";
+
+export interface Affix {
+  id: AffixId;
+  name: string;
+  text: string;
+  color: string;
+}
+
+export const AFFIXES: Affix[] = [
+  { id: "armored", name: "Armored", text: "Extra Armor, cut from each of your hits.", color: "#9aa4b8" },
+  { id: "vampiric", name: "Vampiric", text: "Heals half the HP its attacks take from you.", color: "#d04a6a" },
+  { id: "frenzied", name: "Frenzied", text: "Gains ATK at the end of each of its turns.", color: "#f0a24b" },
+  { id: "warded", name: "Warded", text: "Raises a Shield at the end of each of its turns.", color: "#5aa8e6" },
+  { id: "spiked", name: "Spiked", text: "Each of your attacks costs you HP.", color: "#a6d86a" },
+];
+
+export const affixById = (id: string | undefined): Affix | undefined => AFFIXES.find((a) => a.id === id);
 
 export interface BossRule {
   id: string;
