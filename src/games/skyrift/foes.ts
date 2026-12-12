@@ -1,5 +1,6 @@
 import { ENEMIES, SHIP_R, XL, YL, bulletSpeed, diffMods, dmgScale, hpScale, scrollSpeed, type EnemyKind } from "./content";
 import { addOd, addScore, emit, heal, hurtEnemy, hurtShip } from "./combat";
+import { riftDef } from "./rifts";
 import { hasMod, type Enemy, type ObstacleKind, type Spawn, type World } from "./world";
 
 /**
@@ -91,10 +92,12 @@ function queue(w: World, s: Omit<Spawn, "elite"> & { elite?: boolean }): void {
 export function rollWave(w: World): void {
   const r = w.wave;
   const s = w.sector;
-  const k = r.weighted(waveTable(s));
+  const rf = riftDef(w.rift);
+  // Scrap Field: a third of the waves become asteroid belts and ring runs.
+  const k: WaveKind = rf.salvage && r.chance(0.35) ? (r.chance(0.6) ? "rocks" : "rings") : r.weighted(waveTable(s));
   const t = w.t;
   const more = Math.min(5, Math.floor((s - 1) / 2.5));
-  const eliteP = s >= 2 ? Math.min(0.25, (0.05 + 0.006 * s) * diffMods(w.diff).elite) : 0;
+  const eliteP = s >= 2 ? Math.min(rf.elite > 1 ? 0.6 : 0.25, (0.05 + 0.006 * s) * diffMods(w.diff).elite * rf.elite) : 0;
   const elite = () => r.chance(eliteP);
   switch (k) {
     case "darts": {
@@ -168,8 +171,13 @@ export function rollWave(w: World): void {
       break;
     }
   }
-  const gap = Math.max(1.3, 3.1 - 0.12 * s) * r.range(0.8, 1.2);
+  const gap = Math.max(1.3, 3.1 - 0.12 * s) * r.range(0.8, 1.2) * rf.gap;
   w.nextWave = t + gap;
+}
+
+/** Hunting Ground: one elite Brute, sent in from a random spot ahead. */
+export function sendHunter(w: World): void {
+  queue(w, { at: w.t, kind: "brute", x: w.foeRng.range(-2.5, 2.5), y: w.foeRng.range(-0.5, 2.5), a: 0, b: 0, elite: true });
 }
 
 export function runQueue(w: World): void {
@@ -195,7 +203,7 @@ export function runQueue(w: World): void {
 // ---- Enemy behaviour ----
 
 function aimAt(w: World, x: number, y: number, z: number, speedK: number, spread = 0, dmgK = 1, r = 0.32): void {
-  const v = bulletSpeed(w.sector) * speedK * diffMods(w.diff).shot * (hasMod(w, "chrono") ? 0.82 : 1);
+  const v = bulletSpeed(w.sector) * speedK * diffMods(w.diff).shot * (hasMod(w, "chrono") ? 0.82 : 1) * w.st.shotMul;
   const tt = Math.max(0.4, z / v);
   // Enemies lead their shots a little: flying in a straight line is not safe.
   const lead = Math.min(0.7, 0.35 + 0.025 * w.sector);
@@ -214,7 +222,7 @@ export function pushBullet(w: World, x: number, y: number, z: number, vx: number
 
 /** n bullets spreading out in a circle, turned by a; used by spinners and bosses. */
 export function ring(w: World, x: number, y: number, z: number, n: number, a: number, speedK: number, spreadK = 0.2): void {
-  const v = bulletSpeed(w.sector) * speedK * diffMods(w.diff).shot * (hasMod(w, "chrono") ? 0.82 : 1);
+  const v = bulletSpeed(w.sector) * speedK * diffMods(w.diff).shot * (hasMod(w, "chrono") ? 0.82 : 1) * w.st.shotMul;
   for (let i = 0; i < n; i++) {
     const t = a + (i / n) * Math.PI * 2;
     pushBullet(w, x, y, z, Math.cos(t) * v * spreadK, Math.sin(t) * v * spreadK, -v);

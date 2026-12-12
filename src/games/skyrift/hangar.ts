@@ -1,5 +1,7 @@
 import { Rand, hashString } from "../core/rng";
 import { MODS, SECTORS, isBossSector, type ModId } from "./content";
+import { perkLv } from "./academy";
+import { riftDef, riftOffers, type RiftId } from "./rifts";
 import { calcStats, type Carry } from "./world";
 import { gateRepair, modOffers, offers, priceK, shopItems, takeCard, type Card, type ShopItem } from "./upgrades";
 
@@ -47,7 +49,7 @@ export function openHangar(c: Carry, cores: number): Hangar {
   const modFor = c.sector >= 4 && pool.length ? rand(c, "shop").pick(pool).id : null;
   const h: Hangar = {
     step: "cards",
-    picks: 1 + cores,
+    picks: 1 + cores + riftDef(c.rift).picks,
     cards: [],
     mods,
     bought: {},
@@ -107,6 +109,7 @@ export function skipCard(c: Carry, h: Hangar): void {
 }
 
 export function rerollCost(c: Carry, h: Hangar): number {
+  if (h.rerolls === 0 && perkLv(c.perk, "reroll") > 0) return 0;
   return Math.round((12 + 2 * c.sector) * (1 + h.rerolls) * priceK(c));
 }
 
@@ -142,8 +145,15 @@ export function buy(c: Carry, h: Hangar, id: ShopItem["id"]): boolean {
   return true;
 }
 
-/** Leaves the hangar: the carry now starts the next sector. */
-export function launch(c: Carry): void {
+/** Rift routes on offer for the next sector (none before a boss). */
+export function routes(c: Carry): RiftId[] {
+  return riftOffers(c.seed, c.sector, perkLv(c.perk, "nav") > 0 ? 3 : 2);
+}
+
+/** Leaves the hangar on a route: the carry now starts the next sector. */
+export function launch(c: Carry, rift: RiftId | null = null): void {
+  const ok = routes(c);
+  c.rift = rift && ok.includes(rift) ? rift : null;
   c.sector++;
   clampHp(c);
 }

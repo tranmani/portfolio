@@ -11,6 +11,9 @@ import { step } from "./sim";
 import { carryOf, newCarry, newWorld, type Carry, type Fx, type World } from "./world";
 import { buy, goEndless, launch, openHangar, pickCard, pickMod, reroll, skipCard, type Hangar } from "./hangar";
 import { View } from "./view3d";
+import { applyPerk } from "./academy";
+import { academyPanel, flux, payFlux, startPerk } from "./academyui";
+import { riftDef } from "./rifts";
 import { Hud } from "./hud";
 import { journal, diffOpen, shipOpen } from "./feats";
 import { diffPanel, hangarPanel, howPanel, loadoutPanel, recipes, shipPanel } from "./panels";
@@ -165,6 +168,9 @@ function savedRun(id: string): Saved | null {
 // ---- Run lifecycle ----
 function begin(m: Mode, c: Carry): void {
   mode = m;
+  c.uid ??= randomSeed() || 1;
+  // Academy ranks go with every run but the Daily, where everyone flies the same ship.
+  if (m.id !== "daily") applyPerk(c, startPerk());
   seconds = 0;
   runDate = todayKey();
   banked = false;
@@ -205,6 +211,8 @@ function resume(s: Saved): void {
   banked = !!s.banked;
   recorded = null;
   live = true;
+  // Saves from before run ids get one from their seed, the same in every tab.
+  s.c.uid ??= (s.c.seed ^ 0x51ed270b) >>> 0 || 1;
   if (s.hg) {
     carry = s.c;
     hg = s.hg;
@@ -228,7 +236,8 @@ function fly(c: Carry): void {
   hud.reset(w);
   hud.hint = c.sector === 1 && journal.stat("runs") < 2 ? (matchMedia("(pointer: coarse)").matches ? "Drag anywhere to fly" : "WASD, arrows or drag to fly") : "";
   const b = biomeOf(c.sector);
-  hud.banner(`SECTOR ${c.sector}`, isBossSector(c.sector) ? `${b.name} · Boss: ${bossFor(c.sector).name}` : b.name, "#ffffff", 2.2);
+  const rf = c.rift ? riftDef(c.rift) : null;
+  hud.banner(`SECTOR ${c.sector}`, isBossSector(c.sector) ? `${b.name} · Boss: ${bossFor(c.sector).name}` : rf ? `${b.name} · ${rf.name}` : b.name, rf ? rf.color : "#ffffff", 2.2);
   noise(0.5, 0.12, 700);
   persist();
   hidePanel(sh);
@@ -280,8 +289,8 @@ function sync(): void {
       tone(990, 0.1, { type: "sine", vol: 0.12 });
       after();
     },
-    launch: () => {
-      launch(c);
+    launch: (rift) => {
+      launch(c, rift);
       fly(c);
     },
     endless: () => {
@@ -490,7 +499,7 @@ function died(cw: World): void {
   hg = null;
   remove(key(mode.id));
   feats(false);
-  lifetime(c);
+  lifetime(c, c.sector - 1);
   recorded = { c, res: recordRun(sh, result(c, false)) };
   noise(1, 0.35, 400);
   buzz(200);
@@ -504,7 +513,11 @@ function feats(flawlessBoss: boolean): void {
   journal.check(sh, { c, cleared, daily: mode.id === "daily", flawlessBoss, shipWins: (s) => journal.stat(`win:${s}`) });
 }
 
-function lifetime(c: Carry): void {
+/** Flux paid by the run that just ended, for the result screen. */
+let paid = 0;
+
+function lifetime(c: Carry, cleared: number): void {
+  paid = payFlux(c, cleared);
   journal.add("runs");
   journal.add("kills", c.run.kills);
   journal.add("bosses", c.run.bosses);
@@ -532,6 +545,7 @@ function result(c: Carry, won: boolean): Omit<EndOpts, "onAgain" | "onMenu"> {
       ["Grazes", String(c.run.grazes)],
       ["Evolutions", String(c.evo.length)],
       ["Difficulty", String(c.diff)],
+      ...(paid > 0 ? [["Flux earned", `+${paid} (${flux()} banked)`] as [string, string]] : []),
     ],
     started: mode.id === "daily" ? dayOf(runDate) : undefined,
   };
@@ -546,7 +560,8 @@ function finish(won: boolean): void {
   setLive(false);
   remove(key(mode.id));
   const done = recorded?.c === c ? recorded.res : undefined;
-  if (!done) lifetime(c);
+  // Landing happens in the hangar, after the carry's sector was cleared.
+  if (!done) lifetime(c, hg ? c.sector : c.sector - 1);
   recorded = null;
   endRun(sh, { ...result(c, won), recorded: done, onAgain: () => play(mode), onMenu: showMenu });
 }
@@ -583,6 +598,7 @@ function showMenu(): void {
       else play(m);
     },
     extra: [
+      { label: "Academy", sub: `${flux()} Flux · permanent upgrades`, onClick: () => academyPanel(sh, showMenu) },
       { label: "How to play", onClick: () => howPanel(sh, showMenu) },
       { label: "Achievements", sub: `${journal.earned}/${journal.feats.length} · Difficulty ${diffOpen()} unlocked`, onClick: () => journal.panel(sh, showMenu) },
     ],

@@ -1,6 +1,7 @@
 import { SECTOR_TIME, XL, YL, diffMods, isBossSector } from "./content";
 import { emit } from "./combat";
-import { rollWave, runQueue, updateBullets, updateEnemies, updateObstacles, updatePickups } from "./foes";
+import { riftDef } from "./rifts";
+import { rollWave, runQueue, sendHunter, updateBullets, updateEnemies, updateObstacles, updatePickups } from "./foes";
 import { spawnBoss, updateBoss } from "./boss";
 import { fireWeapons, moveShots } from "./weapons";
 import { hasMod, type World } from "./world";
@@ -99,6 +100,12 @@ function director(w: World): void {
       if (w.boss && w.boss.hp <= 0) beginClear(w);
     } else {
       if (w.t >= w.nextWave && w.t < SECTOR_TIME - 3) rollWave(w);
+      // Hunting Ground: elite Brutes join at 35% and 70% of the sector.
+      const hunt = riftDef(w.rift).hunters;
+      if (w.hunted < hunt && w.t >= SECTOR_TIME * (0.35 + 0.35 * w.hunted)) {
+        w.hunted++;
+        sendHunter(w);
+      }
       if (w.t >= SECTOR_TIME) beginClear(w);
     }
   } else if (w.phase === "clear") {
@@ -123,7 +130,7 @@ function beginClear(w: World): void {
 function finish(w: World): void {
   w.phase = "done";
   if (!w.hurt) w.run.clean++;
-  w.score += 500 * w.sector * (w.hurt ? 1 : 2) * diffMods(w.diff).pay * (w.odT > 0 ? 2 : 1);
+  w.score += 500 * w.sector * (w.hurt ? 1 : 2) * diffMods(w.diff).pay * (w.odT > 0 ? 2 : 1) * w.st.scoreMul;
 }
 
 export function gateProgress(w: World): number {

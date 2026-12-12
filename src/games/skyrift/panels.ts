@@ -8,7 +8,8 @@ import { roundRect } from "../core/canvas";
 import { h, showPanel, type Action, type Shell } from "../core/ui";
 import { DIFF_RULES, MODS, SECTORS, SHIPS, WEAPONS, MODULES, biomeOf, isBossSector, bossFor, modDef, moduleDef, shipDef, weaponDef, type ModId } from "./content";
 import { calcStats, type Carry } from "./world";
-import { SKIP_SCRAP, maxHp, rerollCost, shop, type Hangar } from "./hangar";
+import { SKIP_SCRAP, maxHp, rerollCost, routes, shop, type Hangar } from "./hangar";
+import { riftDef, type RiftId } from "./rifts";
 import type { Card, ShopItem } from "./upgrades";
 import { journal, shipOpen } from "./feats";
 
@@ -177,7 +178,7 @@ export interface HangarActs {
   skip: () => void;
   reroll: () => void;
   buy: (id: ShopItem["id"]) => void;
-  launch: () => void;
+  launch: (rift: RiftId | null) => void;
   endless: () => void;
   land: () => void;
   loadout: () => void;
@@ -233,7 +234,7 @@ export function hangarPanel(sh: Shell, c: Carry, hg: Hangar, a: HangarActs): voi
           primary: card.kind === "evo",
           onClick: () => a.card(i),
         })),
-        { label: `Reroll · ◆ ${cost}`, sub: "New cards", disabled: c.scrap < cost, onClick: a.reroll },
+        { label: cost ? `Reroll · ◆ ${cost}` : "Reroll · free", sub: "New cards", disabled: c.scrap < cost, onClick: a.reroll },
         { label: "Skip", sub: `+${SKIP_SCRAP} Scrap`, onClick: a.skip },
         ...more,
       ],
@@ -241,11 +242,20 @@ export function hangarPanel(sh: Shell, c: Carry, hg: Hangar, a: HangarActs): voi
     return;
   }
   const items = shop(c, hg);
+  // One Launch button per rift route; before a boss there is only the one way in.
+  const ways = routes(c);
+  const launches: Action[] = ways.length
+    ? ways.map((id, i): Action => {
+        const rf = riftDef(id);
+        return { label: `Launch: ${rf.name}`, sub: `${nextLine(c)} · ${rf.text}`, primary: i === 0, onClick: () => a.launch(id) };
+      })
+    : [{ label: "Launch", sub: nextLine(c), primary: true, onClick: () => a.launch(null) }];
   showPanel(sh, {
     kicker: hpLine(c),
     title: "Hangar shop",
+    body: ways.length ? [h("p", { class: "gx-blurb" }, "Pick your route through the rift. Each lane changes the next sector and what it pays.")] : undefined,
     actions: [
-      { label: "Launch", sub: nextLine(c), primary: true, onClick: a.launch },
+      ...launches,
       ...items.map((it): Action => ({ label: `${it.title} · ◆ ${it.cost}`, sub: it.text, icon: shopIcon(it, hg), disabled: c.scrap < it.cost, onClick: () => a.buy(it.id) })),
       ...more,
       { label: "Save and quit", onClick: a.menu },
@@ -258,7 +268,8 @@ export function hangarPanel(sh: Shell, c: Carry, hg: Hangar, a: HangarActs): voi
 const pct = (n: number) => `${Math.round(n * 100)}%`;
 
 export function loadoutPanel(sh: Shell, c: Carry, onBack: () => void): void {
-  const st = calcStats(c);
+  // The route only lasts one sector, so the loadout shows the build without it.
+  const st = calcStats({ ...c, rift: null });
   const facts = h(
     "dl",
     { class: "gx-facts" },

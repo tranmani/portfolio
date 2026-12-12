@@ -1,4 +1,5 @@
 import { ENEMIES, diffMods } from "./content";
+import { perkLv } from "./academy";
 import { hasMod, type Boss, type BossPart, type Enemy, type World } from "./world";
 
 /**
@@ -20,12 +21,12 @@ export function comboMul(w: World): number {
 }
 
 export function addScore(w: World, base: number): void {
-  w.score += base * comboMul(w) * diffMods(w.diff).pay * (w.odT > 0 ? 2 : 1);
+  w.score += base * comboMul(w) * diffMods(w.diff).pay * (w.odT > 0 ? 2 : 1) * w.st.scoreMul;
 }
 
 export function addOd(w: World, n: number): void {
   if (w.odT > 0) return;
-  w.od = Math.min(100, w.od + n * (hasMod(w, "battery") ? 1.4 : 1));
+  w.od = Math.min(100, w.od + n * (hasMod(w, "battery") ? 1.4 : 1) * w.st.odMul);
 }
 
 /** Rolls a crit and returns the final DMG of one hit. */
@@ -149,7 +150,7 @@ function bossDown(w: World, b: Boss): void {
 /** DMG to the ship. Armor blocks at most 70% of a hit; the shield takes what is left first. */
 export function hurtShip(w: World, raw: number, contact = false): boolean {
   if (w.inv > 0 || w.odT > 0 || w.phase === "dead") return false;
-  let n = raw * diffMods(w.diff).dmg;
+  let n = raw * diffMods(w.diff).dmg * w.st.dmgIn;
   if (contact && hasMod(w, "spikes")) n *= 0.5;
   n = Math.max(n * 0.3, n - w.st.armor);
   w.calm = 0;
@@ -161,6 +162,13 @@ export function hurtShip(w: World, raw: number, contact = false): boolean {
   n -= fromShield;
   w.hp -= n;
   emit(w, { k: "hurt", n: Math.round(n + fromShield), shield: n <= 0 });
+  // Emergency Repair (Academy): once a run, a hit that leaves the ship low but alive patches it up.
+  if (w.hp > 0 && w.hp < w.st.maxHp * 0.25 && !w.emsUsed && perkLv(w.perk, "ems") > 0) {
+    w.emsUsed = true;
+    heal(w, w.st.maxHp * 0.4);
+    w.inv = 1.5;
+    emit(w, { k: "repair" });
+  }
   if (w.hp <= 0) {
     if (hasMod(w, "second") && !w.revived) {
       w.revived = true;

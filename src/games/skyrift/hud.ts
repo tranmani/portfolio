@@ -88,6 +88,7 @@ export class Hud {
     } else if (f.k === "boss") this.banner("WARNING", f.name, "#ff4f6d", 2.6);
     else if (f.k === "bossDown") this.banner("BOSS DOWN", "", "#ffe2a0", 2.2);
     else if (f.k === "revive") this.banner("SECOND WIND", "Revived with 50% HP", "#5dff8a", 2);
+    else if (f.k === "repair") this.banner("EMERGENCY REPAIR", "+40% HP · used for this run", "#5dff8a", 2);
   }
 
   /** The Overdrive button, in CSS px. */

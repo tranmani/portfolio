@@ -89,11 +89,12 @@ export const games: readonly GameInfo[] = [
       "Matching seeds that touch merge into one twice as big. A seed touching two or three matches merges with all of them at once.",
       "Merges that land next to more matches chain. Chains score much more.",
       "The game ends when the seed has nowhere to go.",
+      "Column Swap is rare: a new 256 or bigger, or a chain of six, earns one. Tap it, then two columns, and they trade places.",
       "Make a 512 to unlock Hard mode: blockers push up from below, and only a merge next to a blocker breaks it.",
     ],
     touch: "Tap a column. Tap a tool, then a tile, to use it.",
-    keys: "Left and right to aim, Space or Enter to drop, 1 to 5 for a column, U to undo, X to swap, S for the hammer.",
-    free: ["Undo, Swap and Hammer power-ups, earned by playing", "Zen mode with unlimited undo", "Hard mode and twelve achievements, unlocked by playing", "Your board is saved, carry on any time"],
+    keys: "Left and right to aim, Space or Enter to drop, 1 to 5 for a column, U to undo, X to swap, S for the hammer, C for Column Swap.",
+    free: ["Undo, Swap, Hammer and the rare Column Swap, earned by playing", "Zen mode with unlimited undo", "Hard mode and twelve achievements, unlocked by playing", "Your board is saved, carry on any time"],
     modes: [
       { id: "classic", label: "Classic", blurb: "The full game" },
       daily("seeds"),
@@ -184,7 +185,7 @@ export const games: readonly GameInfo[] = [
     genre: "3D rail shooter roguelite",
     session: "15 to 30 minutes",
     description:
-      "Skyrift is a free 3D rail shooter roguelite for phone and desktop. Your guns fire on their own while you steer through canyons, crystal caves, storms and the void. Graze bullets to charge Overdrive, pick upgrade cards between sectors, evolve seven weapons, take boss mods and fly sixteen sectors, four bosses, the Endless, ten difficulty levels, four ships and a daily run.",
+      "Skyrift is a free 3D rail shooter roguelite for phone and desktop. Your guns fire on their own while you steer through canyons, crystal caves, storms and the void. Graze bullets to charge Overdrive, pick upgrade cards between sectors, evolve seven weapons, take boss mods, choose your route through the rift, train permanent upgrades in the Academy and fly sixteen sectors, four bosses, the Endless, ten difficulty levels, four ships and a daily run.",
     canvasLabel: "Skyrift flight. Your ship flies into the screen through 3D terrain while enemies and bullets come toward you. HP is top left, the sector or boss bar top centre, score top right, the Overdrive button bottom right.",
     how: [
       "Drag anywhere to steer: the ship follows your finger's movement, not its spot, so your thumb never covers the ship. On a keyboard use WASD or the arrow keys.",
@@ -193,11 +194,13 @@ export const games: readonly GameInfo[] = [
       "Kills chain into a combo that multiplies score. Elites drop cores: each one is an extra upgrade pick after the sector.",
       "Between sectors pick upgrade cards: new weapons, levels and modules. A level 5 weapon plus its paired module offers an Evolution.",
       "Every fourth sector ends with a boss. Break its parts to weaken it, read its bullet patterns, and take a mod as the reward.",
+      "Leaving the hangar, pick a rift route: Elite Nest, Scrap Field, Gauntlet, Ion Storm, Hunting Ground and more. Each one changes the next sector and pays in score, scrap or extra picks.",
+      "Every run earns Flux. Spend it in the Academy on permanent upgrades: Max HP, Armor, DMG, Crit, starting Scrap, a third route choice and an Emergency Repair.",
       "Clear sector 16 to win, then fly on into the Endless. Wins open higher difficulties; bosses and wins open new ships.",
     ],
     touch: "Drag anywhere to steer. Tap the OD button bottom right for Overdrive when it is full.",
     keys: "WASD or arrow keys steer, Space, Shift or E fires Overdrive, Escape or P pauses.",
-    free: ["All four ships, unlocked by playing", "7 weapons with evolutions, 8 modules, 12 mods", "Ten difficulty levels and the Endless", "A daily run with a set ship", "Your run is saved at every sector and in the hangar"],
+    free: ["All four ships, unlocked by playing", "7 weapons with evolutions, 8 modules, 12 mods", "Seven rift routes and ten Academy upgrades, all earned by playing", "Ten difficulty levels and the Endless", "A daily run with a set ship", "Your run is saved at every sector and in the hangar"],
     modes: [
       { id: "run", label: "Run", blurb: "Sixteen sectors, then the Endless" },
       daily("run"),

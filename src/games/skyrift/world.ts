@@ -9,6 +9,8 @@ import {
   type ShipId,
   type WeaponId,
 } from "./content";
+import { perkLv, type Perk, type TalentId } from "./academy";
+import { riftDef, type RiftId } from "./rifts";
 
 /**
  * The state of one sector of flight. The ship sits at z = 0 and looks down +z;
@@ -30,6 +32,14 @@ export interface Stats {
   magnet: number;
   graze: number;
   scrapMul: number;
+  /** Score factor from the rift route. */
+  scoreMul: number;
+  /** Enemy bullet speed factor. */
+  shotMul: number;
+  /** Factor on DMG the ship takes. */
+  dmgIn: number;
+  /** Overdrive charge factor. */
+  odMul: number;
 }
 
 export interface Enemy {
@@ -183,6 +193,7 @@ export type Fx =
   | { k: "ring" }
   | { k: "od" }
   | { k: "revive" }
+  | { k: "repair" }
   | { k: "boss"; name: string }
   | { k: "bossDown" }
   | { k: "part"; x: number; y: number; z: number }
@@ -280,6 +291,15 @@ export interface World {
   run: RunStats;
   /** Second Wind used. */
   revived: boolean;
+  /** Academy ranks this run started with. */
+  perk: Perk;
+  /** The route this sector is flown on, or null. */
+  rift: RiftId | null;
+  /** Emergency Repair used this run. */
+  emsUsed: boolean;
+  /** Hunters sent so far this sector. */
+  hunted: number;
+  uid?: number;
 }
 
 export function lvW(w: World, id: WeaponId): number {
@@ -298,26 +318,32 @@ export function evolved(w: World, id: WeaponId): boolean {
   return w.evo.includes(id);
 }
 
-/** Stats from the build alone, so the hangar can use it on a Carry too. */
-export function calcStats(w: Pick<World, "ship" | "diff" | "modules" | "mods">): Stats {
+/** Stats from the build, the Academy ranks and the route, so the hangar can use it on a Carry too. */
+export function calcStats(w: Pick<World, "ship" | "diff" | "modules" | "mods"> & { perk?: Perk; rift?: RiftId | null }): Stats {
   const sh = shipDef(w.ship);
+  const p = (id: TalentId) => perkLv(w.perk, id);
+  const rf = riftDef(w.rift);
   const dm = diffMods(w.diff);
   const lvM = (id: ModuleId) => w.modules[id] ?? 0;
   const hasMod = (id: ModId) => w.mods.includes(id);
   const glass = hasMod("glass");
   return {
-    maxHp: Math.round((sh.hp + 10 * lvM("plating")) * dm.maxHp * (glass ? 0.7 : 1)),
-    armor: sh.armor + lvM("plating"),
+    maxHp: Math.round((sh.hp + 10 * lvM("plating") + 8 * p("hull")) * dm.maxHp * (glass ? 0.7 : 1)),
+    armor: sh.armor + lvM("plating") + p("armor"),
     shieldMax: sh.shield + 15 * lvM("barrier"),
-    crit: sh.crit + 0.05 * lvM("lens") + (hasMod("lucky") ? 0.08 : 0),
+    crit: sh.crit + 0.05 * lvM("lens") + (hasMod("lucky") ? 0.08 : 0) + 0.02 * p("crit"),
     critDmg: sh.critDmg + 0.15 * lvM("lens"),
-    dmg: (1 + 0.12 * lvM("reactor")) * (glass ? 1.4 : 1),
+    dmg: (1 + 0.12 * lvM("reactor") + 0.04 * p("dmg")) * (glass ? 1.4 : 1) * rf.dmgOut,
     cd: Math.pow(0.92, lvM("capacitor")),
     area: 1 + 0.12 * lvM("payload"),
     speed: 9.5 * sh.speed * (1 + 0.1 * lvM("thrusters")),
     magnet: 1.4 * (1 + 0.35 * lvM("magnet")),
     graze: 0.85 * (1 + 0.15 * lvM("thrusters")),
-    scrapMul: (1 + 0.08 * lvM("magnet")) * (hasMod("salvager") ? 1.4 : 1),
+    scrapMul: (1 + 0.08 * lvM("magnet") + 0.1 * p("salvage")) * (hasMod("salvager") ? 1.4 : 1) * rf.scrap,
+    scoreMul: rf.score,
+    shotMul: rf.shot,
+    dmgIn: rf.dmgIn,
+    odMul: rf.od,
   };
 }
 
@@ -346,6 +372,13 @@ export interface Carry {
   revived: boolean;
   run: RunStats;
   rng: number;
+  /** Academy ranks; old saves have none. */
+  perk?: Perk;
+  /** Route of the sector being flown (or just flown, in the hangar); old saves have none. */
+  rift?: RiftId | null;
+  emsUsed?: boolean;
+  /** Random id of this attempt, so its Flux is paid once. Old saves have none. */
+  uid?: number;
 }
 
 export function newCarry(mode: string, seed: number, ship: ShipId, diff: number): Carry {
@@ -423,6 +456,11 @@ export function newWorld(c: Carry): World {
     input: { dx: 0, dy: 0, tx: NaN, ty: NaN, od: false },
     run: { ...c.run },
     revived: c.revived,
+    perk: { ...c.perk },
+    rift: c.rift ?? null,
+    emsUsed: c.emsUsed ?? false,
+    hunted: 0,
+    uid: c.uid,
   };
   w.st = calcStats(w);
   w.hp = c.hp < 0 ? w.st.maxHp : Math.min(c.hp, w.st.maxHp);
@@ -449,6 +487,10 @@ export function carryOf(w: World): Carry {
     revived: w.revived,
     run: { ...w.run },
     rng: w.rng.s,
+    perk: { ...w.perk },
+    rift: w.rift,
+    emsUsed: w.emsUsed,
+    uid: w.uid,
   };
 }
 

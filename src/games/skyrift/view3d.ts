@@ -205,6 +205,7 @@ export class View {
         this.shake = Math.max(this.shake, 0.4);
         break;
       case "revive":
+      case "repair":
         this.pulses.ring(-w.x, w.y, 0.5, 0x5dff8a, 10, 0.8);
         S.burst(-w.x, w.y, 0, cl.setHex(0x5dff8a), 60, 10, 0.6, 0.8);
         break;
