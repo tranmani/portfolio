@@ -1,5 +1,5 @@
 /**
- * Rollbound's screens between fights: doors, rewards, the shop, the
+ * Rollbound's screens between fights: rewards, the shop, the
  * campfire, shrines, and the pickers they need (a die face, a hand, a kit,
  * a Peril level), plus the bag and foe info. Pictures are drawn in code.
  */
@@ -7,7 +7,6 @@ import { roundRect } from "../core/canvas";
 import { h, showPanel, toast, type Action, type Shell } from "../core/ui";
 import {
   BOSS_RULES,
-  BOSSES,
   CHARMS,
   HANDS,
   KITS,
@@ -15,18 +14,15 @@ import {
   MODS,
   PERIL_RULES,
   POTIONS,
-  ROOM_INFO,
   SHRINES,
   handById,
   modInfo,
   type HandId,
   type Intent,
-  type Room,
 } from "./content";
-import { ACTS } from "./content";
 import { actName, canTake, resolveMove, restHeal, potionSlots, baseRerolls, type Offer, type Pick, type Run } from "./logic";
 import { drawFace } from "./draw";
-import { INK, drawFoe } from "./foes";
+import { INK } from "./foes";
 import { journal, kitOpen } from "./feats";
 
 // ---- Pictures for buttons ----
@@ -146,40 +142,6 @@ const hammerIcon = (): string =>
     c.restore();
   });
 
-const ROOM_COLOR: Record<Room, string> = {
-  fight: "#ef5b6b",
-  elite: "#c0405a",
-  shop: "#f4c542",
-  rest: "#f07a3c",
-  shrine: "#9a7ad0",
-  boss: "#3a2a4a",
-};
-
-const ROOM_MARK: Record<Room, string> = { fight: "⚔", elite: "☠", shop: "$", rest: "♨", shrine: "✦", boss: "♛" };
-
-const doorIcon = (room: Room): string =>
-  icon(`d${room}`, (c, s) => {
-    c.strokeStyle = INK;
-    c.lineWidth = s * 0.05;
-    c.fillStyle = ROOM_COLOR[room];
-    c.beginPath();
-    c.moveTo(s * 0.2, s * 0.9);
-    c.lineTo(s * 0.2, s * 0.4);
-    c.arc(s / 2, s * 0.4, s * 0.3, Math.PI, 0);
-    c.lineTo(s * 0.8, s * 0.9);
-    c.closePath();
-    c.fill();
-    c.stroke();
-    mark(c, s, ROOM_MARK[room], room === "shop" ? INK : "#fff6dc");
-  });
-
-const bossIcon = (id: string): string =>
-  icon(`b${id}`, (c, s) => {
-    const b = BOSSES.find((x) => x.id === id) ?? BOSSES[0]!;
-    c.translate(s / 2, s * 0.92);
-    drawFoe(c, b.shape, b.color, s * 0.3, 0, 0);
-  });
-
 // ---- Text helpers ----
 
 const charm = (id: string) => CHARMS.find((x) => x.id === id);
@@ -240,27 +202,6 @@ function statLine(r: Run): HTMLElement {
 }
 
 // ---- The run's screens ----
-
-export function doorsPanel(sh: Shell, r: Run, onPick: (room: Room) => void, onBag: () => void, onMenu: () => void): void {
-  const boss = r.doors.includes("boss");
-  const bossDef = r.act < ACTS ? BOSSES[r.act % ACTS] : null;
-  showPanel(sh, {
-    kicker: `${actName(r)} · Floor ${r.room + 1} of 6${r.peril ? ` · Ascension ${r.peril}` : ""}`,
-    title: boss ? "Boss ahead" : "Choose your path",
-    body: [statLine(r), r.hunted ? h("p", { class: "rb-warn" }, "You are being hunted: your next battle is an elite.") : null],
-    actions: [
-      ...r.doors.map((d): Action => ({
-        label: d === "boss" && bossDef ? bossDef.name : ROOM_INFO[d].name,
-        sub: d === "boss" && bossDef ? `Boss passive: ${BOSS_RULES.find((x) => x.id === bossDef.boss)?.text ?? ""}` : d === "rest" ? `Heal ${Math.round(restHeal(r) * 100)}% HP, forge a face or train a hand.` : ROOM_INFO[d].text,
-        icon: d === "boss" && bossDef ? bossIcon(bossDef.id) : doorIcon(d),
-        primary: d === "boss",
-        onClick: () => onPick(d),
-      })),
-      { label: "Inventory", sub: "Dice, relics, Skill Books", onClick: onBag },
-      { label: "Menu", sub: "Your run is saved", onClick: onMenu },
-    ],
-  });
-}
 
 export function rewardPanel(sh: Shell, r: Run, onTake: (i: number) => void, onSkip: () => void, onBag: () => void): void {
   const title = r.won === "boss" ? "Boss slain!" : r.won === "elite" ? "Elite slain!" : "Victory!";

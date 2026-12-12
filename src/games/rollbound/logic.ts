@@ -4,6 +4,7 @@
  * and the tests can play whole runs without a browser.
  */
 import { Rand } from "../core/rng";
+import { LANES, makeMap, type MapNode } from "./map";
 import {
   ACTS,
   BOSSES,
@@ -16,6 +17,7 @@ import {
   MODS,
   POTIONS,
   ROOMS_PER_ACT,
+  ROOM_INFO,
   SHRINES,
   handById,
   type FoeDef,
@@ -103,7 +105,11 @@ export interface Run {
   potions: string[];
   tomes: { [k in HandId]?: number };
   phase: Phase;
-  doors: Room[];
+  /** This act's map, and the node the hero stands on (-1 before the first floor). */
+  map: MapNode[];
+  at: number;
+  /** Nodes walked on this act's map, oldest first. */
+  path?: number[];
   fight: Fight | null;
   offers: Offer[];
   shrine: string | null;
@@ -150,7 +156,8 @@ export function newRun(seed: number, kit: string, peril: number): Run {
     potions: [],
     tomes: {},
     phase: "doors",
-    doors: [],
+    map: [],
+    at: -1,
     fight: null,
     offers: [],
     shrine: null,
@@ -192,7 +199,7 @@ export function newRun(seed: number, kit: string, peril: number): Run {
   }
   if (peril >= 4) r.max -= 8;
   r.hp = r.max;
-  r.doors = doorsFor(r);
+  r.map = mapFor(r);
   return r;
 }
 
@@ -210,40 +217,54 @@ export const baseRerolls = (r: Run): number => 2 + (has(r, "spare") ? 1 : 0);
 export const loopOf = (r: Run): number => Math.floor(r.act / ACTS);
 export const actName = (r: Run): string => (r.act < ACTS || !r.endless ? `Act ${Math.min(r.act, ACTS - 1) + 1}` : `Endless ${r.act - ACTS + 1}`);
 
-// ---- Doors ----
+// ---- Map ----
 
-export function doorsFor(r: Run): Room[] {
-  return withRng(r, (g) => {
-    if (r.room >= ROOMS_PER_ACT - 1) return ["boss"];
-    if (r.room === 0) return ["fight", "shrine"];
-    const w: [Room, number][] = [
-      ["fight", 42],
-      ["elite", r.peril >= 5 ? 20 : 12],
-      ["shop", 15],
-      ["rest", 13],
-      ["shrine", 15],
-    ];
-    const out: Room[] = [];
-    const n = g.chance(0.6) ? 3 : 2;
-    for (let tries = 0; out.length < n && tries < 40; tries++) {
-      const k = g.weighted(w);
-      if (out.includes(k)) continue;
-      out.push(k);
+export const mapFor = (r: Run): MapNode[] => withRng(r, (g) => makeMap(g, ROOMS_PER_ACT, r.peril));
+
+const LEGACY_BOSS_ROOM = 5;
+
+/** Gives a save from before the map existed a map for its act. */
+export function ensureMap(r: Run): void {
+  if (Array.isArray(r.map) && r.map.length) return;
+  // Old saves had six rooms per act with the boss in room 5. A boss fight or an
+  // unclaimed boss reward moves to the new boss floor so it is not fought twice.
+  if (r.room === LEGACY_BOSS_ROOM) r.room = ROOMS_PER_ACT - 1;
+  // A separate generator, so upgrading a save mid-fight leaves the dice and crits it would have rolled.
+  r.map = makeMap(new Rand((r.seed ^ 0x5bd1e995) + r.act * 7919 + r.room), ROOMS_PER_ACT, r.peril);
+  r.at = -1;
+  r.path = [];
+  // A save made at the old door picker keeps the rooms it was offered on this floor.
+  const doors = (r as { doors?: unknown }).doors;
+  if (r.phase === "doors" && Array.isArray(doors)) {
+    const keep = doors.filter((d): d is Room => typeof d === "string" && d !== "boss" && d in ROOM_INFO);
+    const floor = r.map.filter((n) => n.r === r.room && n.room !== "boss");
+    // A floor with fewer rooms than the save offered gains rooms in free lanes.
+    for (let lane = 0; floor.length && floor.length < keep.length && lane < LANES; lane++) {
+      if (floor.some((n) => n.c === lane)) continue;
+      const node: MapNode = { r: r.room, c: lane, room: "fight", next: [...floor[0]!.next] };
+      r.map.push(node);
+      floor.push(node);
     }
-    if (!out.includes("fight")) out.unshift("fight");
-    if (out.length > 3) out.pop();
-    // The last pick before a boss always offers a way to get ready.
-    if (r.room === ROOMS_PER_ACT - 2 && !out.includes("rest") && !out.includes("shop")) {
-      let i = out.length - 1;
-      while (i >= 0 && out[i] === "fight") i--;
-      out[i < 0 ? out.length : i] = g.chance(0.5) ? "rest" : "shop";
-    }
-    return out;
-  });
+    floor.sort((a, b) => a.c - b.c);
+    if (keep.length) floor.forEach((n, k) => (n.room = keep[k % keep.length]!));
+  }
+  delete (r as { doors?: unknown }).doors;
 }
 
-export function enter(r: Run, room: Room): void {
-  if (r.phase !== "doors" || !r.doors.includes(room)) return;
+/** The map nodes the hero can walk to now. */
+export function nextNodes(r: Run): number[] {
+  if (r.phase !== "doors") return [];
+  const here = r.map[r.at];
+  if (here && here.r === r.room - 1) return here.next;
+  // Start of an act (or an old save): any room on this floor.
+  return r.map.flatMap((n, i) => (n.r === Math.min(r.room, ROOMS_PER_ACT - 1) ? [i] : []));
+}
+
+export function enter(r: Run, node: number): void {
+  if (!nextNodes(r).includes(node)) return;
+  r.at = node;
+  (r.path ??= []).push(node);
+  let room = r.map[node]!.room;
   r.floors++;
   r.won = null;
   if (r.hunted && room === "fight") room = "elite";
@@ -266,6 +287,7 @@ export function moveOn(r: Run): void {
   if (r.room >= ROOMS_PER_ACT) {
     r.room = 0;
     r.act++;
+    r.at = -1;
   }
   r.offers = [];
   r.shrine = null;
@@ -276,7 +298,10 @@ export function moveOn(r: Run): void {
     return;
   }
   r.phase = "doors";
-  r.doors = doorsFor(r);
+  if (r.room === 0) {
+    r.map = mapFor(r);
+    r.path = [];
+  }
 }
 
 /** Passes on a reward. */
@@ -960,5 +985,8 @@ export function goEndless(r: Run): void {
   if (r.phase !== "won") return;
   r.endless = true;
   r.phase = "doors";
-  r.doors = doorsFor(r);
+  r.room = 0;
+  r.at = -1;
+  r.map = mapFor(r);
+  r.path = [];
 }

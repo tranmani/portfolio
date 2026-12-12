@@ -3,7 +3,7 @@
  * rerolls the rest, and takes simple choices between fights. It is not
  * clever, so its win rate is a floor for how hard the game is.
  */
-import { newRun, enter, strike, reroll, bestScore, faceOf, take, rest, shrine, skip, moveOn, canTake, usePotion, type Run, type Ev } from "../src/games/rollbound/logic";
+import { newRun, enter, nextNodes, strike, reroll, bestScore, faceOf, take, rest, shrine, skip, moveOn, canTake, usePotion, type Run, type Ev } from "../src/games/rollbound/logic";
 
 function fightTurn(r: Run): void {
   const f = r.fight!;
@@ -48,9 +48,10 @@ export function playOn(r: Run, limit = 4000): Run {
   for (let step = 0; step < limit; step++) {
     if (r.phase === "dead" || r.phase === "won") break;
     if (r.phase === "doors") {
-      const d = r.doors;
+      const ids = nextNodes(r);
+      const d = ids.map((i) => r.map[i]!.room);
       const pick = (r.hp < r.max * 0.5 && d.includes("rest")) ? "rest" : r.gold >= 60 && d.includes("shop") ? "shop" : d.includes("fight") ? "fight" : d[0]!;
-      enter(r, pick);
+      enter(r, ids[d.indexOf(pick)]!);
     } else if (r.phase === "fight") fightTurn(r);
     else if (r.phase === "reward") {
       spend(r);

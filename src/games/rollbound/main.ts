@@ -7,16 +7,16 @@ import { tone, chime, noise } from "../core/audio";
 import { best, type Result } from "../core/scores";
 import { forControl, pointer } from "../core/input";
 import { shell, boot, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, recordRun, renderPageBoards, toast, focusStage, type EndOpts, type Mode } from "../core/ui";
-import { ACTS, KITS, handById, modInfo, type HandId, type Room } from "./content";
-import { bestScore, faceOf, intentOf, enter, goEndless, moveOn, newRun, reroll, rest, shrine, skip, strike, take, toggleHold, usePotion, actName, type Ev, type Pick, type Run } from "./logic";
+import { ACTS, KITS, ROOM_INFO, ROOMS_PER_ACT, handById, modInfo, type HandId } from "./content";
+import { bestScore, faceOf, intentOf, enter, ensureMap, nextNodes, goEndless, moveOn, newRun, reroll, rest, shrine, skip, strike, take, toggleHold, usePotion, actName, type Ev, type Pick, type Run } from "./logic";
 import { A, draw, hitTest, layout, resetAnim, tick } from "./draw";
+import { M, mapHit, resetMap, roomText, stepMap } from "./mapdraw";
 import { feed, owe } from "./feed";
 import { later } from "./vfx";
 import { journal, perilOpen, kitOpen } from "./feats";
 import {
   bagPanel,
   charmToast,
-  doorsPanel,
   facePicker,
   foePanel,
   handPicker,
@@ -70,9 +70,17 @@ let busy = false;
 const loop = new Loop(
   (dt) => {
     busy = tick(dt, run) && live && !panelOpen(sh);
+    // The walk waits while a panel (pause, bag) covers the map.
+    if (live && !panelOpen(sh) && stepMap(dt) && M.walk) {
+      const to = M.walk.to;
+      M.walk = null;
+      enterNode(to);
+    }
   },
   () => {
     draw(view.ctx, run);
+    // Room buttons leave the tab order while Pause or the bag covers the map.
+    if (roomKeys && panelOpen(sh)) roomButtons();
     return busy;
   },
 );
@@ -80,6 +88,7 @@ function kick(): void {
   busy = true;
   loop.wake();
   say();
+  roomButtons();
 }
 
 // The canvas is silent to screen readers, so the fight state is also read out here.
@@ -89,8 +98,88 @@ sr.setAttribute("role", "status");
 sr.setAttribute("aria-live", "polite");
 sh.stage.append(sr);
 
+// The map is drawn on the canvas, so screen readers get real buttons for the rooms in reach.
+const roomList = document.createElement("div");
+roomList.className = "gx-sr";
+roomList.setAttribute("role", "group");
+roomList.setAttribute("aria-label", "Rooms you can reach");
+sh.stage.append(roomList);
+let roomKeys = "";
+/** One name per room, shared by the room buttons and the map reader: "floor 3 Battle 2". */
+function nodeLabel(r: Run, i: number): string {
+  const n = r.map[i]!;
+  const row = r.map.filter((m) => m.r === n.r).sort((a, z) => a.c - z.c);
+  return `floor ${n.r + 1} ${ROOM_INFO[n.room].name}${row.length > 1 ? ` ${row.indexOf(n) + 1}` : ""}`;
+}
+
+/** The rooms a path leads on to, two floors deep, so routes can be told apart without the drawing. */
+function routeText(r: Run, i: number): string {
+  const name = (n: number) => nodeLabel(r, n);
+  const next = r.map[i]!.next;
+  if (!next.length) return "";
+  const parts = next.map((n) => {
+    const after = [...new Set(r.map[n]!.next.map(name))];
+    return after.length && r.map[n]!.room !== "boss" ? `${name(n)}, then ${after.join(" or ")}` : name(n);
+  });
+  return `Leads to ${parts.join("; or ")}.`;
+}
+function roomButtons(): void {
+  const r = run;
+  const reach = r && live && r.phase === "doors" && !M.walk && !panelOpen(sh) ? nextNodes(r) : [];
+  const keys = reach.map((i) => `${i}:${r!.map[i]!.room}:${r!.hunted}`).join(",");
+  if (keys === roomKeys) return;
+  roomKeys = keys;
+  roomList.replaceChildren(
+    ...reach.map((i, k) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      const [, body] = roomText(r!, r!.map[i]!, true);
+      b.textContent = `Path ${k + 1} of ${reach.length}: ${nodeLabel(r!, i)}. ${body} ${routeText(r!, i)}`;
+      b.addEventListener("click", () => walkTo(i));
+      // Held Enter stays used until release, as with the map shortcut.
+      // Space activates a button on release, so only Enter needs the guard.
+      b.addEventListener("keydown", (e) => {
+        if (e.code === "Enter") strikeKey = e.code;
+      });
+      // Focus shows on the canvas map which room Enter will take.
+      b.addEventListener("focus", () => pick(i));
+      return b;
+    }),
+  );
+  reader.hidden = !reach.length;
+}
+
+/** A button that reads out the whole act: every room, floor by floor, and where it leads. */
+const reader = mapReader();
+function mapReader(): HTMLButtonElement {
+  const b = document.createElement("button");
+  b.type = "button";
+  // Hidden until it has keyboard focus, then shown over the map so focus is never lost.
+  b.className = "rb-reader";
+  b.hidden = true;
+  b.textContent = "Read the whole map";
+  sh.stage.append(b);
+  b.addEventListener("click", () => {
+    const r = run;
+    if (!r) return;
+    const label = (i: number) => nodeLabel(r, i);
+    const order = r.map.map((_, i) => i).sort((a, z) => r.map[a]!.r - r.map[z]!.r || r.map[a]!.c - r.map[z]!.c);
+    const lines = order
+      .filter((i) => r.map[i]!.r >= Math.min(r.room, ROOMS_PER_ACT - 1))
+      .map((i) => `${label(i)}${r.map[i]!.next.length ? ` leads to ${r.map[i]!.next.map(label).join(" or ")}` : ""}.`);
+    sr.textContent = `Map of ${actName(r)}. ${lines.join(" ")}`;
+  });
+  return b;
+}
+
 function say(): void {
   const r = run;
+  if (r && live && r.phase === "doors") {
+    const opts = nextNodes(r).map((i, k) => `${k + 1} ${ROOM_INFO[r.map[i]!.room].name}`).join(", ");
+    const text = `Map, ${actName(r)}, floor ${r.room + 1}. HP ${r.hp} of ${r.max}, ${r.gold} gold. Rooms you can reach: ${opts}. Press a number to pick, Enter to go.`;
+    if (sr.textContent !== text) sr.textContent = text;
+    return;
+  }
   const f = r?.fight;
   if (!r || !f || r.phase !== "fight" || !live) return;
   // Under the Fog rule the faces still show; the foe info explains they do nothing.
@@ -135,6 +224,7 @@ function savedRun(id: string): Saved | null {
   if (!s || !s.run || s.run.v !== 1 || !Array.isArray(s.run.dice) || !s.run.dice.length) return null;
   if (s.mode === "daily" && !dailyStillOpen(s.date)) return null;
   if (s.run.phase === "dead") return null;
+  ensureMap(s.run);
   return s;
 }
 
@@ -149,6 +239,7 @@ function begin(m: Mode, r: Run): void {
   shownFight = null;
   recorded = null;
   resetAnim();
+  resetMap();
   relayout();
   persist();
   sync();
@@ -188,6 +279,7 @@ function resume(s: Saved): void {
   shownFight = null;
   recorded = null;
   resetAnim();
+  resetMap();
   relayout();
   sync();
   focusStage(sh);
@@ -213,13 +305,16 @@ function sync(): void {
     kick();
     return;
   }
+  if (r.phase === "doors") {
+    hidePanel(sh);
+    setLive(true);
+    const reach = nextNodes(r);
+    if (!reach.includes(M.sel)) M.sel = reach.length === 1 ? reach[0]! : -1;
+    kick();
+    return;
+  }
   setLive(false);
-  if (r.phase === "doors")
-    doorsPanel(sh, r, pickDoor, bag, () => {
-      persist();
-      showMenu();
-    });
-  else if (r.phase === "reward")
+  if (r.phase === "reward")
     rewardPanel(sh, r, (i) => takeOffer(i), () => {
       skip(r);
       after();
@@ -272,12 +367,43 @@ function bag(): void {
   if (run) bagPanel(sh, run, back);
 }
 
-function pickDoor(room: Room): void {
+/** Map tap: the first tap selects a room, a second tap (or Go) walks there. */
+function mapTap(i: number): void {
   const r = run;
-  if (!r) return;
-  enter(r, room);
+  if (!r || M.walk) return;
+  if (M.sel === i && nextNodes(r).includes(i)) return walkTo(i);
+  pick(i);
+}
+
+/** Selects a room without entering it (keyboard browsing, first tap). */
+function pick(i: number): void {
+  const r = run;
+  if (!r || M.walk) return;
+  M.sel = i;
+  M.pop = 0.25;
+  tone(nextNodes(r).includes(i) ? 560 : 300, 0.05, { type: "triangle", vol: 0.12 });
+  say();
+  kick();
+}
+
+function walkTo(i: number): void {
+  const r = run;
+  if (!r || M.walk || !live || panelOpen(sh) || r.phase !== "doors" || !nextNodes(r).includes(i)) return;
+  M.sel = i;
+  M.walk = { to: i, k: 0 };
+  tone(330, 0.08, { type: "triangle", vol: 0.15 });
+  tone(440, 0.08, { type: "triangle", vol: 0.12 });
+  kick();
+}
+
+function enterNode(i: number): void {
+  const r = run;
+  if (!r || !live) return;
+  const room = r.map[i]?.room;
+  enter(r, i);
+  resetMap();
   if (room === "boss") noise(0.6, 0.25, 400);
-  else tone(330, 0.08, { type: "triangle", vol: 0.15 });
+  else chime(392, 2, 0.06);
   after();
 }
 
@@ -422,7 +548,7 @@ const setLive = bindPause(sh, () => {
   });
 });
 onLeave(() => {
-  if (live && !panelOpen(sh) && run?.phase === "fight") sh.pause.click();
+  if (live && !panelOpen(sh) && (run?.phase === "fight" || run?.phase === "doors")) sh.pause.click();
 });
 
 setInterval(() => {
@@ -573,6 +699,13 @@ pointer(sh.canvas, {
   move: () => {},
   up: (x, y) => {
     const r = run;
+    if (r && live && r.phase === "doors" && !panelOpen(sh) && !M.walk) {
+      const m = mapHit(r, x, y);
+      if (m?.k === "node") mapTap(m.i);
+      else if (m?.k === "go" && M.sel >= 0) walkTo(M.sel);
+      else if (m?.k === "stats") bagPanel(sh, r, back);
+      return;
+    }
     if (!r || !canAct()) return;
     const t = hitTest(r, x, y);
     if (!t) return;
@@ -631,7 +764,25 @@ window.addEventListener("keydown", (e) => {
   if (forControl(e)) return;
   if (panelOpen(sh)) return;
   if (e.code === "Space" || e.code === "Enter") e.preventDefault();
+  if (run.phase === "doors" && e.code.startsWith("Arrow")) e.preventDefault();
   if (e.repeat) return;
+  if (run.phase === "doors") {
+    const reach = nextNodes(run);
+    const n = /^(?:Digit|Numpad)([1-9])$/.exec(e.code);
+    const k = reach.indexOf(M.sel);
+    const arrow = /^Arrow(Right|Up|Left|Down)$/.exec(e.code);
+    const fwd = arrow?.[1] === "Right" || arrow?.[1] === "Up";
+    if (!reach.length) return;
+    if (n && reach[Number(n[1]) - 1] !== undefined) pick(reach[Number(n[1]) - 1]!);
+    else if (arrow) pick(reach[k < 0 ? (fwd ? 0 : reach.length - 1) : (k + (fwd ? 1 : reach.length - 1)) % reach.length]!);
+    else if (e.code === "Space" || e.code === "Enter") {
+      // The key is swallowed until release, so a held Enter cannot also press the next room's first button.
+      strikeKey = e.code;
+      walkTo(M.sel >= 0 ? M.sel : reach.length === 1 ? reach[0]! : -1);
+    }
+    else if (e.code === "KeyB") bagPanel(sh, run, back);
+    return;
+  }
   const d = /^(?:Digit|Numpad)([1-6])$/.exec(e.code);
   if (d) hold1(Number(d[1]) - 1);
   else if (e.code === "KeyR") doReroll();

@@ -8,8 +8,9 @@ import { hardenWall, heatHearts } from "../src/games/brickwild/heat";
 import { gridFor, makeStage } from "../src/games/brickwild/levels";
 import { newRun } from "../src/games/deepwell/logic";
 import { newWorld, step as simStep } from "../src/games/lantern-night/sim";
-import { bestScore as rbBestScore, enter as rbEnter, newRun as rbNewRun, reroll as rbReroll, toggleHold as rbToggleHold, type Run as RbRun } from "../src/games/rollbound/logic";
+import { bestScore as rbBestScore, enter as rbEnter, ensureMap as rbEnsureMap, nextNodes as rbNext, newRun as rbNewRun, reroll as rbReroll, toggleHold as rbToggleHold, type Run as RbRun } from "../src/games/rollbound/logic";
 import { playOn, playRun } from "./rollbound-bot";
+import { makeMap } from "../src/games/rollbound/map";
 
 /**
  * The game rules are plain functions, so the promises the games make
@@ -156,7 +157,7 @@ describe("Lantern Night simulation", () => {
 describe("Rollbound", () => {
   const fightRun = (seed: number) => {
     const r = rbNewRun(seed, "wanderer", 0);
-    rbEnter(r, r.doors.includes("fight") ? "fight" : r.doors[0]!);
+    rbEnter(r, rbNext(r)[0]!);
     expect(r.phase).toBe("fight");
     return r;
   };
@@ -197,12 +198,80 @@ describe("Rollbound", () => {
 
   it("resumes a saved run exactly where it left off", () => {
     const a = rbNewRun(99, "wanderer", 0);
-    for (let i = 0; i < 3 && a.phase === "doors"; i++) rbEnter(a, a.doors[0]!);
+    for (let i = 0; i < 3 && a.phase === "doors"; i++) rbEnter(a, rbNext(a)[0]!);
     const b = JSON.parse(JSON.stringify(a)) as RbRun;
     playOn(a);
     playOn(b);
     expect(b.score).toBe(a.score);
     expect(b.phase).toBe(a.phase);
+  });
+
+  it("builds act maps whose every room leads on to the boss", () => {
+    for (let s = 1; s <= 60; s++) {
+      const r = rbNewRun(s * 131, "wanderer", s % 11);
+      const m = r.map;
+      const boss = m.findIndex((n) => n.room === "boss");
+      expect(boss).toBe(m.length - 1);
+      expect(rbNext(r).length).toBeGreaterThanOrEqual(2);
+      for (const n of m) {
+        if (n.room === "boss") continue;
+        expect(n.next.length).toBeGreaterThan(0);
+        for (const k of n.next) expect(m[k]!.r).toBe(n.r + 1);
+      }
+      expect(m.filter((n) => n.r === 0).every((n) => n.room === "fight")).toBe(true);
+      expect(m.some((n) => n.room === "elite")).toBe(true);
+      expect(m.some((n) => n.room === "shop")).toBe(true);
+    }
+  });
+
+  it("keeps the elite, shop and campfire rules on every map", () => {
+    for (let s = 1; s <= 3000; s++) {
+      const peril = s % 11;
+      const m = makeMap(new Rand(s), 7, peril);
+      expect(m.some((n) => n.room === "elite")).toBe(true);
+      expect(m.some((n) => n.room === "shop")).toBe(true);
+      expect(m.some((n) => n.r === 5 && n.room === "rest")).toBe(true);
+      for (const n of m)
+        for (const k of n.next)
+          if (n.room === "shop" || n.room === "elite") expect(m[k]!.room).not.toBe(n.room);
+    }
+  });
+
+  it("moves an old save's boss room onto the new boss floor", () => {
+    const r = rbNewRun(9, "wanderer", 0);
+    const old = r as unknown as { map?: unknown; room: number };
+    delete old.map;
+    old.room = 5;
+    rbEnsureMap(r);
+    expect(r.room).toBe(6);
+    expect(rbNext(r).map((i) => r.map[i]!.room)).toEqual(["boss"]);
+  });
+
+  it("keeps every door an old save offered", () => {
+    const r = rbNewRun(1, "wanderer", 0);
+    const old = r as unknown as { map?: unknown; room: number; doors?: string[] };
+    delete old.map;
+    old.room = 2;
+    old.doors = ["fight", "rest", "elite", "shop", "shrine"];
+    rbEnsureMap(r);
+    const offered = rbNext(r).map((i) => r.map[i]!.room).sort();
+    expect(offered).toEqual(["elite", "fight", "rest", "shop", "shrine"]);
+    for (const i of rbNext(r)) expect(r.map[i]!.next.length).toBeGreaterThan(0);
+  });
+
+  it("walks the map one connected room per floor", () => {
+    const r = rbNewRun(5, "wanderer", 0);
+    const first = rbNext(r)[0]!;
+    rbEnter(r, first);
+    expect(r.at).toBe(first);
+    const wrong = r.map.findIndex((n, i) => n.r === 1 && !r.map[first]!.next.includes(i));
+    for (let i = 0; i < 300 && r.phase !== "doors" && r.phase !== "dead"; i++) playOn(r, 1);
+    expect(r.phase).toBe("doors");
+    expect(rbNext(r)).toEqual(r.map[first]!.next);
+    if (wrong >= 0) {
+      rbEnter(r, wrong);
+      expect(r.at).toBe(first);
+    }
   });
 
   it("can be won, and Peril makes it harder", () => {

@@ -201,8 +201,8 @@ export const ROOM_INFO: Record<Room, { name: string; text: string }> = {
   boss: { name: "Boss", text: "The guardian of this act." },
 };
 
-/** Rooms per act: five picks through doors, then the boss. */
-export const ROOMS_PER_ACT = 6;
+/** Floors per act on the map: six picks, then the boss. */
+export const ROOMS_PER_ACT = 7;
 export const ACTS = 3;
 
 export const PERIL_RULES = [

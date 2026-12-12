@@ -7,11 +7,13 @@
 import { Fx, glowSprite } from "../core/fx";
 import { roundRect, type View } from "../core/canvas";
 import { CHARMS, POTIONS, handById, modInfo, type Intent } from "./content";
-import { bestScore, intentOf, potionSlots, actName, type Ev, type Run } from "./logic";
+import { bestScore, intentOf, potionSlots, actName, type Run } from "./logic";
 import { INK, drawFoe, foeShadow, foeTop, shade, softFill } from "./foes";
 import { drawHero } from "./hero";
 import { ambient, backdrop, type Area } from "./scene";
 import { calm, clearVfx, drawBanners, drawWorldVfx, stepVfx, vfxBusy } from "./vfx";
+import { drawMap } from "./mapdraw";
+import { ROOMS_PER_ACT } from "./content";
 
 /** The HP a bar shows: the rules' value plus whatever has not landed yet. */
 /** HP a bar shows: the held value while a hit is still on its way, else the rules value. */
@@ -169,7 +171,7 @@ export function tick(dt: number, r: Run | null): boolean {
   }
   A.blink = Math.max(0, A.blink - dt);
   // A fight on screen keeps idling (breathing foe, blinking eyes) at full rate.
-  return !!r && (r.phase === "fight" || (A.die > 0 && A.die < 1) || (A.heroDie > 0 && A.heroDie < 1) || fx.busy || vfxBusy());
+  return !!r && (r.phase === "fight" || r.phase === "doors" || (A.die > 0 && A.die < 1) || (A.heroDie > 0 && A.heroDie < 1) || fx.busy || vfxBusy());
 }
 
 export function dieRect(i: number, n: number): [number, number, number] {
@@ -355,7 +357,7 @@ function hud(c: CanvasRenderingContext2D, r: Run): void {
   const lastCharm = charmRect(Math.max(r.charms.length, 1) - 1, r.charms.length);
   const left = lastCharm[0] + lastCharm[2] + 4;
   const right = potionRect(0)[0] - 6;
-  text(c, `${actName(r)} · ${r.room + 1}/6`, (left + right) / 2, 49, right - left < 100 ? 10 : 11, "#b9ad94", "center", 700);
+  text(c, `${actName(r)} · ${Math.min(r.room + 1, ROOMS_PER_ACT)}/${ROOMS_PER_ACT}`, (left + right) / 2, 49, right - left < 100 ? 10 : 11, "#b9ad94", "center", 700);
   // Charms on the left, potions on the right.
   r.charms.forEach((id, i) => {
     const ch = CHARMS.find((x) => x.id === id);
@@ -853,6 +855,7 @@ export function draw(c: CanvasRenderingContext2D, r: Run | null): void {
     heroBlock(c, r);
     foeBlock(c, r);
   }
+  if (r.phase === "doors" && !onStage) drawMap(c, r);
   drawWorldVfx(c, L.w, L.h);
   hud(c, r);
   // The tray stays up (frozen) through a finishing swing so the orbs fly from real dice.
