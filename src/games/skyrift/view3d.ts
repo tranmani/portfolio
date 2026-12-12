@@ -42,12 +42,6 @@ const cl = new THREE.Color();
 const WHITE = new THREE.Color(3, 3, 3);
 const GOLD = new THREE.Color(1.5, 1.15, 0.45);
 const PLAIN = new THREE.Color(1, 1, 1);
-/** Depth and opacity of each ring that draws the Lock-on tube. */
-const LOCK_RINGS: [number, number][] = [
-  [14, 0.4],
-  [32, 0.26],
-  [56, 0.16],
-];
 
 function put(m: THREE.InstancedMesh, i: number, x: number, y: number, z: number, rx: number, ry: number, rz: number, s: number, sy = s, sz = s): void {
   pv.set(-x, y, z);
@@ -86,8 +80,7 @@ export class View {
   private bossParts: THREE.Mesh[] = [];
   private bossId = "";
   private warp: THREE.Mesh;
-  /** The Lock-on tube, as rings at several depths, and a diamond on each locked target. */
-  private lockRings: THREE.Mesh[] = [];
+  /** A diamond on each locked target. */
   private marks: THREE.InstancedMesh;
   private shield: THREE.Mesh;
   readonly sparks = new Particles();
@@ -132,13 +125,6 @@ export class View {
     this.warp = new THREE.Mesh(new THREE.TorusGeometry(7, 0.35, 8, 48), glow(0x7ef3ff, 0.9));
     this.warp.visible = false;
     scene.add(this.warp);
-    const ringGeo = new THREE.TorusGeometry(1, 0.035, 6, 64);
-    for (const [z, o] of LOCK_RINGS) {
-      const m = new THREE.Mesh(ringGeo, glow(0x9ff3ff, o));
-      m.position.z = z;
-      scene.add(m);
-      this.lockRings.push(m);
-    }
     this.marks = inst(new THREE.TorusGeometry(1, 0.07, 4, 4), glow(0xffa54a, 0.9), 48, scene);
     scene.add(this.sparks.points);
     this.pulses = new Pulses(scene);
@@ -509,18 +495,10 @@ export class View {
   }
 
   private drawLock(w: World, live: boolean): void {
-    // Only a loadout with a Lock-on weapon gets the tube and the diamonds.
+    // Only a loadout with a Lock-on weapon gets the diamonds. The Lock-on zone itself is not
+    // drawn (rings in front of the ship looked odd); the diamonds show what is locked.
     const on = live && (w.phase === "fly" || w.phase === "clear") && usesLock(w.weapons);
-    for (const m of this.lockRings) m.visible = on;
     if (!on) return done(this.marks, 0);
-    // Lock-on is a tube straight ahead of the ship. Rings at a few depths show it in perspective;
-    // the diamonds are the exact answer.
-    const r = w.st.lock;
-    for (const m of this.lockRings) {
-      m.position.x = -w.x;
-      m.position.y = w.y;
-      m.scale.set(r, r, r);
-    }
     const spin = performance.now() / 700;
     let n = 0;
     const list = locked(w);

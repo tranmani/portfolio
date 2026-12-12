@@ -66,7 +66,7 @@ export interface WeaponDef {
 
 export const WEAPONS: readonly WeaponDef[] = [
   { id: "pulse", name: "Pulse Cannon", text: "Rapid twin shots straight ahead. Levels add DMG, fire rate and shots.", pair: "capacitor", evo: "Storm Pulse", evoText: "Five shots that pierce two enemies each." },
-  { id: "seeker", name: "Seeker Missiles", text: "Homing missiles for foes inside your Lock-on ring. They explode on impact (area DMG).", pair: "payload", evo: "Swarm Rack", evoText: "Twice the missiles and a wider blast." },
+  { id: "seeker", name: "Seeker Missiles", text: "Homing missiles for foes lined up ahead of you. They explode on impact (area DMG).", pair: "payload", evo: "Swarm Rack", evoText: "Twice the missiles and a wider blast." },
   { id: "rail", name: "Rail Lance", text: "A charged beam that pierces every enemy in its line.", pair: "lens", evo: "Sunspear", evoText: "Always crits, twice as wide, fires 30% faster." },
   { id: "aegis", name: "Aegis Orbs", text: "Orbs circle your ship, destroy enemy bullets and hit anything close.", pair: "plating", evo: "Mirror Halo", evoText: "Six orbs. Bullets they catch fly back at enemies." },
   { id: "arc", name: "Arc Coil", text: "Lightning that chains from enemy to enemy.", pair: "reactor", evo: "Tempest", evoText: "Chains to 10 targets and stuns them briefly." },

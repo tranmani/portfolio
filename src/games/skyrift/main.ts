@@ -237,11 +237,11 @@ function fly(c: Carry): void {
   hud.reset(w);
   const fresh = journal.stat("runs") < 3;
   const steer = matchMedia("(pointer: coarse)").matches ? "Drag anywhere to fly" : "WASD, arrows or drag to fly";
-  // The second lesson: homing guns only lock onto foes inside the ring ahead of the ship.
+  // The second lesson: homing guns only lock onto foes lined up ahead of the ship.
   hud.hint = c.sector === 1 && fresh ? steer : "";
   // The Lock-on lesson comes with the first homing weapon, once per page visit (after the steering hint in sector 1).
   const teach = fresh && !hud.taught && usesLock(c.weapons);
-  hud.lesson = "Line up: guns lock onto foes inside your ring";
+  hud.lesson = "Line up: guns lock onto foes right ahead of you";
   hud.lessonT = teach ? 7 : 0;
   const b = biomeOf(c.sector);
   const rf = c.rift ? riftDef(c.rift) : null;
