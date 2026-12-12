@@ -1,7 +1,8 @@
-import { getBoard, findEntry, rename, submit, playerName, addStats, type Result } from "./scores";
+import { getBoard, findEntry, rename, submit, playerName, cleanName, addStats, type Result } from "./scores";
+import { autoPost, fetchWorld, online, postWorld, setAutoPost, setWorldName, worldBoard, worldName, type Posted, type WorldBoard } from "./online";
 import { settings, setSettings, load, save, remove } from "./store";
 import { unlock, chime } from "./audio";
-import { preloadEach, shortNum } from "./canvas";
+import { artImg, preloadEach, shortNum } from "./canvas";
 import { todayKey } from "./rng";
 
 /**
@@ -289,7 +290,7 @@ function button(a: Action): HTMLButtonElement {
   if (a.sub) b.append(h("small", null, a.sub));
   if (a.icon) {
     b.classList.add("gx-has-ico");
-    b.prepend(h("img", { class: "gx-ico", src: a.icon, alt: "", width: "48", height: "48", decoding: "async" }));
+    b.prepend(artImg(h("img", { class: "gx-ico", alt: "", width: "48", height: "48", decoding: "async" }), a.icon));
   }
   if (a.disabled) b.disabled = true;
   b.addEventListener("click", () => {
@@ -393,6 +394,36 @@ export function boardTable(game: string, mode: string, highlight: number | null 
   );
 }
 
+/** The world top 20, with the player's own place under it when they are further down. */
+export function worldTable(w: WorldBoard | null): HTMLElement {
+  if (!w) return h("p", { class: "gx-empty" }, "The world board is out of reach right now. Your scores still count on this device.");
+  if (!w.top.length) return h("p", { class: "gx-empty" }, "No world scores yet. The first one is yours.");
+  const row = (rank: number, name: string, score: number, me: boolean, detail?: string) =>
+    h(
+      "tr",
+      me ? { class: "gx-me" } : null,
+      h("td", null, String(rank)),
+      h("td", null, h("span", { class: "gx-nm" }, name), detail ? h("small", null, detail) : null),
+      h("td", null, shortNum(score)),
+    );
+  const rows = w.top.map((e, i) => row(i + 1, e.name, e.score, !!e.me, e.detail));
+  if (w.me && w.me.rank > w.top.length) rows.push(row(w.me.rank, "You", w.me.score, true));
+  return h(
+    "table",
+    { class: "gx-board" },
+    h("caption", null, `${w.total.toLocaleString("en")} ${w.total === 1 ? "player" : "players"}`),
+    h("thead", null, h("tr", null, h("th", { scope: "col" }, "#"), h("th", { scope: "col" }, "Player"), h("th", { scope: "col" }, "Score"))),
+    h("tbody", null, ...rows),
+  );
+}
+
+/** A world table that fills in when the server answers. */
+function worldHost(game: string, mode: string, fresh = false): HTMLElement {
+  const host = h("div", { class: "gx-world", "aria-live": "polite" }, h("p", { class: "gx-empty" }, "Loading the world board..."));
+  void fetchWorld(game, worldBoard(mode), fresh).then((w) => host.replaceChildren(worldTable(w)));
+  return host;
+}
+
 export interface Mode {
   id: string;
   label: string;
@@ -400,7 +431,7 @@ export interface Mode {
 }
 
 /** Fills the leaderboards section under the stage, one table per mode. */
-export function renderPageBoards(game: string, modes: readonly Mode[]): void {
+export function renderPageBoards(game: string, modes: readonly Mode[], fresh = false): void {
   const host = document.getElementById("gx-boards");
   if (!host) return;
   shownBoards = { game, modes, day: todayKey() };
@@ -411,10 +442,20 @@ export function renderPageBoards(game: string, modes: readonly Mode[]): void {
         "div",
         { class: "gx-board-card" },
         h("h3", null, m.label, m.id === "daily" ? h("small", null, " today") : null),
+        ...(online() ? [h("h4", null, "World"), worldHost(game, m.id, fresh), h("h4", null, "This device")] : []),
         boardTable(game, m.id),
       ),
     ),
+    ...(online() ? [autoPostToggle()] : []),
   );
+}
+
+/** The auto-post setting, also under the boards, so it can be turned off before the next run starts. */
+function autoPostToggle(): HTMLElement {
+  const box = h("input", { type: "checkbox", "data-autopost": "" });
+  box.checked = autoPost();
+  box.addEventListener("change", () => setAutoPost(box.checked));
+  return h("label", { class: "gx-check gx-auto-post" }, box, h("span", null, worldName() ? `Post my scores to the world boards as ${worldName()}` : "Post my scores to the world boards (pick a nickname after a run)"));
 }
 
 let shownBoards: { game: string; modes: readonly Mode[]; day: string } | null = null;
@@ -457,8 +498,12 @@ export interface EndOpts {
  * moment a run ends, so closing the tab during a death animation keeps the score.
  */
 export function recordRun(sh: Shell, o: Pick<EndOpts, "mode" | "score" | "detail" | "seconds" | "started">): Result {
-  const res = submit(sh.game, o.mode.id, o.score, o.detail, o.started ?? new Date());
+  const when = o.started ?? new Date();
+  const res = submit(sh.game, o.mode.id, o.score, o.detail, when);
   addStats(sh.game, o.seconds);
+  // Only a player who picked a public nickname and asked for it posts on their own; see endRun().
+  const alias = worldName();
+  if (alias && autoPost()) res.posted = postWorld(sh.game, worldBoard(o.mode.id, when), o.score, alias, o.detail);
   return res;
 }
 
@@ -472,12 +517,13 @@ export function endRun(sh: Shell, o: EndOpts): Result {
     h("p", { class: "gx-big" }, shortNum(o.score)),
     res.record ? h("p", { class: "gx-flag" }, "New best!") : res.rank != null ? h("p", { class: "gx-flag" }, `Number ${res.rank + 1} on your board`) : null,
   ];
+  if (online() && o.score > 0) body.push(worldBox(sh, o, res, when));
   if (o.facts?.length) {
     body.push(h("dl", { class: "gx-facts" }, ...o.facts.flatMap(([k, v]) => [h("dt", null, k), h("dd", null, v)])));
   }
   if (res.rank != null) {
     const rank = res.rank;
-    const input = h("input", { type: "text", maxlength: "14", autocomplete: "nickname", value: playerName(), "aria-label": "Your name on the board" });
+    const input = h("input", { type: "text", maxlength: "14", autocomplete: "nickname", value: playerName(), "aria-label": "Your name on this device's board" });
     const tableHost = h("div", null, boardTable(sh.game, o.mode.id, rank, when, res.id));
     const commit = () => {
       rename(sh.game, o.mode.id, rank, input.value, when, res.id);
@@ -505,6 +551,76 @@ export function endRun(sh: Shell, o: EndOpts): Result {
   });
   renderPageBoards(sh.game, o.modes);
   return res;
+}
+
+/**
+ * The world board part of a result card. Nothing is published until the player
+ * types a public nickname and presses Post; the device board name above never
+ * leaves the browser. Automatic posting of later runs is its own checkbox.
+ */
+function worldBox(sh: Shell, o: EndOpts, res: Result, when: Date): HTMLElement {
+  const board = worldBoard(o.mode.id, when);
+  const status = h("p", { class: "gx-world-rank", "aria-live": "polite" });
+  const pick = h("input", { type: "text", maxlength: "14", autocomplete: "off", value: worldName(), placeholder: "Public nickname", "aria-label": "Nickname for the world board" });
+  // Never the button a panel focuses first: Enter on a result card means "Play again", not "publish".
+  const go = h("button", { type: "button", class: "gx-act", "data-nofocus": "" }, h("span", null, "Post"));
+  const auto = h("input", { type: "checkbox", "data-autopost": "" });
+  auto.checked = autoPost();
+  auto.addEventListener("change", () => setAutoPost(auto.checked));
+  const intro = h("p", null, res.posted ? "Posting to the world board..." : "Post this score to the world board? Everyone can see the nickname you pick.");
+  const box = h(
+    "div",
+    { class: "gx-world-join" },
+    intro,
+    h("div", { class: "gx-name" }, pick, go),
+    h("label", { class: "gx-check" }, auto, h("span", null, "Post my next scores too")),
+    status,
+  );
+  let posted = false;
+  let pending = false;
+  const shown = (p: Posted | null): void => {
+    if (p?.me) {
+      const place = `${p.me.rank.toLocaleString("en")} of ${p.total.toLocaleString("en")}`;
+      // The board keeps each player's best, so a lower run leaves the old score in place.
+      status.textContent = p.me.score > o.score ? `Your best of ${shortNum(p.me.score)} stays on the board: world rank ${place}` : `World rank ${place}`;
+      intro.textContent = "Posted to the world board.";
+      go.replaceChildren(h("span", null, "Rename"));
+    } else {
+      status.textContent = "Could not reach the world board. Try again in a moment.";
+      if (!posted) intro.textContent = "Post this score to the world board? Everyone can see the nickname you pick.";
+    }
+    if (p?.me) posted = true;
+    pending = false;
+    go.disabled = false;
+    // The page boards were drawn before the score landed; draw them again with it.
+    renderPageBoards(sh.game, o.modes, true);
+  };
+  if (res.posted) {
+    pending = true;
+    go.disabled = true;
+    void res.posted.then(shown);
+  }
+  const post = (): void => {
+    if (pending) return;
+    if (!pick.value.trim()) {
+      pick.focus();
+      return;
+    }
+    const name = cleanName(pick.value);
+    pick.value = name;
+    setWorldName(name);
+    pending = true;
+    go.disabled = true;
+    status.textContent = "Posting...";
+    // postWorld queues posts per board, so this never lands before an earlier post for the same board.
+    void postWorld(sh.game, board, o.score, name, o.detail).then(shown);
+  };
+  go.addEventListener("click", post);
+  pick.addEventListener("keydown", (e) => {
+    // Enter that confirms an input-method candidate is not a submit.
+    if (e.key === "Enter" && !e.repeat && !e.isComposing && e.keyCode !== 229) post();
+  });
+  return box;
 }
 
 async function shareScore(sh: Shell, score: number, mode: string): Promise<void> {

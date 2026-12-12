@@ -559,6 +559,14 @@ html.gx-immersive .gx-stage {
 .gx-board .gx-nm {
   font-weight: 700;
 }
+/* Long public names and details wrap inside the player column instead of widening the table. */
+.gx-board td:nth-child(2) {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.gx-board td:last-child {
+  white-space: nowrap;
+}
 .gx-board small {
   display: block;
   color: var(--soft);
@@ -664,6 +672,27 @@ html.gx-immersive .gx-stage {
 .gx-board-card h3 small {
   font-size: inherit;
   color: var(--soft);
+}
+.gx-board-card h4 {
+  margin: 0.8rem 0 0.2rem;
+  font-size: 0.8rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--soft);
+}
+.gx-board caption {
+  caption-side: bottom;
+  padding-top: 0.3rem;
+  font-size: 0.8rem;
+  color: var(--soft);
+  text-align: left;
+}
+.gx-world-rank:empty {
+  display: none;
+}
+.gx-world-rank {
+  margin: 0.4rem 0 0;
+  font-weight: 700;
 }
 .gx-more {
   display: grid;
@@ -805,4 +834,22 @@ html.gx-immersive .gx-stage {
   .gx-meter span {
     transition: none;
   }
+}
+.gx-world-join p {
+  margin: 0.6rem 0 0;
+}
+.gx-check {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 2.75rem;
+  font-weight: 600;
+}
+.gx-check input {
+  width: 1.25rem;
+  height: 1.25rem;
+  accent-color: var(--accent, currentColor);
+}
+.gx-auto-post {
+  grid-column: 1 / -1;
 }

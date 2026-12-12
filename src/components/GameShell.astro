@@ -2,6 +2,7 @@
 import Postcards from "../layouts/Postcards.astro";
 import GameArt from "./GameArt.astro";
 import { games, type GameInfo } from "../games/catalog";
+import { SCORES_API } from "../games/core/online";
 import { site } from "../lib/site";
 import { readdirSync } from "node:fs";
 import { publicDir } from "astro:config/server";
@@ -106,8 +107,14 @@ const schema = {
       </section>
 
       <section class="gx-card gx-wide" aria-labelledby="board-h">
-        <h2 id="board-h">Your leaderboard</h2>
-        <p>Your top ten for each mode, kept on this device. The daily board resets at midnight UTC.</p>
+        <h2 id="board-h">{SCORES_API ? "Leaderboards" : "Your leaderboard"}</h2>
+        <p>
+          {
+            SCORES_API
+              ? "The world top 20 for each mode, with your best score and the name you set, plus your own top ten kept on this device. No account needed. The daily boards reset at midnight UTC."
+              : "Your top ten for each mode, kept on this device. The daily board resets at midnight UTC."
+          }
+        </p>
         <div id="gx-boards" class="gx-boards"></div>
       </section>
 

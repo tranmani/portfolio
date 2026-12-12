@@ -1,5 +1,6 @@
 import { load, save, keys, remove } from "./store";
 import { todayKey } from "./rng";
+import type { Posted } from "./online";
 
 /**
  * The leaderboards. They live on the player's own device: no account, no server,
@@ -58,6 +59,8 @@ export interface Result {
   /** The id of the new entry, when it took a place. */
   id?: string;
   board: Board;
+  /** The world board's answer, when the score was posted online. */
+  posted?: Promise<Posted | null>;
 }
 
 /** Records a finished run. A score of 0 counts as a play but never takes a place. */
