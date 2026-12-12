@@ -8,8 +8,8 @@ import { todayKey } from "./rng";
  * blocked, server down); the game never waits on it and the device board stays.
  */
 
-/** Empty until the Worker is deployed: then the world boards stay hidden. */
-export const SCORES_API = "";
+/** The leaderboard Worker (workers/scores). Set it to "" to hide the world boards. */
+export const SCORES_API: string = "https://tm-games-scores.tranmani.workers.dev";
 
 export interface WorldEntry {
   name: string;

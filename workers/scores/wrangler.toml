@@ -6,4 +6,8 @@ workers_dev = true
 [[d1_databases]]
 binding = "DB"
 database_name = "tm_games_scores"
-database_id = "REPLACE_AT_DEPLOY"
+database_id = "592c2bc0-0ffb-4cba-a1e9-ace3702a7079"
+
+[vars]
+# Exact preview origins allowed to post, comma separated (the games branch preview).
+EXTRA_ORIGINS = "https://portfolio-git-games-huy-trans-projects-c23295af.vercel.app"
