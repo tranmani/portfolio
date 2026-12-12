@@ -1,0 +1,26 @@
+---
+import { site } from "../lib/site";
+
+/** The foot of every page: who this is, where to go next, and how to get in touch. */
+const year = new Date().getFullYear();
+---
+
+<footer class="site-foot">
+  <div class="sf-in">
+    <p class="sf-who">
+      <span class="sf-name">{site.name}</span>
+      <span>{site.role} · {site.location}, the Netherlands</span>
+    </p>
+    <nav aria-label="Footer">
+      <ul class="sf-links">
+        <li><a href="/#work">Work</a></li>
+        <li><a href="/games">Games</a></li>
+        <li><a href={site.cta.cv}>CV</a></li>
+        <li><a href={`mailto:${site.email}`}>Email</a></li>
+        <li><a href={site.cta.github} target="_blank" rel="noopener">GitHub</a></li>
+        <li><a href={site.cta.linkedin} target="_blank" rel="noopener">LinkedIn</a></li>
+      </ul>
+    </nav>
+    <p class="sf-small">© {year} {site.name}. The games are free, with no ads and no accounts; your scores stay on your own device.</p>
+  </div>
+</footer>

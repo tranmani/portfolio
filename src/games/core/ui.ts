@@ -1,0 +1,701 @@
+import { getBoard, findEntry, rename, submit, playerName, cleanName, addStats, type Result } from "./scores";
+import { autoPost, fetchWorld, online, postWorld, setAutoPost, setWorldName, worldBoard, worldName, type Posted, type WorldBoard } from "./online";
+import { settings, setSettings, load, save, remove } from "./store";
+import { unlock, chime } from "./audio";
+import { artImg, preloadEach, shortNum } from "./canvas";
+import { todayKey } from "./rng";
+
+/**
+ * The DOM around a game: the menu, pause and game-over cards that sit over the
+ * canvas, the top bar buttons, and the leaderboards under the stage. Menus are
+ * real buttons, so they work with a keyboard and a screen reader, and only the
+ * play itself is drawn on the canvas.
+ */
+export interface Shell {
+  game: string;
+  title: string;
+  stage: HTMLElement;
+  canvas: HTMLCanvasElement;
+  overlay: HTMLElement;
+  panel: HTMLElement;
+  pause: HTMLButtonElement;
+  toastEl: HTMLElement;
+}
+
+export interface Action {
+  label: string;
+  onClick: () => void;
+  primary?: boolean;
+  /** Small second line under the label, such as "Best 12 400". */
+  sub?: string;
+  /** Shown but not pressable, such as a garden not reached yet. */
+  disabled?: boolean;
+  /** Picture shown at the start of the button, such as a weapon icon. */
+  icon?: string;
+}
+
+type Child = Node | string | null | undefined | false;
+
+export function h<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  attrs: Record<string, string> | null = null,
+  ...children: Child[]
+): HTMLElementTagNameMap[K] {
+  const el = document.createElement(tag);
+  if (attrs) for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  for (const c of children) if (c) el.append(c);
+  return el;
+}
+
+/**
+ * Shows the loading screen (already in the page HTML) until every picture of this game is loaded
+ * and decoded and the web fonts are ready. Gives up waiting after 12 s on a very slow network; the
+ * rest keeps loading in the background and the game draws simple shapes until it arrives.
+ */
+/** True while the first menu opens behind a control the player moved focus to, so the menu does not steal it. */
+let quiet = false;
+
+export function boot(sh: Shell, show: () => void): void {
+  const root = sh.stage.closest<HTMLElement>("[data-game]");
+  let urls: string[] = [];
+  try {
+    const list: unknown = JSON.parse(root?.dataset.assets ?? "[]");
+    if (Array.isArray(list)) urls = list.filter((u): u is string => typeof u === "string");
+  } catch {
+    urls = [];
+  }
+  const meter = sh.panel.querySelector<HTMLElement>(".gx-meter");
+  let done = 0;
+  const step = () => {
+    done++;
+    if (!meter) return;
+    const p = Math.round((done / Math.max(1, urls.length)) * 100);
+    meter.style.setProperty("--p", `${p}%`);
+    meter.setAttribute("aria-valuenow", String(p));
+  };
+  const fonts = document.fonts ? document.fonts.ready.then(() => undefined, () => undefined) : Promise.resolve();
+  const all = Promise.all([preloadEach(urls, step), fonts]).then(() => undefined);
+  void Promise.race([all, new Promise<void>((ok) => setTimeout(ok, 12000))]).then(() => {
+    // A player who tabbed away from the loader (to the sound button, a link below) keeps that focus.
+    const was = document.activeElement;
+    quiet = was instanceof HTMLElement && was !== document.body && !sh.panel.contains(was);
+    show();
+    // Someone who moved away never sees the menu appear, so it is said out loud instead.
+    if (quiet) toast(sh, `${sh.title} is ready to play`, 2400);
+    quiet = false;
+  });
+}
+
+export function shell(): Shell {
+  const root = document.querySelector<HTMLElement>("[data-game]");
+  if (!root) throw new Error("no game shell on this page");
+  const q = <T extends Element>(sel: string) => {
+    const el = root.querySelector<T>(sel);
+    if (!el) throw new Error(`missing ${sel}`);
+    return el;
+  };
+  const sh: Shell = {
+    game: root.dataset.game ?? "game",
+    title: root.dataset.title ?? "",
+    stage: q<HTMLElement>(".gx-stage"),
+    canvas: q<HTMLCanvasElement>(".gx-canvas"),
+    overlay: q<HTMLElement>(".gx-overlay"),
+    panel: q<HTMLElement>(".gx-panel"),
+    pause: q<HTMLButtonElement>(".gx-pause"),
+    toastEl: q<HTMLElement>(".gx-toast"),
+  };
+
+  const sound = q<HTMLButtonElement>(".gx-sound");
+  const paint = () => sound.setAttribute("aria-pressed", String(settings().sound));
+  paint();
+  sound.addEventListener("click", (e) => {
+    setSettings({ sound: !settings().sound });
+    paint();
+    unlock();
+    // A tap or click hands the keys back to the game; a key press keeps focus here.
+    if (e.detail > 0) sound.blur();
+  });
+
+  // Browsers only start audio from a gesture; the first touch anywhere on the stage counts.
+  sh.stage.addEventListener("pointerdown", unlock, { passive: true });
+  window.addEventListener("keydown", unlock, { once: true });
+  bindFull(sh, q<HTMLButtonElement>(".gx-full"));
+  guardTouch(root);
+  return sh;
+}
+
+/**
+ * A game page behaves like an app on a phone: no pinch or double-tap zoom, and
+ * a long press does not select text or open the copy menu. Text fields, such as
+ * the leaderboard name, stay selectable.
+ */
+function guardTouch(root: HTMLElement): void {
+  const page = root.closest<HTMLElement>(".gx-page") ?? root;
+  const editable = (t: EventTarget | null) => t instanceof HTMLElement && !!t.closest("input, textarea, [contenteditable]");
+  // Safari ignores user-scalable=no, so pinch is stopped at its gesture events, but only on
+  // the play surface or in the full-screen view: menus and page text can still be magnified.
+  const onStage = (t: EventTarget | null) => t instanceof Element && !!t.closest(".gx-canvas");
+  for (const ev of ["gesturestart", "gesturechange"]) {
+    document.addEventListener(
+      ev,
+      (e) => {
+        if (immersive || onStage(e.target)) e.preventDefault();
+      },
+      { passive: false },
+    );
+  }
+  // Links keep their native menu (open in a new tab, copy link).
+  page.addEventListener("contextmenu", (e) => {
+    if (!editable(e.target) && !(e.target instanceof Element && e.target.closest("a[href]"))) e.preventDefault();
+  });
+  page.addEventListener("dblclick", (e) => {
+    if (!editable(e.target)) e.preventDefault();
+  });
+  page.addEventListener("selectstart", (e) => {
+    if (!editable(e.target)) e.preventDefault();
+  });
+}
+
+/** True on a phone or small tablet held either way: these get the full-screen play view. */
+function handheld(): boolean {
+  return matchMedia("(pointer: coarse)").matches && matchMedia("(max-width: 60rem), (max-height: 30rem)").matches;
+}
+
+let immersive = false;
+// What the game asks for: on during a run, off on the menu. The player's own choice wins over it.
+let auto = false;
+// The player's choice for this visit. Starts from the saved setting; leaving native full screen
+// with the Back gesture turns it off for the visit without changing the saved setting.
+let choice: boolean | undefined;
+let fullBtn: HTMLButtonElement | null = null;
+let covered: HTMLElement[] = [];
+// True once native fullscreen really started, so leaving it (Android Back) also ends the overlay.
+// Browsers without the Fullscreen API never set it and keep the CSS-only view.
+let nativeFull = false;
+// True while an exit this code asked for is still finishing, so its end is not read as the Back gesture.
+let exiting = false;
+let fullShell: Shell | null = null;
+document.addEventListener("fullscreenchange", () => {
+  if (document.fullscreenElement) {
+    nativeFull = true;
+    // Turned off while the request was still pending: leave again.
+    if (!immersive) leaveNative();
+  } else if (nativeFull) {
+    nativeFull = false;
+    if (exiting) {
+      exiting = false;
+      // Turned back on while the exit was finishing: ask again.
+      if (immersive) apply();
+    } else if (immersive) {
+      choice = false;
+      apply();
+    }
+  }
+});
+
+function leaveNative(): void {
+  exiting = true;
+  void document.exitFullscreen().catch(() => {
+    exiting = false;
+  });
+}
+
+/** Makes everything outside the game inert while it covers the page, so Tab cannot reach hidden links. */
+function coverPage(on: boolean): void {
+  for (const el of covered) el.inert = false;
+  covered = [];
+  if (!on) return;
+  let node = document.querySelector<HTMLElement>(".gx");
+  while (node && node !== document.body && node.parentElement) {
+    for (const sib of Array.from(node.parentElement.children)) {
+      if (sib !== node && sib instanceof HTMLElement && !sib.inert && sib.tagName !== "SCRIPT" && sib.tagName !== "STYLE") {
+        sib.inert = true;
+        covered.push(sib);
+      }
+    }
+    node = node.parentElement;
+  }
+}
+
+function apply(): void {
+  // Once on, a resize does not take it away: native full screen itself makes the viewport
+  // taller, and that must not end the session the player just asked for.
+  const on = (immersive || handheld()) && (choice ?? auto);
+  fullBtn?.setAttribute("aria-pressed", String(on));
+  if (on !== immersive) {
+    immersive = on;
+    document.documentElement.classList.toggle("gx-immersive", on);
+    coverPage(on);
+    // Leaving mid-run lines the game up with the top of the screen again; otherwise the page starts at the top.
+    if (!on && auto && fullShell) focusStage(fullShell);
+    else window.scrollTo(0, 0);
+  }
+  // Asked again on every call while on: a request without a tap (after a reload) is refused,
+  // and the next tap that starts a run or opens a menu gets another try.
+  try {
+    const el = document.documentElement;
+    if (on && !document.fullscreenElement && el.requestFullscreen) void el.requestFullscreen({ navigationUI: "hide" }).catch(() => undefined);
+    else if (!on && document.fullscreenElement && !exiting) leaveNative();
+  } catch {
+    /* no Fullscreen API: the CSS view still covers the page */
+  }
+}
+
+/**
+ * Full screen while a run is going on a phone. The game section covers the
+ * whole screen and the page header and footer stay out of the way; where the
+ * browser has the Fullscreen API (Android) the browser bar goes too. It must
+ * start from a tap, which is where runs start. The full screen button in the
+ * top bar overrides this either way.
+ */
+export function setImmersive(on: boolean): void {
+  auto = on;
+  apply();
+}
+
+/** True when the page runs as a home screen app, which already has no browser bar. */
+function standalone(): boolean {
+  return matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches || (navigator as { standalone?: boolean }).standalone === true;
+}
+
+function bindFull(sh: Shell, btn: HTMLButtonElement): void {
+  fullBtn = btn;
+  fullShell = sh;
+  // Kept apart from the sound settings, so a change in one tab never rewrites the other value.
+  // true is always on, false always off, no entry means "full screen during runs".
+  const saved = load<boolean | null>("full", null);
+  choice = typeof saved === "boolean" ? saved : undefined;
+  btn.addEventListener("click", (e) => {
+    const want = !immersive;
+    // Matching what the game would do anyway clears the override, back to "full screen during runs".
+    choice = want === auto ? undefined : want;
+    if (choice === undefined) remove("full");
+    else save("full", choice);
+    apply();
+    unlock();
+    // iPhone Safari has no Fullscreen API: only a home screen app hides its address bar.
+    if (want && !document.documentElement.requestFullscreen && !standalone()) {
+      toast(sh, "Tip: Share, then Add to Home Screen, hides the Safari bar too", 3600);
+    }
+    if (e.detail > 0) btn.blur();
+  });
+  addEventListener("resize", () => {
+    if (!immersive) apply();
+  });
+  apply();
+}
+
+function button(a: Action): HTMLButtonElement {
+  const b = h("button", { type: "button", class: a.primary ? "gx-act gx-primary" : "gx-act" }, h("span", null, a.label));
+  if (a.sub) b.append(h("small", null, a.sub));
+  if (a.icon) {
+    b.classList.add("gx-has-ico");
+    b.prepend(artImg(h("img", { class: "gx-ico", alt: "", width: "48", height: "48", decoding: "async" }), a.icon));
+  }
+  if (a.disabled) b.disabled = true;
+  b.addEventListener("click", () => {
+    unlock();
+    a.onClick();
+  });
+  return b;
+}
+
+export interface PanelOpts {
+  kicker?: string;
+  title: string;
+  body?: Child[];
+  actions: Action[];
+  /** Grid of mode buttons gets two columns instead of a stack. */
+  grid?: boolean;
+  /** Painted banner across the top of the panel. */
+  hero?: string;
+}
+
+export function showPanel(sh: Shell, o: PanelOpts): void {
+  const id = `gx-p-${Math.random().toString(36).slice(2, 7)}`;
+  const kids: Child[] = [
+    o.hero ? h("img", { class: "gx-hero", src: o.hero, alt: "", width: "600", height: "400", decoding: "async" }) : null,
+    o.kicker ? h("p", { class: "gx-kicker" }, o.kicker) : null,
+    h("h2", { id, class: "gx-h" }, o.title),
+    ...(o.body ?? []),
+    h("div", { class: o.grid ? "gx-acts gx-grid" : "gx-acts" }, ...o.actions.map(button)),
+  ];
+  sh.panel.classList.remove("gx-loading");
+  sh.panel.replaceChildren(...kids.filter((k): k is Node | string => !!k));
+  sh.panel.setAttribute("aria-labelledby", id);
+  sh.overlay.hidden = false;
+  sh.panel.scrollTop = 0;
+  // A held key repeats native clicks: a rebuilt panel must not take a second buy or drink from one press.
+  sh.panel.onkeydown = (e) => {
+    if (e.repeat && (e.key === "Enter" || e.key === " ") && e.target instanceof HTMLButtonElement) e.preventDefault();
+  };
+  if (quiet) return;
+  const first = sh.panel.querySelector<HTMLButtonElement>(".gx-primary:not(:disabled, [data-nofocus]), .gx-act:not(:disabled, [data-nofocus])");
+  const box = sh.panel.getBoundingClientRect();
+  const r = first?.getBoundingClientRect();
+  if (first && r && r.bottom <= box.bottom) first.focus({ preventScroll: true });
+  else {
+    // A long panel: start at the heading so focus never sits on a button out of sight.
+    const head = sh.panel.querySelector<HTMLElement>(".gx-h")!;
+    head.tabIndex = -1;
+    head.focus({ preventScroll: true });
+  }
+}
+
+export function hidePanel(sh: Shell): void {
+  sh.overlay.hidden = true;
+}
+
+export function panelOpen(sh: Shell): boolean {
+  return !sh.overlay.hidden;
+}
+
+let toastTimer = 0;
+export function toast(sh: Shell, text: string, ms = 1600): void {
+  sh.toastEl.textContent = text;
+  sh.toastEl.classList.add("on");
+  clearTimeout(toastTimer);
+  toastTimer = window.setTimeout(() => sh.toastEl.classList.remove("on"), ms);
+}
+
+/** Shows the pause button while a run is live; Escape and P pause from the keyboard. */
+export function bindPause(sh: Shell, onPause: () => void): (live: boolean) => void {
+  sh.pause.addEventListener("click", onPause);
+  window.addEventListener("keydown", (e) => {
+    if ((e.key === "Escape" || e.key === "p" || e.key === "P") && !sh.pause.hidden) {
+      e.preventDefault();
+      onPause();
+    }
+  });
+  return (live) => {
+    sh.pause.hidden = !live;
+    if (live) setImmersive(true);
+  };
+}
+
+export function boardTable(game: string, mode: string, highlight: number | null = null, now = new Date(), id?: string): HTMLElement {
+  const b = getBoard(game, mode, now);
+  if (highlight != null) highlight = findEntry(b, id, highlight);
+  if (!b.top.length) return h("p", { class: "gx-empty" }, "No scores yet. The first one is yours.");
+  const rows = b.top.map((e, i) =>
+    h(
+      "tr",
+      i === highlight ? { class: "gx-me" } : null,
+      h("td", null, String(i + 1)),
+      h("td", null, h("span", { class: "gx-nm" }, e.name), e.detail ? h("small", null, e.detail) : null),
+      h("td", null, shortNum(e.score)),
+    ),
+  );
+  return h(
+    "table",
+    { class: "gx-board" },
+    h("thead", null, h("tr", null, h("th", { scope: "col" }, "#"), h("th", { scope: "col" }, "Player"), h("th", { scope: "col" }, "Score"))),
+    h("tbody", null, ...rows),
+  );
+}
+
+/** The world top 20, with the player's own place under it when they are further down. */
+export function worldTable(w: WorldBoard | null): HTMLElement {
+  if (!w) return h("p", { class: "gx-empty" }, "The world board is out of reach right now. Your scores still count on this device.");
+  if (!w.top.length) return h("p", { class: "gx-empty" }, "No world scores yet. The first one is yours.");
+  const row = (rank: number, name: string, score: number, me: boolean, detail?: string) =>
+    h(
+      "tr",
+      me ? { class: "gx-me" } : null,
+      h("td", null, String(rank)),
+      h("td", null, h("span", { class: "gx-nm" }, name), detail ? h("small", null, detail) : null),
+      h("td", null, shortNum(score)),
+    );
+  const rows = w.top.map((e, i) => row(i + 1, e.name, e.score, !!e.me, e.detail));
+  if (w.me && w.me.rank > w.top.length) rows.push(row(w.me.rank, "You", w.me.score, true));
+  return h(
+    "table",
+    { class: "gx-board" },
+    h("caption", null, `${w.total.toLocaleString("en")} ${w.total === 1 ? "player" : "players"}`),
+    h("thead", null, h("tr", null, h("th", { scope: "col" }, "#"), h("th", { scope: "col" }, "Player"), h("th", { scope: "col" }, "Score"))),
+    h("tbody", null, ...rows),
+  );
+}
+
+/** A world table that fills in when the server answers. */
+function worldHost(game: string, mode: string, fresh = false): HTMLElement {
+  const host = h("div", { class: "gx-world", "aria-live": "polite" }, h("p", { class: "gx-empty" }, "Loading the world board..."));
+  void fetchWorld(game, worldBoard(mode), fresh).then((w) => host.replaceChildren(worldTable(w)));
+  return host;
+}
+
+export interface Mode {
+  id: string;
+  label: string;
+  blurb: string;
+  /** True for a mode that records something other than a score (stars, say), so it has no leaderboard. */
+  unranked?: boolean;
+}
+
+/** Fills the leaderboards section under the stage, one table per mode. */
+export function renderPageBoards(game: string, modes: readonly Mode[], fresh = false): void {
+  const host = document.getElementById("gx-boards");
+  if (!host) return;
+  shownBoards = { game, modes, day: todayKey() };
+  watchDay();
+  host.replaceChildren(
+    ...modes.map((m) =>
+      h(
+        "div",
+        { class: "gx-board-card" },
+        h("h3", null, m.label, m.id === "daily" ? h("small", null, " today") : null),
+        ...(online() ? [h("h4", null, "World"), worldHost(game, m.id, fresh), h("h4", null, "This device")] : []),
+        boardTable(game, m.id),
+      ),
+    ),
+    ...(online() ? [autoPostToggle()] : []),
+  );
+}
+
+/** The auto-post setting, also under the boards, so it can be turned off before the next run starts. */
+function autoPostToggle(): HTMLElement {
+  const box = h("input", { type: "checkbox", "data-autopost": "" });
+  box.checked = autoPost();
+  box.addEventListener("change", () => setAutoPost(box.checked));
+  return h("label", { class: "gx-check gx-auto-post" }, box, h("span", null, worldName() ? `Post my scores to the world boards as ${worldName()}` : "Post my scores to the world boards (pick a nickname after a run)"));
+}
+
+let shownBoards: { game: string; modes: readonly Mode[]; day: string } | null = null;
+let watching = false;
+
+/** A tab left open past midnight UTC swaps in the new daily board, also when it comes back into view. */
+function watchDay(): void {
+  if (watching) return;
+  watching = true;
+  const check = () => {
+    if (shownBoards && shownBoards.day !== todayKey()) renderPageBoards(shownBoards.game, shownBoards.modes);
+  };
+  setInterval(check, 60_000);
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) check();
+  });
+}
+
+export interface EndOpts {
+  mode: Mode;
+  modes: readonly Mode[];
+  score: number;
+  detail?: string;
+  /** Seconds the run lasted, for the lifetime stats. */
+  seconds: number;
+  title?: string;
+  facts?: [string, string][];
+  onAgain: () => void;
+  onMenu: () => void;
+  /** Offered before "Play again", such as a free revive. */
+  extra?: Action[];
+  /** When the run started. A daily run finished after midnight still counts for the day it was dealt. */
+  started?: Date;
+  /** Set when recordRun() already saved this run, so it is not counted twice. */
+  recorded?: Result;
+}
+
+/**
+ * Saves the score and play time without showing anything. Games call it the
+ * moment a run ends, so closing the tab during a death animation keeps the score.
+ */
+export function recordRun(sh: Shell, o: Pick<EndOpts, "mode" | "score" | "detail" | "seconds" | "started">): Result {
+  const when = o.started ?? new Date();
+  const res = submit(sh.game, o.mode.id, o.score, o.detail, when);
+  addStats(sh.game, o.seconds);
+  // Only a player who picked a public nickname and asked for it posts on their own; see endRun().
+  const alias = worldName();
+  if (alias && autoPost()) res.posted = postWorld(sh.game, worldBoard(o.mode.id, when), o.score, alias, o.detail);
+  return res;
+}
+
+/** Records the run, unless already recorded, then shows the result card with the board and a name field. */
+export function endRun(sh: Shell, o: EndOpts): Result {
+  const when = o.started ?? new Date();
+  const res = o.recorded ?? recordRun(sh, o);
+  if (res.record) chime(660, 4);
+
+  const body: Child[] = [
+    h("p", { class: "gx-big" }, shortNum(o.score)),
+    res.record ? h("p", { class: "gx-flag" }, "New best!") : res.rank != null ? h("p", { class: "gx-flag" }, `Number ${res.rank + 1} on your board`) : null,
+  ];
+  if (online() && o.score > 0) body.push(worldBox(sh, o, res, when));
+  if (o.facts?.length) {
+    body.push(h("dl", { class: "gx-facts" }, ...o.facts.flatMap(([k, v]) => [h("dt", null, k), h("dd", null, v)])));
+  }
+  if (res.rank != null) {
+    const rank = res.rank;
+    const input = h("input", { type: "text", maxlength: "14", autocomplete: "nickname", value: playerName(), "aria-label": "Your name on this device's board" });
+    const tableHost = h("div", null, boardTable(sh.game, o.mode.id, rank, when, res.id));
+    const commit = () => {
+      rename(sh.game, o.mode.id, rank, input.value, when, res.id);
+      tableHost.replaceChildren(boardTable(sh.game, o.mode.id, rank, when, res.id));
+      renderPageBoards(sh.game, o.modes);
+    };
+    input.addEventListener("change", commit);
+    input.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") input.blur();
+    });
+    body.push(h("label", { class: "gx-name" }, h("span", null, "Name"), input), tableHost);
+  } else {
+    body.push(boardTable(sh.game, o.mode.id, null, when));
+  }
+
+  const share: Action = {
+    label: "Share",
+    onClick: () => void shareScore(sh, o.score, o.mode.label),
+  };
+  showPanel(sh, {
+    kicker: o.mode.label,
+    title: o.title ?? "Game Over",
+    body,
+    actions: [...(o.extra ?? []), { label: "Play again", primary: true, onClick: o.onAgain }, { label: "Menu", onClick: o.onMenu }, share],
+  });
+  renderPageBoards(sh.game, o.modes);
+  return res;
+}
+
+/**
+ * The world board part of a result card. Nothing is published until the player
+ * types a public nickname and presses Post; the device board name above never
+ * leaves the browser. Automatic posting of later runs is its own checkbox.
+ */
+function worldBox(sh: Shell, o: EndOpts, res: Result, when: Date): HTMLElement {
+  const board = worldBoard(o.mode.id, when);
+  const status = h("p", { class: "gx-world-rank", "aria-live": "polite" });
+  const pick = h("input", { type: "text", maxlength: "14", autocomplete: "off", value: worldName(), placeholder: "Public nickname", "aria-label": "Nickname for the world board" });
+  // Never the button a panel focuses first: Enter on a result card means "Play again", not "publish".
+  const go = h("button", { type: "button", class: "gx-act", "data-nofocus": "" }, h("span", null, "Post"));
+  const auto = h("input", { type: "checkbox", "data-autopost": "" });
+  auto.checked = autoPost();
+  auto.addEventListener("change", () => setAutoPost(auto.checked));
+  const intro = h("p", null, res.posted ? "Posting to the world board..." : "Post this score to the world board? Everyone can see the nickname you pick.");
+  const box = h(
+    "div",
+    { class: "gx-world-join" },
+    intro,
+    h("div", { class: "gx-name" }, pick, go),
+    h("label", { class: "gx-check" }, auto, h("span", null, "Post my next scores too")),
+    status,
+  );
+  let posted = false;
+  let pending = false;
+  const shown = (p: Posted | null): void => {
+    if (p?.me) {
+      const place = `${p.me.rank.toLocaleString("en")} of ${p.total.toLocaleString("en")}`;
+      // The board keeps each player's best, so a lower run leaves the old score in place.
+      status.textContent = p.me.score > o.score ? `Your best of ${shortNum(p.me.score)} stays on the board: world rank ${place}` : `World rank ${place}`;
+      intro.textContent = "Posted to the world board.";
+      go.replaceChildren(h("span", null, "Rename"));
+    } else {
+      status.textContent = "Could not reach the world board. Try again in a moment.";
+      if (!posted) intro.textContent = "Post this score to the world board? Everyone can see the nickname you pick.";
+    }
+    if (p?.me) posted = true;
+    pending = false;
+    go.disabled = false;
+    // The page boards were drawn before the score landed; draw them again with it.
+    renderPageBoards(sh.game, o.modes, true);
+  };
+  if (res.posted) {
+    pending = true;
+    go.disabled = true;
+    void res.posted.then(shown);
+  }
+  const post = (): void => {
+    if (pending) return;
+    if (!pick.value.trim()) {
+      pick.focus();
+      return;
+    }
+    const name = cleanName(pick.value);
+    pick.value = name;
+    setWorldName(name);
+    pending = true;
+    go.disabled = true;
+    status.textContent = "Posting...";
+    // postWorld queues posts per board, so this never lands before an earlier post for the same board.
+    void postWorld(sh.game, board, o.score, name, o.detail).then(shown);
+  };
+  go.addEventListener("click", post);
+  pick.addEventListener("keydown", (e) => {
+    // Enter that confirms an input-method candidate is not a submit.
+    if (e.key === "Enter" && !e.repeat && !e.isComposing && e.keyCode !== 229) post();
+  });
+  return box;
+}
+
+async function shareScore(sh: Shell, score: number, mode: string): Promise<void> {
+  const url = `${location.origin}${location.pathname}`;
+  const text = `I scored ${Math.floor(score).toLocaleString("en")} in ${sh.title} (${mode}). Free to play, no ads:`;
+  try {
+    if (navigator.share) {
+      await navigator.share({ title: sh.title, text, url });
+      return;
+    }
+    await navigator.clipboard.writeText(`${text} ${url}`);
+    toast(sh, "Copied to clipboard");
+  } catch {
+    /* the player closed the share sheet */
+  }
+}
+
+/** The start card: modes, a resume button when a run was saved, and the best per mode. */
+export interface MenuOpts {
+  blurb: string;
+  modes: readonly Mode[];
+  best: (m: Mode) => number;
+  onPlay: (m: Mode) => void;
+  resume?: Action | null;
+  /** A short summary of the saved run in this mode, or null when there is none. */
+  saved?: (m: Mode) => string | null;
+  onResume?: (m: Mode) => void;
+  extra?: Action[];
+}
+
+/**
+ * The title menu. A mode with a saved run shows as "Continue"; tapping it asks
+ * whether to pick the run up or start over, so a run is never thrown away by
+ * one stray tap.
+ */
+export function menu(sh: Shell, o: MenuOpts): void {
+  setImmersive(false);
+  const actions: Action[] = [];
+  if (o.resume) actions.push({ ...o.resume, primary: true });
+  let first = !o.resume;
+  for (const m of o.modes) {
+    const b = o.best(m);
+    const s = o.saved?.(m) ?? null;
+    if (s && o.onResume) {
+      actions.push({ label: `Continue ${m.label}`, sub: s, primary: first, onClick: () => savedChoice(sh, o, m, s) });
+    } else {
+      actions.push({ label: m.label, sub: b > 0 ? `${m.blurb} · High score ${shortNum(b)}` : m.blurb, primary: first, onClick: () => o.onPlay(m) });
+    }
+    first = false;
+  }
+  showPanel(sh, { hero: `/games/covers/${sh.game}-s.webp`, kicker: "Free, no ads, nothing to buy", title: sh.title, body: [h("p", { class: "gx-blurb" }, o.blurb)], actions: [...actions, ...(o.extra ?? [])] });
+}
+
+function savedChoice(sh: Shell, o: MenuOpts, m: Mode, summary: string): void {
+  showPanel(sh, {
+    kicker: m.label,
+    title: "Saved game found",
+    body: [h("p", { class: "gx-blurb" }, summary)],
+    actions: [
+      { label: "Continue", primary: true, onClick: () => o.onResume?.(m) },
+      { label: "New Game", sub: "Overwrites the saved game", onClick: () => o.onPlay(m) },
+      { label: "Back", onClick: () => menu(sh, o) },
+    ],
+  });
+}
+
+/** Scrolls the stage to the top of the screen when a run starts on a phone, so the whole board is in view. */
+export function focusStage(sh: Shell): void {
+  if (immersive) return;
+  const bar = sh.stage.closest<HTMLElement>("[data-game]");
+  if (!bar) return;
+  const top = bar.getBoundingClientRect().top;
+  if (Math.abs(top) > 4 && matchMedia("(max-width: 60rem)").matches) {
+    window.scrollTo({ top: window.scrollY + top, behavior: "smooth" });
+  }
+}

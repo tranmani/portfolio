@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
+import { GET as llmsRoute } from "../src/pages/llms.txt";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
@@ -73,7 +74,17 @@ describe("the open graph card", () => {
 });
 
 describe("llms.txt", () => {
-  const llms = readFileSync(new URL("../public/llms.txt", import.meta.url), "utf8");
+  // The published file: the hand-written base plus the games section the route adds.
+  let llms = "";
+  beforeAll(async () => {
+    const res = await llmsRoute({ site: new URL("https://tranmani.com/") } as unknown as Parameters<typeof llmsRoute>[0]);
+    llms = await res.text();
+  });
+
+  it("includes the games section built from the catalog", () => {
+    expect(llms).toContain("## Free browser games he made");
+    expect(llms).toContain("https://tranmani.com/games/");
+  });
 
   it("follows the llms.txt shape: one H1, then a blockquote summary", () => {
     const lines = llms.split("\n").filter((l) => l.trim());

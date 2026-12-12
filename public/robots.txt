@@ -1,6 +1,24 @@
 User-agent: *
 Allow: /
 
+# AI search and answer engines are welcome too. Listed by name so a crawler
+# that only honours its own group still sees an explicit allow.
+User-agent: GPTBot
+User-agent: OAI-SearchBot
+User-agent: ChatGPT-User
+User-agent: ClaudeBot
+User-agent: Claude-SearchBot
+User-agent: Claude-User
+User-agent: PerplexityBot
+User-agent: Perplexity-User
+User-agent: Google-Extended
+User-agent: Applebot-Extended
+User-agent: Bingbot
+User-agent: DuckAssistBot
+User-agent: MistralAI-User
+User-agent: CCBot
+Allow: /
+
 # /v1 and /v2 are deliberately NOT disallowed here. They carry a noindex
 # header and meta tag, and a crawler that is disallowed never fetches the page,
 # so it never sees the noindex and can keep a stale copy in the index.

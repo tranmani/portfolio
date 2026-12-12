@@ -1,6 +1,8 @@
 ---
 import "../styles/postcards.css";
 import Seo from "../components/Seo.astro";
+import SiteHeader from "../components/SiteHeader.astro";
+import SiteFooter from "../components/SiteFooter.astro";
 import { site } from "../lib/site";
 
 /**
@@ -14,6 +16,10 @@ interface Props {
   schema?: object[];
   /** For pages that should never be in an index, like the 404. */
   noindex?: boolean;
+  /** Passed through to Seo: the page's own share picture, og:type and page node. */
+  image?: { src: string; alt: string; width: number; height: number };
+  ogType?: "profile" | "website";
+  page?: Record<string, unknown>;
 }
 
 // "Almere" is where I live; "Amsterdam" is what a recruiter types into a search box.
@@ -22,13 +28,16 @@ const {
   description = site.description,
   schema = [],
   noindex = false,
+  image,
+  ogType,
+  page,
 } = Astro.props;
 ---
 
 <!doctype html>
 <html lang="en">
   <head>
-    <Seo title={title} description={description} schema={schema} noindex={noindex} />
+    <Seo title={title} description={description} schema={schema} noindex={noindex} image={image} ogType={ogType} page={page} />
     <link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/postcards/fraunces-latin-full-normal.woff2" />
     <link rel="preload" as="font" type="font/woff2" crossorigin href="/fonts/postcards/nunito-latin-wght-normal.woff2" />
     <slot name="head" />
@@ -37,6 +46,8 @@ const {
   <body class="pc">
     <a href="#main" class="pc-skip">Skip to content</a>
     <div class="blobs" aria-hidden="true"><span></span><span></span><span></span></div>
+    <SiteHeader />
     <slot />
+    <SiteFooter />
   </body>
 </html>

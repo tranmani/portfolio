@@ -13,7 +13,9 @@
     { "source": "/projects", "destination": "/#work", "permanent": true },
     { "source": "/experience", "destination": "/#experience", "permanent": true },
     { "source": "/contact", "destination": "/#contact", "permanent": true },
-    { "source": "/stack", "destination": "/#work", "permanent": true }
+    { "source": "/stack", "destination": "/#work", "permanent": true },
+    { "source": "/games/orbit-leap", "destination": "/games/rollbound", "permanent": true },
+    { "source": "/games/rune-bastion", "destination": "/games/rollbound", "permanent": true }
   ],
   "headers": [
     {
@@ -26,7 +28,7 @@
         { "key": "Permissions-Policy", "value": "camera=(), microphone=(), geolocation=()" },
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; script-src 'self' 'unsafe-inline' https://www.clarity.ms https://*.clarity.ms; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.clarity.ms https://c.bing.com; font-src 'self'; connect-src 'self' https://*.clarity.ms https://c.bing.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+          "value": "default-src 'self'; script-src 'self' 'unsafe-inline' https://www.clarity.ms https://*.clarity.ms; style-src 'self' 'unsafe-inline'; img-src 'self' data: https://*.clarity.ms https://c.bing.com; font-src 'self'; connect-src 'self' https://*.clarity.ms https://c.bing.com https://tm-games-scores.tranmani.workers.dev; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
         }
       ]
     },

@@ -14,14 +14,17 @@
     "test": "vitest run",
     "verify": "npm run check && npm run test && npm run build && node scripts/a11y.mjs",
     "og": "node --experimental-strip-types scripts/og.mjs",
+    "og:games": "node --experimental-strip-types scripts/og-games.mjs",
     "cv": "node --experimental-strip-types scripts/cv-pdf.mjs"
   },
   "dependencies": {
     "@astrojs/sitemap": "^3.7.4",
-    "astro": "^7.4.1"
+    "astro": "^7.4.1",
+    "three": "^0.187.0"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
+    "@types/three": "^0.187.0",
     "axe-core": "^4.14.0",
     "playwright": "^1.65.0",
     "typescript": "^5.9.3",

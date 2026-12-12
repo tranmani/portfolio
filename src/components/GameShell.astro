@@ -1,0 +1,162 @@
+---
+import Postcards from "../layouts/Postcards.astro";
+import GameArt from "./GameArt.astro";
+import { games, type GameInfo } from "../games/catalog";
+import { SCORES_API } from "../games/core/online";
+import { gameFacts, gameFaq, gameGraph, gamePath, gameTitle, listWords, ogImagePath, OG_SIZE, rankedModes } from "../games/seo";
+import { readdirSync } from "node:fs";
+import { publicDir } from "astro:config/server";
+import "../styles/games.css";
+import "../styles/game-skins.css";
+
+/**
+ * The page around one game: a top bar with the title and the sound and pause
+ * buttons, the stage the game draws on, then how to play, what is free and the
+ * player's own leaderboards. The game's script goes in the default slot.
+ */
+interface Props {
+  game: GameInfo;
+}
+const { game } = Astro.props;
+const others = games.filter((g) => g.slug !== game.slug);
+// Every picture the game can show, read at build time, so the game can load (and decode) all of
+// it behind the loading screen instead of art popping in mid-run. Menu cover first.
+const cover = `/games/covers/${game.slug}-s.webp`;
+let files: string[] = [];
+try {
+  files = readdirSync(new URL(`games/${game.slug}/`, publicDir)).filter((f) => f.endsWith(".webp")).sort();
+} catch {
+  files = [];
+}
+const assets = JSON.stringify([cover, ...files.map((f) => `/games/${game.slug}/${f}`)]);
+const online = SCORES_API !== "";
+const home = Astro.site!.toString();
+const graph = gameGraph(game, home, online);
+const facts = gameFacts(game);
+const boardModes = listWords(rankedModes(game).map((m) => m.label));
+const unranked = game.modes.filter((m) => m.unranked).map((m) => m.label);
+const starsNote = unranked.length > 0 ? ` ${listWords(unranked)} counts stars instead of scores, so it has no board.` : "";
+const faq = gameFaq(game, online);
+const share = { src: ogImagePath(game.slug), alt: `${game.title}: ${game.tagline}`, ...OG_SIZE };
+---
+
+<Postcards title={gameTitle(game)} description={game.meta} schema={graph.extra} image={share} ogType="website" page={graph.page}>
+  <Fragment slot="head">
+    <link rel="manifest" href={`/games/${game.slug}.webmanifest`} />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content={game.title} />
+  </Fragment>
+  <main id="main" class="gx-page">
+    <section class="gx" data-game={game.slug} data-title={game.title} data-assets={assets} aria-labelledby="gx-title">
+      <div class="gx-bar">
+        <a class="gx-back" href="/games/">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg>
+          <span>Games</span>
+        </a>
+        <h1 id="gx-title" class="gx-title">{game.title}</h1>
+        <button type="button" class="gx-icon gx-full" aria-pressed="false" aria-label="Full screen">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path class="on" d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"></path><path class="off" d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"></path></svg>
+        </button>
+        <button type="button" class="gx-icon gx-sound" aria-pressed="true" aria-label="Sound">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path class="on" d="M4 9h4l5-4v14l-5-4H4zM16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11"></path><path class="off" d="M4 9h4l5-4v14l-5-4H4zM17 9l5 6M22 9l-5 6"></path></svg>
+        </button>
+        <button type="button" class="gx-icon gx-pause" aria-label="Pause" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"></path></svg>
+        </button>
+      </div>
+      <div class="gx-stage" style={`--hue: ${game.hue}`}>
+        <canvas class="gx-canvas" role="img" aria-label={game.canvasLabel}></canvas>
+        <div class="gx-overlay">
+          <div class="gx-panel gx-loading" role="dialog" aria-labelledby="gx-title">
+            <img class="gx-hero" src={cover} alt="" width="600" height="400" decoding="async" fetchpriority="high" />
+            <p class="gx-kicker">Loading</p>
+            <p class="gx-h gx-load-title">{game.title}</p>
+            <div class="gx-meter" role="progressbar" aria-label="Loading game art" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span></span></div>
+            <noscript><p class="gx-blurb">This game needs JavaScript to run.</p></noscript>
+          </div>
+        </div>
+        <p class="gx-toast" role="status" aria-live="polite"></p>
+      </div>
+    </section>
+
+    <div class="gx-info">
+      <section class="gx-card gx-wide" aria-labelledby="about-h">
+        <h2 id="about-h">About {game.title}</h2>
+        <p>{game.description}</p>
+        <dl class="gx-ctl gx-facts">
+          {
+            facts.map((f) => (
+              <>
+                <dt>{f.term}</dt>
+                <dd>{f.detail}</dd>
+              </>
+            ))
+          }
+        </dl>
+      </section>
+
+      <section class="gx-card" aria-labelledby="how-h">
+        <h2 id="how-h">How to play</h2>
+        <p class="gx-tag">{game.tagline}</p>
+        <ol class="gx-how">{game.how.map((l) => <li>{l}</li>)}</ol>
+        <h3>Controls</h3>
+        <dl class="gx-ctl">
+          <dt>Touch</dt>
+          <dd>{game.touch}</dd>
+          <dt>Keyboard</dt>
+          <dd>{game.keys}</dd>
+        </dl>
+      </section>
+
+      <section class="gx-card" aria-labelledby="free-h">
+        <h2 id="free-h">Everything is free</h2>
+        <p>No ads, no account, no store. The things other games sell are part of the game here.</p>
+        <ul class="gx-free">{game.free.map((l) => <li>{l}</li>)}</ul>
+      </section>
+
+      <section class="gx-card gx-wide" aria-labelledby="board-h">
+        <h2 id="board-h">{online ? "Leaderboards" : "Your leaderboard"}</h2>
+        <p>
+          {
+            online
+              ? `The world top 20 for ${boardModes}, with your best score and the name you set, plus your own top ten kept on this device. No account needed. The daily board resets at midnight UTC.${starsNote}`
+              : `Your top ten for ${boardModes}, kept on this device. The daily board resets at midnight UTC.${starsNote}`
+          }
+        </p>
+        <div id="gx-boards" class="gx-boards"></div>
+      </section>
+
+      <section class="gx-card gx-wide" aria-labelledby="faq-h">
+        <h2 id="faq-h">Questions about {game.title}</h2>
+        {
+          faq.map((f) => (
+            <>
+              <h3 class="gx-q">{f.q}</h3>
+              <p>{f.a}</p>
+            </>
+          ))
+        }
+      </section>
+
+      <nav class="gx-card gx-wide" aria-labelledby="more-h">
+        <h2 id="more-h">More games</h2>
+        <ul class="gx-more">
+          {
+            others.map((g) => (
+              <li>
+                <a href={gamePath(g.slug)}>
+                  <GameArt slug={g.slug} />
+                  <span>{g.title}</span>
+                  <small>{g.genre}</small>
+                </a>
+              </li>
+            ))
+          }
+        </ul>
+      </nav>
+    </div>
+  </main>
+  <slot />
+</Postcards>

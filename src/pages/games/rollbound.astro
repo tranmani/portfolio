@@ -1,0 +1,10 @@
+---
+import GameShell from "../../components/GameShell.astro";
+import { gameBySlug } from "../../games/catalog";
+---
+
+<GameShell game={gameBySlug("rollbound")}>
+  <script>
+    import "../../games/rollbound/main";
+  </script>
+</GameShell>

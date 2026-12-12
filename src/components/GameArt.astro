@@ -1,0 +1,25 @@
+---
+/**
+ * The cover for each game, drawn from its own sprites, used on the library page and in the
+ * "More games" list under each game. A small and a large file let the
+ * browser pick the one that fits the card.
+ */
+interface Props {
+  slug: string;
+  eager?: boolean;
+}
+const { slug, eager = false } = Astro.props;
+const base = `/games/covers/${slug}`;
+---
+
+<img
+  class="gart"
+  src={`${base}-s.webp`}
+  srcset={`${base}-s.webp 600w, ${base}.webp 1200w`}
+  sizes="(min-width: 900px) 360px, 100vw"
+  width="600"
+  height="400"
+  alt=""
+  loading={eager ? "eager" : "lazy"}
+  decoding="async"
+/>
