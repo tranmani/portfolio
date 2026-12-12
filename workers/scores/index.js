@@ -18,8 +18,9 @@ export const MODES = {
   "petal-grid": ["classic", "zen"],
   brickwild: ["run"],
   rollbound: ["run"],
+  "merge-isle": ["run"],
+  // Skyrift and Worldseed were replaced by Merge Isle; kept so their old boards still work.
   worldseed: ["run"],
-  // Skyrift was replaced by Worldseed; kept so its old boards and any open runs still work.
   skyrift: ["run"],
 };
 const GAMES = new Set(Object.keys(MODES));

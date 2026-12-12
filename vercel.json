@@ -16,7 +16,8 @@
     { "source": "/stack", "destination": "/#work", "permanent": true },
     { "source": "/games/orbit-leap", "destination": "/games/rollbound", "permanent": true },
     { "source": "/games/rune-bastion", "destination": "/games/rollbound", "permanent": true },
-    { "source": "/games/skyrift", "destination": "/games/worldseed", "permanent": true }
+    { "source": "/games/skyrift", "destination": "/games/merge-isle", "permanent": true },
+    { "source": "/games/worldseed", "destination": "/games/merge-isle", "permanent": true }
   ],
   "headers": [
     {

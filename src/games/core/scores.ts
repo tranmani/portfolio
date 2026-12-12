@@ -64,15 +64,23 @@ export interface Result {
 }
 
 /** Records a finished run. A score of 0 counts as a play but never takes a place. */
-export function submit(game: string, mode: string, score: number, detail?: string, now = new Date()): Result {
+export function submit(game: string, mode: string, score: number, detail?: string, now = new Date(), replace?: string, play = !replace): Result {
   const key = boardKey(game, mode, now);
   const board = getBoard(game, mode, now);
+  // A game that records the same run again as it grows (an idle island) replaces its own row.
+  const old = replace ? board.top.findIndex((e) => e.id === replace) : -1;
+  if (play) board.plays++;
+  // A stale copy of the run (another tab) never lowers the row it shares.
+  if (old >= 0 && board.top[old]!.score >= Math.floor(score)) {
+    save(key, board);
+    return { rank: old, record: false, board, id: replace };
+  }
+  const kept = old >= 0 ? board.top.splice(old, 1)[0] : undefined;
   const previous = board.top[0]?.score ?? 0;
-  board.plays++;
   let rank: number | null = null;
   let id: string | undefined;
   if (score > 0) {
-    const entry: Entry = { name: playerName(), score: Math.floor(score), date: now.toISOString(), detail, id: newId() };
+    const entry: Entry = { name: kept?.name ?? playerName(), score: Math.floor(score), date: now.toISOString(), detail, id: kept?.id ?? newId() };
     // Ties go below the older run: you have to beat a score to pass it.
     let i = board.top.findIndex((e) => e.score < entry.score);
     if (i < 0) i = board.top.length;
@@ -125,9 +133,10 @@ export interface Stats {
   seconds: number;
 }
 
-export function addStats(game: string, seconds: number): void {
+/** Adds play time; `play` is false when a run that was already counted records again. */
+export function addStats(game: string, seconds: number, play = true): void {
   const s = load<Stats>(`stats:${game}`, { plays: 0, seconds: 0 });
-  save(`stats:${game}`, { plays: s.plays + 1, seconds: Math.round(s.seconds + Math.max(0, seconds)) });
+  save(`stats:${game}`, { plays: s.plays + (play ? 1 : 0), seconds: Math.round(s.seconds + Math.max(0, seconds)) });
 }
 
 export function getStats(game: string): Stats {

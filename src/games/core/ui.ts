@@ -430,7 +430,10 @@ export function toast(sh: Shell, text: string, ms = 1600): void {
 export function bindPause(sh: Shell, onPause: () => void): (live: boolean) => void {
   sh.pause.addEventListener("click", onPause);
   window.addEventListener("keydown", (e) => {
-    if ((e.key === "Escape" || e.key === "p" || e.key === "P") && !sh.pause.hidden) {
+    const t = e.target as HTMLElement | null;
+    // P is a letter in a text field, such as a nickname on a panel shown during play.
+    const typing = !!t && (t.isContentEditable || t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT");
+    if ((e.key === "Escape" || ((e.key === "p" || e.key === "P") && !typing)) && !sh.pause.hidden) {
       e.preventDefault();
       onPause();
     }
@@ -567,10 +570,10 @@ export interface EndOpts {
  * Saves the score and play time without showing anything. Games call it the
  * moment a run ends, so closing the tab during a death animation keeps the score.
  */
-export function recordRun(sh: Shell, o: Pick<EndOpts, "mode" | "score" | "detail" | "seconds" | "started">): Result {
+export function recordRun(sh: Shell, o: Pick<EndOpts, "mode" | "score" | "detail" | "seconds" | "started">, replace?: string, play = true): Result {
   const when = o.started ?? new Date();
-  const res = submit(sh.game, o.mode.id, o.score, o.detail, when);
-  addStats(sh.game, o.seconds);
+  const res = submit(sh.game, o.mode.id, o.score, o.detail, when, replace, play);
+  addStats(sh.game, o.seconds, play);
   // Only a player who picked a public nickname and asked for it posts on their own; see endRun().
   const alias = worldName();
   if (alias && autoPost()) res.posted = postWorld(sh.game, worldBoard(o.mode.id, when), o.score, alias, o.detail);
@@ -628,7 +631,7 @@ export function endRun(sh: Shell, o: EndOpts): Result {
  * types a public nickname and presses Post; the device board name above never
  * leaves the browser. Automatic posting of later runs is its own checkbox.
  */
-function worldBox(sh: Shell, o: EndOpts, res: Result, when: Date): HTMLElement {
+export function worldBox(sh: Shell, o: Pick<EndOpts, "mode" | "modes" | "score" | "detail">, res: Result, when: Date): HTMLElement {
   const board = worldBoard(o.mode.id, when);
   const status = h("p", { class: "gx-world-rank", "aria-live": "polite" });
   const pick = h("input", { type: "text", maxlength: "14", autocomplete: "off", value: worldName(), placeholder: "Public nickname", "aria-label": "Nickname for the world board" });

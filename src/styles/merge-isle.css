@@ -1,0 +1,363 @@
+/* Merge Isle HUD: coins and the goal on top, Build and Shop below, the book grid. */
+/* The number layer over the island never takes a tap. */
+.mi-ov {
+  pointer-events: none;
+}
+/* Dialogs paint above the island HUD; toasts sit just under it. */
+.gx[data-game="merge-isle"] .gx-overlay {
+  z-index: 2;
+}
+.gx[data-game="merge-isle"] .gx-toast {
+  z-index: 3;
+  top: calc(var(--mi-hud-top, 0px) + 0.5rem);
+}
+.mi-top,
+.mi-bottom {
+  position: absolute;
+  left: 0;
+  right: 0;
+  z-index: 1;
+  padding: 8px 10px;
+  color: #fffaf0;
+  font: 700 13px/1.25 var(--round, system-ui, sans-serif);
+  pointer-events: none;
+}
+.mi-top[hidden],
+.mi-bottom[hidden] {
+  display: none;
+}
+.mi-top {
+  top: 0;
+  display: grid;
+  gap: 4px;
+  background: linear-gradient(rgb(8 40 60 / 0.78), rgb(8 40 60 / 0));
+  padding-bottom: 18px;
+}
+.mi-bottom {
+  bottom: 0;
+  display: grid;
+  gap: 6px;
+  padding-bottom: max(10px, env(safe-area-inset-bottom));
+  background: linear-gradient(rgb(8 40 60 / 0), rgb(8 40 60 / 0.82) 35%);
+  padding-top: 18px;
+}
+.mi-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.mi-where {
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  overflow-wrap: anywhere;
+}
+.mi-gap {
+  flex: 1;
+}
+.mi-clock {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.14);
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+.mi-clock.mi-late {
+  background: #b8321f;
+  color: #fff;
+}
+.mi-chip {
+  min-height: 32px;
+  padding: 3px 11px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.12);
+  border: 1px solid rgb(255 255 255 / 0.22);
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  pointer-events: auto;
+}
+.mi-chip[hidden] {
+  display: none;
+}
+.mi-pearls {
+  color: #e6f4ff;
+}
+.mi-chip:hover {
+  background: rgb(255 255 255 / 0.22);
+}
+.mi-money {
+  gap: 6px;
+}
+.mi-coin {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #fff3b0, #f5b820 55%, #c98a0a);
+  box-shadow: inset 0 -2px 0 rgb(0 0 0 / 0.2), 0 1px 3px rgb(0 0 0 / 0.3);
+  flex: none;
+}
+.mi-coins {
+  font: 900 26px/1 var(--round, system-ui, sans-serif);
+  color: #ffe27a;
+  text-shadow: 0 2px 0 rgb(0 0 0 / 0.35);
+  font-variant-numeric: tabular-nums;
+}
+.mi-rate {
+  color: #d9f1ff;
+  font-weight: 800;
+}
+.mi-rate.mi-boost {
+  color: #ffd84a;
+  text-shadow: 0 0 8px rgb(255 216 74 / 0.7);
+}
+.mi-goal {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.mi-ladder {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  flex: 0 1 auto;
+  min-width: 26px;
+  max-width: 40%;
+}
+.mi-pip {
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: rgb(255 255 255 / 0.2);
+}
+.mi-pip.on {
+  background: #7dffa0;
+}
+.mi-pip.top {
+  box-shadow: 0 0 6px #7dffa0;
+}
+.mi-goalpic {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 0.14);
+  flex: none;
+}
+.mi-goaltext {
+  flex: 1 1 auto;
+  font-weight: 800;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.mi-tip {
+  margin: 0;
+  text-align: center;
+  font-weight: 800;
+  text-shadow: 0 1px 2px rgb(0 0 0 / 0.5);
+  min-height: 1.25em;
+}
+.mi-acts {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  align-items: stretch;
+  flex-wrap: wrap;
+}
+.mi-btn {
+  pointer-events: auto;
+  min-height: 52px;
+  padding: 8px 16px;
+  border-radius: 16px;
+  border: 2px solid rgb(255 255 255 / 0.35);
+  background: #1f6690;
+  color: #fff;
+  font: 900 15px/1.15 var(--round, system-ui, sans-serif);
+  box-shadow: inset 0 -4px 0 rgb(0 0 0 / 0.25);
+  cursor: pointer;
+}
+.mi-btn[hidden] {
+  display: none;
+}
+.mi-btn:hover {
+  filter: brightness(1.08);
+}
+.mi-btn:active {
+  transform: translateY(2px);
+  box-shadow: inset 0 -2px 0 rgb(0 0 0 / 0.25);
+}
+.mi-btn:focus-visible,
+.mi-chip:focus-visible {
+  outline: 3px solid #ffe27a;
+  outline-offset: 2px;
+}
+.mi-build {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: linear-gradient(#ffcf4a, #f0a419);
+  color: #4a2a00;
+  border-color: #fff0b8;
+  min-width: 200px;
+  font-size: 16px;
+}
+.mi-build.mi-poor {
+  background: linear-gradient(#c9b98d, #a8966a);
+  color: #3d3423;
+}
+.mi-buildpic {
+  width: 44px;
+  height: 44px;
+  margin: -4px 0;
+  flex: none;
+}
+.mi-bstack {
+  display: grid;
+  text-align: left;
+}
+.mi-bcost {
+  font-size: 13px;
+  font-weight: 800;
+  opacity: 0.85;
+}
+.mi-shop.mi-ready {
+  background: #1f7a44;
+  box-shadow: inset 0 -4px 0 rgb(0 0 0 / 0.25), 0 0 12px rgb(125 255 160 / 0.6);
+}
+.mi-sail {
+  background: linear-gradient(#1f6fb0, #155a94);
+  animation: mi-glow 1.4s ease-in-out infinite;
+}
+.mi-gull {
+  background: linear-gradient(#fff3b0, #ffd84a);
+  color: #4a3500;
+  animation: mi-glow 0.9s ease-in-out infinite;
+}
+@keyframes mi-glow {
+  50% {
+    box-shadow: inset 0 -4px 0 rgb(0 0 0 / 0.25), 0 0 18px rgb(255 255 255 / 0.7);
+  }
+}
+.mi-nudge {
+  animation: mi-nudge 0.35s ease-in-out;
+}
+@keyframes mi-nudge {
+  25% {
+    transform: translateX(-5px);
+  }
+  75% {
+    transform: translateX(5px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .mi-sail,
+  .mi-gull,
+  .mi-nudge {
+    animation: none;
+  }
+}
+@media (max-width: 420px) {
+  .mi-btn {
+    padding: 8px 12px;
+    font-size: 14px;
+  }
+  .mi-build {
+    min-width: 0;
+    flex: 1 1 100%;
+    justify-content: center;
+    order: -1;
+  }
+  .mi-coins {
+    font-size: 22px;
+  }
+}
+
+/* Panel extras: shop buttons that cannot be bought yet, the building book. */
+.gx-act.mi-poor {
+  opacity: 0.62;
+}
+.mi-book {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(92px, 1fr));
+  gap: 8px;
+  margin: 8px 0;
+}
+.mi-page {
+  margin: 0;
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 8px 4px;
+  border-radius: 12px;
+  background: rgb(255 255 255 / 0.08);
+  text-align: center;
+  font: 800 12px/1.2 var(--round, system-ui, sans-serif);
+}
+.mi-page img {
+  width: 64px;
+  height: 64px;
+}
+.mi-hidden {
+  opacity: 0.55;
+}
+.mi-q {
+  display: grid;
+  place-items: center;
+  width: 64px;
+  height: 64px;
+  font: 900 30px/1 var(--round, system-ui, sans-serif);
+}
+.mi-next {
+  margin-top: 6px;
+}
+
+/* Short landscape phones: one slim bar on top and bottom, so the board keeps room for touch. */
+@media (orientation: landscape) and (max-height: 480px) {
+  .mi-top {
+    grid-template-columns: auto auto 1fr;
+    align-items: center;
+    column-gap: 12px;
+    padding: 4px 10px 8px;
+  }
+  .mi-top > .mi-row:first-child {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .mi-coins {
+    font-size: 20px;
+  }
+  .mi-coin {
+    width: 18px;
+    height: 18px;
+  }
+  .mi-goalpic {
+    width: 28px;
+    height: 28px;
+  }
+  .mi-chip {
+    min-height: 28px;
+  }
+  .mi-tip {
+    display: none;
+  }
+  .mi-bottom {
+    padding-top: 8px;
+    padding-bottom: max(6px, env(safe-area-inset-bottom));
+  }
+  .mi-acts {
+    flex-wrap: nowrap;
+  }
+  .mi-btn {
+    min-height: 40px;
+    padding: 4px 12px;
+  }
+  .mi-build {
+    min-width: 0;
+    flex: 0 1 auto;
+    order: 0;
+  }
+  .mi-buildpic {
+    width: 32px;
+    height: 32px;
+  }
+}
