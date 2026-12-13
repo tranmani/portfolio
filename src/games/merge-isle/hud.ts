@@ -1,12 +1,37 @@
 /**
  * The DOM layer over the island: coins and income on top with the goal
- * ladder, and the big Build button with Shop, Sail and the gull below. Real
- * buttons, so everything works with a keyboard and a screen reader.
+ * ladder, and the big Build button with Shop and Sail below. Real buttons,
+ * so everything works with a keyboard and a screen reader. Coins earned by a
+ * tap or the gull fly up into the counter.
  */
 import { h } from "../core/ui";
-import { buildingName, islandDef, shortCoins } from "./content";
-import { buildCost, buildLevel, emptyPlot, goalMet, income, sailPearls } from "./rules";
+import { buildingName, islandDef, shortCoins, shortRate } from "./content";
+import { buildCost, buildLevel, emptyPlot, findPair, goalMet, income, sailPearls } from "./rules";
 import type { Game } from "./state";
+
+/** Writes text only when it changed, so a steady HUD costs no style or layout work. */
+function set(el: HTMLElement, text: string): void {
+  if (el.textContent !== text) el.textContent = text;
+}
+
+/** The one-line hint under the island. `held` is the picked-up building's match count, or -1 with none held. */
+export function tipFor(g: Game, held: number, firstMerge: boolean): string {
+  const i = g.isle;
+  if (i.gull > 0) return "A golden gull! Tap it in the sky for double income.";
+  if (held >= 0) return held ? "Drop it on a glowing match to merge, or on any plot to move it." : "No match yet. Drop it anywhere to move it.";
+  if (i.queue.length) return `${i.queue.length} crate${i.queue.length > 1 ? "s" : ""} waiting for room. Merge to free a plot.`;
+  if (firstMerge) return "Drag a Tent onto the other Tent to merge them.";
+  const pair = findPair(i);
+  if (pair) return `Two ${buildingName(i.plots[pair[0]]!)}s! Drag one onto the other.`;
+  if (g.mode === "run" && goalMet(g)) return "Goal reached! Sail on for Pearls, or stay and earn more.";
+  if (emptyPlot(i) < 0) return "The island is full. Merge, or open land in the Shop.";
+  if (i.coins >= buildCost(i)) return `Build a ${buildingName(buildLevel(i))}. Tap a building for bonus coins.`;
+  return `Next free crate in ${Math.max(1, Math.ceil(i.crateT))} s. Tap buildings for bonus coins.`;
+}
+
+function attr(el: HTMLElement, label: string): void {
+  if (el.getAttribute("aria-label") !== label) el.setAttribute("aria-label", label);
+}
 
 export interface HudCallbacks {
   build: () => void;
@@ -35,20 +60,26 @@ export class Hud {
   private buildCost = h("span", { class: "mi-bcost" });
   private buildBtn = h("button", { type: "button", class: "mi-btn mi-build", "aria-keyshortcuts": "B" }, this.buildPic, h("span", { class: "mi-bstack" }, this.buildName, this.buildCost)) as HTMLButtonElement;
   private shopBtn = h("button", { type: "button", class: "mi-btn mi-shop", "aria-keyshortcuts": "U" }, "Shop") as HTMLButtonElement;
-  private sailBtn = h("button", { type: "button", class: "mi-btn mi-sail", "aria-keyshortcuts": "S" }) as HTMLButtonElement;
-  private gullBtn = h("button", { type: "button", class: "mi-btn mi-gull", "aria-keyshortcuts": "G" }, "Catch the gull") as HTMLButtonElement;
+  private sailBtn = h("button", { type: "button", class: "mi-chip mi-sail", "aria-keyshortcuts": "S", hidden: "" }) as HTMLButtonElement;
+  // Off screen until it takes keyboard focus, so it never moves the island; screen readers and switch users still reach it.
+  private gullBtn = h("button", { type: "button", class: "mi-gullbtn", "aria-keyshortcuts": "G", hidden: "" }, "Catch the golden gull") as HTMLButtonElement;
+  private coinIcon = h("span", { class: "mi-coin", "aria-hidden": "true" });
   private pips: HTMLElement[] = [];
   private goalLv = -1;
+  private flying = 0;
+  private calm = window.matchMedia("(prefers-reduced-motion: reduce)");
 
-  constructor(stage: HTMLElement, before: Element, cb: HudCallbacks, private thumb: (lv: number) => string) {
+  constructor(private stage: HTMLElement, before: Element, cb: HudCallbacks, private thumb: (lv: number) => string) {
     this.top = h(
       "div",
       { class: "mi-top" },
       h("div", { class: "mi-row" }, this.where, h("span", { class: "mi-gap" }), this.clock, this.pearls, this.bookBtn),
-      h("div", { class: "mi-row mi-money" }, h("span", { class: "mi-coin", "aria-hidden": "true" }), this.coins, this.rate),
-      h("div", { class: "mi-goal" }, this.ladder, this.goalPic, this.goalText),
+      h("div", { class: "mi-row mi-money" }, this.coinIcon, this.coins, this.rate),
+      // Sail takes the goal text's place in this fixed-height row, so it never moves the island.
+      h("div", { class: "mi-goal" }, this.ladder, this.goalPic, this.goalText, this.sailBtn),
+      this.gullBtn,
     );
-    this.bottom = h("div", { class: "mi-bottom" }, this.tip, h("div", { class: "mi-acts" }, this.shopBtn, this.buildBtn, this.sailBtn, this.gullBtn));
+    this.bottom = h("div", { class: "mi-bottom" }, this.tip, h("div", { class: "mi-acts" }, this.shopBtn, this.buildBtn));
     stage.insertBefore(this.top, before);
     stage.insertBefore(this.bottom, before);
     this.buildBtn.addEventListener("click", () => cb.build());
@@ -79,22 +110,76 @@ export class Hud {
     b.classList.add("mi-nudge");
   }
 
+  /** Gold coins that arc from a point on the stage into the coin counter. */
+  fly(from: { x: number; y: number }, n: number): void {
+    if (this.top.hidden) return;
+    if (this.calm.matches) {
+      this.bump();
+      return;
+    }
+    const s = this.stage.getBoundingClientRect();
+    const c = this.coinIcon.getBoundingClientRect();
+    const tx = c.left + c.width / 2 - s.left;
+    const ty = c.top + c.height / 2 - s.top;
+    for (let k = 0; k < n && this.flying < 24; k++) {
+      this.flying++;
+      const el = h("span", { class: "mi-fly", "aria-hidden": "true" });
+      this.stage.append(el);
+      const x0 = from.x + (Math.random() - 0.5) * 30;
+      const y0 = from.y + (Math.random() - 0.5) * 16;
+      const mx = x0 + (tx - x0) * 0.35 + (Math.random() - 0.5) * 60;
+      const my = Math.min(y0, ty) - 30 - Math.random() * 40;
+      const a = el.animate(
+        [
+          { transform: `translate(${x0}px, ${y0}px) scale(0.4)`, opacity: 0 },
+          { transform: `translate(${x0}px, ${y0 - 18}px) scale(1.1)`, opacity: 1, offset: 0.15 },
+          { transform: `translate(${mx}px, ${my}px) scale(1)`, opacity: 1, offset: 0.55 },
+          { transform: `translate(${tx}px, ${ty}px) scale(0.7)`, opacity: 1 },
+        ],
+        { duration: 620 + Math.random() * 160, delay: k * 55, easing: "cubic-bezier(0.45, 0, 0.7, 1)", fill: "backwards" },
+      );
+      a.onfinish = a.oncancel = () => {
+        el.remove();
+        this.flying--;
+        this.bump();
+      };
+    }
+  }
+
+  /** A quick squash of the coin counter when coins land in it. */
+  /** A pop on the income rate, for the gull's doubling. */
+  pulseRate(): void {
+    if (this.calm.matches) return;
+    this.rate.classList.remove("mi-bump");
+    void this.rate.offsetWidth;
+    this.rate.classList.add("mi-bump");
+  }
+
+  private bump(): void {
+    if (this.calm.matches) return;
+    for (const el of [this.coinIcon, this.coins]) {
+      el.classList.remove("mi-bump");
+      void el.offsetWidth;
+      el.classList.add("mi-bump");
+    }
+  }
+
   update(g: Game, tip: string, rushLeft: number | null, canAffordShop: boolean): void {
     const i = g.isle;
     const def = islandDef(i.idx);
-    this.where.textContent = g.mode === "daily" ? `Island Rush · ${def.name}` : `${def.name}`;
+    set(this.where, g.mode === "daily" ? `Island Rush · ${def.name}` : `${def.name}`);
     this.clock.hidden = rushLeft === null;
     if (rushLeft !== null) {
       const s = Math.max(0, Math.ceil(rushLeft));
-      this.clock.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+      set(this.clock, `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`);
       this.clock.classList.toggle("mi-late", s <= 30);
     }
     this.pearls.hidden = g.mode !== "run";
-    this.pearls.textContent = `Pearls ${shortCoins(g.pearls)}`;
-    this.pearls.setAttribute("aria-label", `${g.pearls} Pearls. Open the Pearl perks.`);
-    this.coins.textContent = shortCoins(i.coins);
+    set(this.pearls, `Pearls ${shortCoins(g.pearls)}`);
+    attr(this.pearls, `${g.pearls} Pearls. Open the Pearl perks.`);
+    set(this.coins, shortCoins(i.coins));
     const inc = income(g);
-    this.rate.textContent = `+${shortCoins(inc)}/s${i.boost > 0 ? ` · gull ×2 ${Math.ceil(i.boost)}s` : ""}`;
+    set(this.rate, `+${shortRate(inc)}/s${i.boost > 0 ? ` · gull ×2 ${Math.ceil(i.boost)}s` : ""}`);
     this.rate.classList.toggle("mi-boost", i.boost > 0);
 
     // The goal ladder: one pip per building level up to the goal.
@@ -110,23 +195,26 @@ export class Hud {
       p.classList.toggle("top", k === i.best - 1);
     });
     const met = goalMet(g);
-    if (g.mode === "daily") this.goalText.textContent = `Best: ${buildingName(i.best)}`;
-    else this.goalText.textContent = met ? `${buildingName(goal)} built! Sail on when ready` : `Goal: ${buildingName(goal)} · best ${buildingName(i.best)}`;
-    this.ladder.setAttribute("aria-label", `Best building ${buildingName(i.best)}, level ${i.best} of ${goal}`);
+    if (g.mode === "daily") set(this.goalText, `Best: ${buildingName(i.best)}`);
+    else set(this.goalText, met ? `${buildingName(goal)} built! Sail on when ready` : `Goal: ${buildingName(goal)} · best ${buildingName(i.best)}`);
+    attr(this.ladder, `Best building ${buildingName(i.best)}, level ${i.best} of ${goal}`);
 
     const lv = buildLevel(i);
     const cost = buildCost(i);
     const full = emptyPlot(i) < 0;
     const pic = this.thumb(lv);
     if (this.buildPic.getAttribute("src") !== pic) this.buildPic.src = pic;
-    this.buildName.textContent = `Build ${buildingName(lv)}`;
-    this.buildCost.textContent = full ? "No room" : shortCoins(cost);
+    set(this.buildName, `Build ${buildingName(lv)}`);
+    set(this.buildCost, full ? "No room" : shortCoins(cost));
+    this.buildCost.classList.toggle("mi-nocoin", full);
     this.buildBtn.classList.toggle("mi-poor", full || i.coins < cost);
-    this.buildBtn.setAttribute("aria-label", `Build a ${buildingName(lv)} for ${shortCoins(cost)} coins${full ? ". No empty plot." : i.coins < cost ? ". Not enough coins." : ""}`);
+    attr(this.buildBtn, `Build a ${buildingName(lv)} for ${shortCoins(cost)} coins${full ? ". No empty plot." : i.coins < cost ? ". Not enough coins." : ""}`);
     this.shopBtn.classList.toggle("mi-ready", canAffordShop);
-    this.sailBtn.hidden = g.mode !== "run" || !met;
-    this.sailBtn.textContent = `Sail on · +${sailPearls(g)} Pearls`;
-    this.gullBtn.hidden = i.gull <= 0;
-    this.tip.textContent = tip;
+    this.gullBtn.hidden = !(i.gull > 0);
+    const sailing = g.mode === "run" && met;
+    this.sailBtn.hidden = !sailing;
+    this.goalText.hidden = sailing;
+    set(this.sailBtn, `Sail on · +${sailPearls(g)} Pearls`);
+    set(this.tip, tip);
   }
 }

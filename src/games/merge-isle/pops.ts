@@ -53,6 +53,8 @@ export class Pops {
     this.c?.clearRect(0, 0, this.w, this.h);
   }
 
+  private drawn = false;
+
   get busy(): boolean {
     return this.pops.length > 0;
   }
@@ -61,7 +63,9 @@ export class Pops {
   draw(dt: number, view: View): boolean {
     const c = this.c;
     if (!c) return false;
-    c.clearRect(0, 0, this.w, this.h);
+    // Clear only when the last frame drew something: an empty layer costs nothing.
+    if (this.drawn) c.clearRect(0, 0, this.w, this.h);
+    this.drawn = this.pops.length > 0;
     if (!this.pops.length) return false;
     c.textAlign = "center";
     c.textBaseline = "middle";

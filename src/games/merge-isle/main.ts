@@ -7,13 +7,13 @@ import { best, getBoard, type Result } from "../core/scores";
 import { forControl, pointer } from "../core/input";
 import { h, shell, boot, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, recordRun, renderPageBoards, toast, focusStage, worldBox, type Mode } from "../core/ui";
 import { online } from "../core/online";
-import { MAX_PLOTS, NAMED, RUSH_SECONDS, buildingName, islandDef, shortCoins, startCoins } from "./content";
-import { build, buildCost, buildLevel, canShop, catchGull, emptyPlot, findPair, fx, goalMet, income, isOpen, move, newGame, plotIncome, sail, settleAway, tap, tick } from "./rules";
+import { NAMED, RUSH_SECONDS, buildingName, islandDef, shortCoins, shortRate, startCoins } from "./content";
+import { build, buildCost, canShop, catchGull, emptyPlot, fx, goalMet, income, isOpen, move, newGame, plotIncome, sail, settleAway, tap, tick, validGame } from "./rules";
 import { SHOP } from "./content";
 import type { Game } from "./state";
 import { View } from "./view3d";
 import { Pops } from "./pops";
-import { Hud } from "./hud";
+import { Hud, tipFor } from "./hud";
 import { journal, type FeatCtx } from "./feats";
 import { awayPanel, bookPanel, forgetPanel, howPanel, panelKind, perksPanel, refreshPanel, sailPanel, shopPanel } from "./panels";
 
@@ -109,20 +109,35 @@ new MutationObserver(() => {
   hud.top.inert = covered;
   hud.bottom.inert = covered;
   if (!covered) {
+    sideBack = null;
     forgetPanel();
     refresh();
   }
   kick();
 }).observe(sh.overlay, { attributes: true, attributeFilter: ["hidden"] });
 
+// The island framing only ever grows its margins for one stage size, so a tip that wraps or a Sail
+// button that comes and goes does not make the camera jump back and forth.
+let fitKey = "";
+let fitTop = 0;
+let fitBottom = 0;
 function resize(): void {
   const r = sh.stage.getBoundingClientRect();
   const w = Math.max(1, Math.round(r.width));
   const hh = Math.max(1, Math.round(r.height));
   const { top, bottom } = hud.heights();
+  const k = `${w}x${hh}:${hud.top.hidden}`;
+  if (k !== fitKey) {
+    fitKey = k;
+    fitTop = top;
+    fitBottom = bottom;
+  } else {
+    fitTop = Math.max(fitTop, top);
+    fitBottom = Math.max(fitBottom, bottom);
+  }
   // Toasts sit just under the top HUD rather than behind it.
   sh.stage.style.setProperty("--mi-hud-top", `${Math.round(top)}px`);
-  view?.resize(w, hh, Math.min(ratioCap, window.devicePixelRatio || 1), top, bottom);
+  view?.resize(w, hh, Math.min(ratioCap, window.devicePixelRatio || 1), fitTop, fitBottom);
   pops.resize(w, hh, Math.min(2, window.devicePixelRatio || 1));
   kick();
 }
@@ -211,29 +226,6 @@ function persist(): void {
   save(`last:${GAME}`, mode.id);
 }
 
-function validGame(x: unknown): x is Game {
-  const s = x as Game | null;
-  const i = s?.isle;
-  return (
-    !!s &&
-    s.v === 1 &&
-    (s.mode === "run" || s.mode === "daily") &&
-    !!i &&
-    Array.isArray(i.plots) &&
-    i.plots.length === MAX_PLOTS &&
-    i.plots.every((n) => Number.isInteger(n) && n >= 0) &&
-    Number.isFinite(i.coins) &&
-    Number.isFinite(i.earned) &&
-    Array.isArray(i.queue) &&
-    !!i.shop &&
-    SHOP.every((d) => Number.isInteger(i.shop[d.id])) &&
-    !!s.perks &&
-    Number.isFinite(s.pearls) &&
-    Number.isFinite(s.fame) &&
-    Number.isFinite(s.seen)
-  );
-}
-
 function savedRun(id: string): Saved | null {
   const s = load<Saved | null>(key(id), null);
   if (!s || !validGame(s.g)) return null;
@@ -269,24 +261,10 @@ function bookFound(): number {
   return Math.max(g?.found ?? 0, journal.stat("bestFound"));
 }
 
-function tip(): string {
-  if (!g) return "";
-  const i = g.isle;
-  if (sel >= 0) return matches(sel).length ? "Drop it on a glowing match to merge, or on any plot to move it." : "No match yet. Drop it anywhere to move it.";
-  if (i.queue.length) return `${i.queue.length} crate${i.queue.length > 1 ? "s" : ""} waiting for room. Merge to free a plot.`;
-  if (journal.stat("merges") === 0) return "Drag a Tent onto the other Tent to merge them.";
-  const pair = findPair(i);
-  if (pair) return `Two ${buildingName(i.plots[pair[0]]!)}s! Drag one onto the other.`;
-  if (g.mode === "run" && goalMet(g)) return "Goal reached! Sail on for Pearls, or stay and earn more.";
-  if (emptyPlot(i) < 0) return "The island is full. Merge, or open land in the Shop.";
-  if (i.coins >= buildCost(i)) return `Build a ${buildingName(buildLevel(i))}. Tap a building for bonus coins.`;
-  return `Next free crate in ${Math.max(1, Math.ceil(i.crateT))} s. Tap buildings for bonus coins.`;
-}
-
 function refresh(): void {
   if (!g) return;
   const affordable = SHOP.some((d) => canShop(g!, d.id));
-  hud.update(g, tip(), g.mode === "daily" ? RUSH_SECONDS - g.isle.time : null, affordable);
+  hud.update(g, tipFor(g, sel >= 0 ? matches(sel).length : -1, journal.stat("merges") === 0), g.mode === "daily" ? RUSH_SECONDS - g.isle.time : null, affordable);
 }
 
 /** Every so often one building shows what it earns, so the island feels busy. */
@@ -296,7 +274,8 @@ function idlePop(): void {
   if (!built.length) return;
   popAt = (popAt + 1) % built.length;
   const p = built[popAt]!;
-  pops.pop(p, `+${shortCoins(plotIncome(g, p))}`, g.isle.boost > 0 ? "#ffd84a" : "#fff3b0", 12);
+  // A per-second rate, the same unit as the HUD's total: every building's /s adds up to it.
+  pops.pop(p, `+${shortRate(plotIncome(g, p))}/s`, g.isle.boost > 0 ? "#ffd84a" : "#fff3b0", 12);
 }
 
 // ---- Rule effects: pictures, sounds, words ----
@@ -331,6 +310,7 @@ function drain(): void {
         break;
       case "coins":
         pops.pop(f.at, `+${shortCoins(f.n)}`, "#ffe27a", 15);
+        if (view) hud.fly(view.project(f.at), Math.min(5, 1 + Math.floor(Math.log10(Math.max(1, f.n)))));
         tone(988, 0.05, { type: "sine", vol: 0.05, vary: 0.1 });
         break;
       case "new":
@@ -351,6 +331,17 @@ function drain(): void {
         journal.add("gulls");
         toast(sh, "Golden gull! Double income for 30 s", 1800);
         chime(988, 3, 0.06);
+        // The gull pays no lump sum; it doubles the rate, so the rate is what lights up.
+        hud.pulseRate();
+        break;
+      case "gullIn":
+        tone(1320, 0.08, { type: "sine", vol: 0.05, to: 1760 });
+        tone(1480, 0.1, { type: "sine", vol: 0.04, to: 1980, delay: 0.12 });
+        // Clear first: the live region stays quiet when the same line is set twice, and every gull should be heard.
+        sr.textContent = "";
+        requestAnimationFrame(() =>
+          say(`A golden gull is flying over the island.${panelOpen(sh) ? " Close this panel, then" : ""} Tap it, or press G, for double income.`),
+        );
         break;
       case "full":
         if (performance.now() - fullToastAt > 8000) {
@@ -449,17 +440,43 @@ function usePlot(p: number, withCoins: boolean): void {
 
 // ---- Panels from the HUD ----
 /** Opens a panel over the island; time keeps running. */
+let sideBack: (() => void) | null = null;
+let escHeld = false;
 function side(open: (back: () => void) => void): void {
   if (!g || !live || halted || panelOpen(sh)) return;
   sel = -1;
   marks();
-  open(() => {
+  const back = () => {
+    sideBack = null;
     forgetPanel();
     hidePanel(sh);
     focusStage(sh);
     refresh();
-  });
+  };
+  sideBack = back;
+  open(back);
 }
+
+// Escape closes a shop, perks or book panel back to the island instead of opening Pause over it.
+// Capture phase, so it runs before the shared pause key handler.
+window.addEventListener(
+  "keydown",
+  (e) => {
+    if (e.key !== "Escape") return;
+    // One held Escape is one action: its repeats must not go on to open Pause over the island.
+    const repeat = escHeld && e.repeat;
+    if (!repeat && (!sideBack || !live || halted || !panelOpen(sh))) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (repeat) return;
+    escHeld = true;
+    sideBack?.();
+  },
+  true,
+);
+window.addEventListener("keyup", (e) => {
+  if (e.key === "Escape") escHeld = false;
+});
 
 function openShop(): void {
   side((back) =>
@@ -532,13 +549,14 @@ function doSail(): void {
       chime(698, 4, 0.06);
       persist();
     },
-    () => {
+    (sideBack = () => {
+      sideBack = null;
       forgetPanel();
       hidePanel(sh);
       focusStage(sh);
       toast(sh, `${def.name}: ${def.twist}`, 3200);
       refresh();
-    },
+    }),
     post,
   );
   const label = sh.panel.querySelector(".gx-kicker");
@@ -664,6 +682,7 @@ function finishRush(): void {
   const cg = g;
   if (!cg || !live) return;
   endedAt = performance.now();
+  sideBack = null;
   live = false;
   setLive(false);
   hud.show(false);
@@ -744,6 +763,7 @@ function showPause(): void {
   const cg = g;
   if (!cg || !live) return;
   halted = true;
+  sideBack = null;
   forgetPanel();
   sel = -1;
   marks();
@@ -919,7 +939,10 @@ function step(dx: number, dy: number): void {
 }
 
 window.addEventListener("keydown", (e) => {
-  if (e.metaKey || e.ctrlKey || e.altKey || !g || !live || halted || panelOpen(sh) || forControl(e)) return;
+  // G catches the gull even with a game button focused (HUD or top bar): the arrival line tells players to press it.
+  const t = e.target;
+  const hudKey = e.code === "KeyG" && t instanceof HTMLButtonElement && !!t.closest('.gx[data-game="merge-isle"]');
+  if (e.metaKey || e.ctrlKey || e.altKey || !g || !live || halted || panelOpen(sh) || (forControl(e) && !hudKey)) return;
   const c = e.code;
   const dirs: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1], KeyA: [-1, 0], KeyD: [1, 0], KeyW: [0, -1] };
   const d = dirs[c];

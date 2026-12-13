@@ -4,7 +4,7 @@
  * the DOM, so tests and the balance bot run the same code as the game.
  */
 import { Rand } from "../core/rng";
-import { MAX_PLOTS, NAMED, OPEN_ORDER, PERKS, START_PLOTS, crateGap, crewGap, islandDef, perkDef, shopDef, startCoins, type PerkId, type ShopId } from "./content";
+import { MAX_PLOTS, NAMED, OPEN_ORDER, PERKS, SHOP, START_PLOTS, crateGap, crewGap, islandDef, perkDef, shopDef, startCoins, type PerkId, type ShopId } from "./content";
 import { noPerks, noShop, type Fx, type Game, type Isle } from "./state";
 
 /** Effects for the view since it last looked. */
@@ -338,6 +338,7 @@ export function tick(g: Game, dt: number): void {
       i.gullT = r.range(55, 95);
       g.rng = r.s;
       i.gull = GULL_STAYS;
+      fx.push({ k: "gullIn" });
     }
   }
 }
@@ -388,3 +389,27 @@ export function sail(g: Game): number {
 
 /** True for levels past the named ladder. */
 export const isWonder = (lv: number): boolean => lv > NAMED;
+
+/** True when x looks like a saved game this version can load. */
+export function validGame(x: unknown): x is Game {
+  const s = x as Game | null;
+  const i = s?.isle;
+  return (
+    !!s &&
+    s.v === 1 &&
+    (s.mode === "run" || s.mode === "daily") &&
+    !!i &&
+    Array.isArray(i.plots) &&
+    i.plots.length === MAX_PLOTS &&
+    i.plots.every((n) => Number.isInteger(n) && n >= 0) &&
+    Number.isFinite(i.coins) &&
+    Number.isFinite(i.earned) &&
+    Array.isArray(i.queue) &&
+    !!i.shop &&
+    SHOP.every((d) => Number.isInteger(i.shop[d.id])) &&
+    !!s.perks &&
+    Number.isFinite(s.pearls) &&
+    Number.isFinite(s.fame) &&
+    Number.isFinite(s.seen)
+  );
+}

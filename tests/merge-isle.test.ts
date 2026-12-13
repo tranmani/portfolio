@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { BUILDINGS, ISLANDS, MAX_PLOTS, OPEN_ORDER, PERKS, SHOP, START_PLOTS, buildingName, islandDef, shortCoins } from "../src/games/merge-isle/content";
+import { BUILDINGS, ISLANDS, MAX_PLOTS, OPEN_ORDER, PERKS, SHOP, START_PLOTS, buildingName, islandDef, shortCoins, shortRate } from "../src/games/merge-isle/content";
 import {
-  build, buildCost, buyPerk, buyShop, canMerge, catchGull, emptyPlot, fx, goalMet, income, isOpen, lavaPlots, merge, move, newGame, openCount, sail, sailPearls, settleAway, tick,
+  build, buildCost, buyPerk, buyShop, canMerge, catchGull, emptyPlot, fx, goalMet, income, isOpen, lavaPlots, merge, move, newGame, openCount, sail, sailPearls, settleAway, tick, validGame,
 } from "../src/games/merge-isle/rules";
 import { playIsle } from "./merge-isle-bot";
 
@@ -11,6 +11,10 @@ describe("merge isle content", () => {
     expect(BUILDINGS[9]).toBe("Lighthouse");
     expect(buildingName(13)).toBe("Wonder 1");
     expect(shortCoins(1234)).toBe("1.23K");
+    // Small rates keep a decimal, so two 2.5/s roofs read as the 5/s total.
+    expect(shortRate(2.5)).toBe("2.5");
+    expect(shortRate(12)).toBe("12");
+    expect(shortRate(1234)).toBe("1.23K");
     expect(shortCoins(5_600_000)).toBe("5.6M");
     expect(islandDef(ISLANDS.length).goal).toBeGreaterThan(islandDef(ISLANDS.length - 1).goal);
   });
@@ -75,11 +79,21 @@ describe("merge isle rules", () => {
   });
   it("doubles income with the gull", () => {
     const g = newGame("run", 1);
+    fx.length = 0;
     tick(g, 45);
     expect(g.isle.gull).toBeGreaterThan(0);
+    // The arrival is an effect of its own, for the chirp and the screen-reader line.
+    expect(fx.some((f) => f.k === "gullIn")).toBe(true);
     expect(catchGull(g)).toBe(true);
     expect(income(g)).toBeCloseTo(income(g, false) * 2, 5);
     fx.length = 0;
+  });
+  it("accepts a real save and refuses a broken one", () => {
+    const g = newGame("run", 1);
+    expect(validGame(JSON.parse(JSON.stringify(g)))).toBe(true);
+    expect(validGame({ ...g, isle: { ...g.isle, plots: g.isle.plots.slice(1) } })).toBe(false);
+    expect(validGame({ ...g, isle: { ...g.isle, coins: Number.NaN } })).toBe(false);
+    expect(validGame(null)).toBe(false);
   });
   it("pays half while away, capped", () => {
     const g = newGame("run", 1, 0);

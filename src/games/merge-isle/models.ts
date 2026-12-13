@@ -376,14 +376,25 @@ export function crateModel(): Geo {
   ]);
 }
 
-export function gullModel(): Geo {
-  return build([
-    { g: ico(0.12, 1), c: 0xffffff, s: [1.6, 0.8, 0.9] },
-    { g: ico(0.07, 1), c: 0xffffff, p: [0.2, 0.05, 0] },
-    { g: cone(0.03, 0.09, 5), c: 0xf2a33a, p: [0.3, 0.04, 0], r: [0, 0, -Math.PI / 2] },
-    { g: box(0.16, 0.02, 0.5), c: GOLD, p: [0, 0.04, 0.3], r: [0.3, 0, 0] },
-    { g: box(0.16, 0.02, 0.5), c: GOLD, p: [0, 0.04, -0.3], r: [-0.3, 0, 0] },
-  ]);
+/** The golden gull: a body facing +x, and one wing for each side that hinges at the body. */
+export function gullModel(): { body: Geo; wingL: Geo; wingR: Geo } {
+  const wing = (side: 1 | -1) =>
+    build([
+      { g: box(0.17, 0.022, 0.3), c: GOLD, p: [0, 0, 0.15 * side] },
+      { g: box(0.13, 0.02, 0.2), c: 0xfff3c4, p: [-0.02, 0, 0.38 * side], r: [0, 0.25 * side, 0] },
+    ]);
+  return {
+    body: build([
+      { g: ico(0.12, 1), c: 0xffffff, s: [1.6, 0.8, 0.9] },
+      { g: ico(0.07, 1), c: 0xffffff, p: [0.2, 0.05, 0] },
+      { g: ico(0.014, 0), c: 0x202020, p: [0.25, 0.08, 0.05] },
+      { g: ico(0.014, 0), c: 0x202020, p: [0.25, 0.08, -0.05] },
+      { g: cone(0.03, 0.09, 5), c: 0xf2a33a, p: [0.3, 0.04, 0], r: [0, 0, -Math.PI / 2] },
+      { g: box(0.12, 0.02, 0.14), c: GOLD, p: [-0.21, 0.02, 0], r: [0, 0, 0.2] },
+    ]),
+    wingL: wing(1),
+    wingR: wing(-1),
+  };
 }
 
 export function coinModel(): Geo {

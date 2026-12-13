@@ -2,7 +2,8 @@ import * as THREE from "three";
 import { COLS, ROWS, islandDef, type IslandDef } from "./content";
 import { isOpen, lavaPlots } from "./rules";
 import type { Fx, Game } from "./state";
-import { buildingModel, coinModel, crateModel, gullModel, treeModel, type Model } from "./models";
+import { buildingModel, coinModel, crateModel, treeModel, type Model } from "./models";
+import { Gull } from "./gull3d";
 import { Juice } from "./juice";
 
 const calm = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : ({ matches: false } as MediaQueryList);
@@ -54,8 +55,7 @@ export class View {
   private treeGeo: THREE.BufferGeometry | null = null;
   private crateGeo = crateModel();
   private drops: Drop[] = [];
-  private gull: THREE.Mesh;
-  private gullA = 0;
+  private gull: Gull;
   private sea: THREE.Mesh;
   private foam: THREE.Mesh;
   private pickRing: THREE.Mesh;
@@ -120,10 +120,7 @@ export class View {
     this.foam.position.y = -0.32;
     this.scene.add(this.foam);
 
-    this.gull = new THREE.Mesh(gullModel(), this.mat);
-    this.gull.visible = false;
-    this.gull.castShadow = true;
-    this.scene.add(this.gull);
+    this.gull = new Gull(this.scene, this.mat);
 
     const ringGeo = new THREE.RingGeometry(0.4, 0.5, 32);
     ringGeo.rotateX(-Math.PI / 2);
@@ -390,7 +387,6 @@ export class View {
     if (m.spin) {
       spin = new THREE.Mesh(m.spin.g, m.spin.axis === "y" ? this.beamMat : this.mat);
       spin.position.set(...m.spin.at);
-      if (m.spin.axis === "z") spin.castShadow = true;
       group.add(spin);
     }
     this.centre(p, group.position);
@@ -479,8 +475,7 @@ export class View {
         break;
       }
       case "gull":
-        if (!quiet) this.juice.burst(this.gull.position.clone(), 8, false);
-        this.gull.visible = false;
+        this.gull.caught(this.juice, quiet);
         break;
       default:
         break;
@@ -548,7 +543,7 @@ export class View {
 
   /** True when a CSS pixel is near the gull. */
   hitsGull(x: number, y: number): boolean {
-    if (!this.gull.visible) return false;
+    if (!this.gull.catchable) return false;
     const s = this.screen(this.gull.position);
     return Math.hypot(s.x - x, s.y - y) < Math.max(36, this.w * 0.06);
   }
@@ -572,7 +567,7 @@ export class View {
   }
 
   get gullShown(): boolean {
-    return this.gull.visible;
+    return this.gull.catchable;
   }
 
   /** Draws a frame when something moves, or at a calm rate for the sails and the sea. */
@@ -581,10 +576,12 @@ export class View {
     this.busy = Math.max(0, this.busy - dt);
     const fast = this.busy > 0 || this.drops.length > 0 || this.juice.busy || this.dragAt !== null || this.shake > 0;
     this.idle += dt;
-    if (!fast && this.idle < 1 / 20) return;
+    if (!fast && this.idle < 1 / 30) return;
     const step = this.idle;
     this.idle = 0;
     const quiet = calm.matches;
+    // True while a building's shadow moves on a calm frame: a lift easing, or the picked one bobbing.
+    let settling = this.sel >= 0 && this.blds.has(this.sel) && !quiet;
 
     for (const b of this.blds.values()) {
       if (b.spin && !quiet) {
@@ -592,6 +589,7 @@ export class View {
         else b.spin.rotation.y += step * 1.1;
       }
       const want = this.blds.get(this.sel) === b ? LIFT : 0;
+      if (Math.abs(want - b.lift) > 0.002) settling = true;
       b.lift += (want - b.lift) * Math.min(1, step * 14);
       const base = scaleFor(b.lv);
       if (b.pop >= 0) {
@@ -644,29 +642,17 @@ export class View {
       (this.foam.material as THREE.MeshBasicMaterial).opacity = 0.35 + Math.sin(this.t * 1.3) * 0.12;
     }
 
-    const showGull = !!g && g.isle.gull > 0;
-    if (showGull && !this.gull.visible) {
-      this.gull.visible = true;
-      this.gullA = Math.random() * Math.PI * 2;
-    }
-    if (!showGull) this.gull.visible = false;
-    if (this.gull.visible) {
-      this.gullA += step * (quiet ? 0.25 : 0.55);
-      const [sx, sz] = this.span();
-      const x = Math.cos(this.gullA) * sx * 0.42;
-      const z = Math.sin(this.gullA) * sz * 0.42;
-      this.gull.position.set(x, 1.9 + Math.sin(this.t * 3) * 0.12, z);
-      this.gull.rotation.set(0, -this.gullA - Math.PI, Math.sin(this.t * 3) * 0.12);
-      const pulse = 1.4 + Math.sin(this.t * 8) * (quiet ? 0 : 0.12);
-      this.gull.scale.setScalar(pulse);
-    }
+    this.gull.step(step, this.t, g ? g.isle.gull : 0, this.span(), quiet, this.juice);
 
     this.juice.step(step);
     if (this.shake > 0) {
       this.shake = Math.max(0, this.shake - step);
       this.root.position.set((Math.random() - 0.5) * this.shake * 0.4, 0, (Math.random() - 0.5) * this.shake * 0.4);
     } else this.root.position.set(0, 0, 0);
-    if (fast) this.renderer.shadowMap.needsUpdate = true;
+    // Sails and the gull cast no shadow, so on calm frames only a lifted or bobbing building moves a
+    // shadow. A stale shadow froze and then jumped; redrawing it on every calm frame cost too much.
+    // Sparks and the gull's trail keep frames fast but cast no shadow, so they do not count here.
+    if (this.busy > 0 || this.drops.length > 0 || this.dragAt !== null || this.shake > 0 || settling) this.renderer.shadowMap.needsUpdate = true;
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -728,6 +714,8 @@ export class View {
 
 /** Taller buildings grow a little wider too, but never leave their plot. */
 export function scaleFor(lv: number): number {
+  // The first three models are small, so they get a boost to fill their plot.
+  if (lv <= 3) return [1.45, 1.45, 1.25, 1.1][lv]!;
   return Math.min(1.12, 0.9 + lv * 0.02);
 }
 

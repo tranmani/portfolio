@@ -139,8 +139,8 @@ export class Juice {
 
   step(dt: number): void {
     // Sparks: fall a little, shrink out.
+    // Live bits are packed to the front in place, so a frame allocates nothing.
     let n = 0;
-    const alive: Bit[] = [];
     for (const b of this.bits) {
       b.t += dt;
       if (b.t >= b.life) continue;
@@ -157,20 +157,19 @@ export class Juice {
       tmp.updateMatrix();
       this.bitMesh.setMatrixAt(n, tmp.matrix);
       this.bitMesh.setColorAt(n, b.color!);
-      n++;
-      alive.push(b);
+      this.bits[n++] = b;
     }
     if (this.bitMesh.instanceColor) this.bitMesh.instanceColor.needsUpdate = true;
-    this.bits = alive;
+    this.bits.length = n;
     this.bitMesh.count = n;
     this.bitMesh.instanceMatrix.needsUpdate = true;
 
     let m = 0;
-    const coins: Bit[] = [];
+    let live = 0;
     for (const c of this.coinsArr) {
       c.t += dt;
       if (c.t >= c.life) continue;
-      coins.push(c);
+      this.coinsArr[live++] = c;
       if (c.t < 0) continue;
       c.v.y -= 7 * dt;
       c.p.addScaledVector(c.v, dt);
@@ -181,7 +180,7 @@ export class Juice {
       tmp.updateMatrix();
       this.coinMesh.setMatrixAt(m++, tmp.matrix);
     }
-    this.coinsArr = coins;
+    this.coinsArr.length = live;
     this.coinMesh.count = m;
     this.coinMesh.instanceMatrix.needsUpdate = true;
 

@@ -60,6 +60,7 @@ export type Fx =
   | { k: "new"; lv: number }
   | { k: "goal" }
   | { k: "gull" }
+  | { k: "gullIn" }
   | { k: "full" };
 
 export const noShop = (): Shop => ({ tools: 0, builder: 0, harbor: 0, land: 0, crew: 0 });

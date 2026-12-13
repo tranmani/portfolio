@@ -47,7 +47,7 @@ export function shopPanel(sh: Shell, g: Game, onBuy: (id: ShopId) => void, back:
     const d = shopDef(id);
     const say = (n: number) => d.text(n, g.isle.idx, g.perks.quick);
     if (lv >= shopMax(g, id)) return `${say(lv)} · Maxed`;
-    return `${shortCoins(shopCost(g, id))} coins · next: ${say(lv + 1)}`;
+    return `Next: ${say(lv + 1)} · ${shortCoins(shopCost(g, id))} coins`;
   };
   const poor = (id: ShopId) => g.isle.shop[id] >= shopMax(g, id) || g.isle.coins < shopCost(g, id);
   const buy = (id: ShopId) => {
@@ -91,7 +91,7 @@ export function perksPanel(sh: Shell, g: Game, onBuy: (id: PerkId) => void, back
     const lv = g.perks[id];
     const d = perkDef(id);
     if (lv >= d.max) return `${d.text(lv)} · Maxed`;
-    return `${perkCost(g, id)} Pearls · ${lv ? `${d.text(lv)}, next: ` : ""}${d.text(lv + 1)}`;
+    return `${lv ? "Next: " : ""}${d.text(lv + 1)} · ${perkCost(g, id)} Pearls`;
   };
   const buy = (id: PerkId) => {
     const d = perkDef(id);
@@ -189,7 +189,7 @@ export function awayPanel(sh: Shell, coins: number, seconds: number, back: () =>
 export function howPanel(sh: Shell, back: () => void): void {
   const rows: [string, string][] = [
     ["Merge", "Drag a building onto the same building. Two Tents make a Hut, two Huts a Cabin, and on up to the Palace and past it."],
-    ["Earn", "Every building earns coins every second. Bigger buildings earn far more. Tap a building for a little extra."],
+    ["Earn", "Every building earns coins every second; the +N/s over a roof is its share. Added up, they make about the +/s under your coins. Bigger buildings earn far more. Tap a building for a little extra."],
     ["Build", "Build buys a new building on an empty plot. Free crates also wash ashore. The Builder upgrade makes Build give bigger buildings."],
     ["Shop", "Better Tools raise all income, Harbor brings crates faster, More Land opens plots, and a Merge Crew merges for you."],
     ["Gull", "A golden gull flies by now and then. Catch it for 30 seconds of double income."],

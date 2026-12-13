@@ -71,7 +71,7 @@ export const ISLANDS: readonly IslandDef[] = [
   { name: "Palm Cove", goal: 11, twist: "Crates wash ashore twice as fast.", tree: "palm", grass: 0x9bd067, sand: 0xf6dc8e, sea: 0x2fc7c9, sky: [0x7fd6f2, 0xfff1d0], roof: 0x2f9e8f, wall: 0xfff6e2, crate: 0.5 },
   { name: "Frost Isle", goal: 12, twist: "Every merge pays 30 seconds of the new building's income.", tree: "pine", grass: 0xe8f2f7, sand: 0xc9d8e2, sea: 0x4a8fc0, sky: [0xa9c8e8, 0xf2f7fb], roof: 0x3b6fb6, wall: 0xf4efe6, mergePay: 30 },
   { name: "Shroom Hollow", goal: 12, twist: "Crates hold a Hut instead of a Tent.", tree: "shroom", grass: 0x8bbf6a, sand: 0xe6c89a, sea: 0x5aa6b8, sky: [0xb6a6e8, 0xfde6f0], roof: 0xc0406a, wall: 0xfdf0e0, crateUp: 1 },
-  { name: "Ember Isle", goal: 13, twist: "Buildings earn three times as much, but four plots are lava.", tree: "ember", grass: 0x6b5a52, sand: 0x3d3438, sea: 0x2b5f7a, sky: [0xf4a06a, 0x5a3c5e], roof: 0x2d2a30, wall: 0xe0b48a, income: 3, fewer: 4 },
+  { name: "Ember Isle", goal: 13, twist: "Buildings earn three times as much, but four plots are lava.", tree: "ember", grass: 0x6b5a52, sand: 0x3d3438, sea: 0x2b5f7a, sky: [0xf4a06a, 0x5a3c5e], roof: 0x9c3d2a, wall: 0xe0b48a, income: 3, fewer: 4 },
   { name: "Cloud Isle", goal: 13, twist: "A tap on a building pays four times as much.", tree: "cloud", grass: 0xbfe7c8, sand: 0xffffff, sea: 0x9fd8f5, sky: [0xffd6ec, 0xd8f0ff], roof: 0xf2b84b, wall: 0xffffff, tapPay: 4 },
 ];
 
@@ -155,6 +155,11 @@ export function startCoins(lv: number): number {
 }
 
 /** 1.2K, 3.4M and so on, for coins in perk texts. */
+/** A per-second rate: small ones keep a decimal, so the roof labels add up to the HUD total. */
+export function shortRate(n: number): string {
+  return n < 100 ? String(Math.floor(n * 10) / 10) : shortCoins(n);
+}
+
 export function shortCoins(n: number): string {
   if (n < 1000) return String(Math.floor(n));
   const units = ["K", "M", "B", "T", "Qa", "Qi", "Sx", "Sp", "Oc", "No", "Dc"];

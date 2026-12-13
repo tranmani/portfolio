@@ -10,6 +10,18 @@
 .gx[data-game="merge-isle"] .gx-toast {
   z-index: 3;
   top: calc(var(--mi-hud-top, 0px) + 0.5rem);
+  max-width: min(calc(100% - 2rem), 24rem);
+  font-size: 14px;
+  line-height: 1.3;
+}
+/* With a dialog open the toast drops to the bottom edge, clear of the dialog's title. */
+.gx[data-game="merge-isle"] .gx-stage:has(> .gx-overlay:not([hidden])) .gx-toast {
+  top: auto;
+  bottom: 0.75rem;
+}
+/* The dialog keeps the toast's strip free, so a toast never covers its last button. */
+.gx[data-game="merge-isle"] .gx-overlay {
+  padding-bottom: 4.25rem;
 }
 .mi-top,
 .mi-bottom {
@@ -50,7 +62,10 @@
 .mi-where {
   font-weight: 800;
   letter-spacing: 0.02em;
-  overflow-wrap: anywhere;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .mi-gap {
   flex: 1;
@@ -106,6 +121,10 @@
 .mi-rate {
   color: #d9f1ff;
   font-weight: 800;
+  white-space: nowrap;
+}
+.mi-rate.mi-bump {
+  transform-origin: left center;
 }
 .mi-rate.mi-boost {
   color: #ffd84a;
@@ -117,16 +136,22 @@
   gap: 8px;
   min-width: 0;
 }
+/* Goal met: the full ladder steps aside so the Sail button has room for its reward. */
+.mi-goal:has(> .mi-sail:not([hidden])) > .mi-ladder {
+  display: none;
+}
 .mi-ladder {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 3px;
   flex: 0 1 auto;
   min-width: 26px;
   max-width: 40%;
 }
+/* Pips shrink rather than wrap, so a long goal never adds a second row. */
 .mi-pip {
-  width: 10px;
+  flex: 0 1 10px;
+  min-width: 4px;
   height: 10px;
   border-radius: 3px;
   background: rgb(255 255 255 / 0.2);
@@ -144,18 +169,30 @@
   background: rgb(255 255 255 / 0.14);
   flex: none;
 }
+/* Two lines at most, so the goal row keeps the height of its 36 px picture. */
 .mi-goaltext {
   flex: 1 1 auto;
   font-weight: 800;
   min-width: 0;
   overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
 }
 .mi-tip {
   margin: 0;
   text-align: center;
   font-weight: 800;
   text-shadow: 0 1px 2px rgb(0 0 0 / 0.5);
-  min-height: 1.25em;
+  /* Room for two lines always, so a longer tip never pushes the buttons. */
+  min-height: 2.5em;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
 }
 .mi-acts {
   display: flex;
@@ -220,18 +257,116 @@
   font-weight: 800;
   opacity: 0.85;
 }
+.mi-bcost:not(.mi-nocoin)::before {
+  content: "";
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  margin-right: 4px;
+  vertical-align: -1px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #fff3b0, #f5b820 55%, #c98a0a);
+  box-shadow: 0 1px 1px rgb(0 0 0 / 0.3);
+}
 .mi-shop.mi-ready {
   background: #1f7a44;
   box-shadow: inset 0 -4px 0 rgb(0 0 0 / 0.25), 0 0 12px rgb(125 255 160 / 0.6);
 }
+/* Sail sits in the goal row in place of the goal text, so showing it never moves the island. */
 .mi-sail {
-  background: linear-gradient(#1f6fb0, #155a94);
-  animation: mi-glow 1.4s ease-in-out infinite;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 36px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 900;
+  color: #fff;
+  border-color: rgb(255 255 255 / 0.45);
+  background: linear-gradient(#2a86c9, #155a94);
+  box-shadow: inset 0 -3px 0 rgb(0 0 0 / 0.25);
+  animation: mi-glow 1.4s ease-in-out infinite, mi-in 0.35s cubic-bezier(0.3, 1.6, 0.5, 1);
 }
-.mi-gull {
-  background: linear-gradient(#fff3b0, #ffd84a);
-  color: #4a3500;
-  animation: mi-glow 0.9s ease-in-out infinite;
+.mi-sail:hover {
+  background: linear-gradient(#3596dc, #1a68a8);
+}
+.mi-gullbtn {
+  position: absolute;
+  pointer-events: auto;
+  right: 10px;
+  top: 100%;
+  padding: 6px 12px;
+  border: 2px solid #ffd54a;
+  border-radius: 999px;
+  background: #13324d;
+  color: #fffaf0;
+  font: inherit;
+}
+.mi-gullbtn:not(:focus) {
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.mi-gullbtn[hidden],
+.mi-sail[hidden],
+.mi-goaltext[hidden] {
+  display: none;
+}
+/* Game-feel: the counter squashes as coins land, pips pop as they fill, panels and toasts spring in. */
+.mi-fly {
+  position: absolute;
+  left: -9px;
+  top: -9px;
+  z-index: 1; /* Under dialogs (2): a payout while the Shop is open stays behind it. */
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #fff3b0, #f5b820 55%, #c98a0a);
+  box-shadow: 0 0 8px rgb(255 216 74 / 0.8), inset 0 -2px 0 rgb(0 0 0 / 0.2);
+  pointer-events: none;
+  will-change: transform;
+}
+.mi-coin.mi-bump,
+.mi-coins.mi-bump,
+.mi-rate.mi-bump {
+  animation: mi-bump 0.28s ease-out;
+}
+@keyframes mi-bump {
+  40% {
+    transform: scale(1.22);
+  }
+}
+.mi-pip.top {
+  animation: mi-in 0.4s cubic-bezier(0.3, 1.8, 0.5, 1);
+}
+@keyframes mi-in {
+  from {
+    transform: scale(0.4);
+    opacity: 0.4;
+  }
+}
+.mi-btn,
+.mi-chip {
+  transition: transform 0.12s ease, filter 0.12s ease;
+}
+.mi-chip:active {
+  transform: scale(0.95);
+}
+.gx[data-game="merge-isle"] .gx-overlay:not([hidden]) > .gx-panel {
+  animation: mi-panel 0.26s cubic-bezier(0.25, 1.4, 0.5, 1);
+}
+@keyframes mi-panel {
+  from {
+    transform: translateY(14px) scale(0.94);
+    opacity: 0;
+  }
+}
+.gx[data-game="merge-isle"] .gx-toast {
+  transition: transform 0.32s cubic-bezier(0.3, 1.6, 0.5, 1), opacity 0.2s ease;
 }
 @keyframes mi-glow {
   50% {
@@ -251,8 +386,10 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .mi-sail,
-  .mi-gull,
-  .mi-nudge {
+  .mi-nudge,
+  .mi-pip.top,
+  .mi-bump,
+  .gx[data-game="merge-isle"] .gx-overlay:not([hidden]) > .gx-panel {
     animation: none;
   }
 }
@@ -311,6 +448,28 @@
   margin-top: 6px;
 }
 
+/* Wide screens: the HUD grows with the stage. */
+@media (min-width: 900px) and (min-height: 600px) {
+  .mi-top,
+  .mi-bottom {
+    font-size: 15px;
+  }
+  .mi-coins {
+    font-size: 32px;
+  }
+  .mi-coin {
+    width: 26px;
+    height: 26px;
+  }
+  .mi-pip {
+    flex-basis: 12px;
+    height: 12px;
+  }
+  .mi-goalpic {
+    width: 44px;
+    height: 44px;
+  }
+}
 /* Short landscape phones: one slim bar on top and bottom, so the board keeps room for touch. */
 @media (orientation: landscape) and (max-height: 480px) {
   .mi-top {
