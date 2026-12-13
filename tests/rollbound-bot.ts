@@ -3,7 +3,8 @@
  * rerolls the rest, and takes simple choices between fights. It is not
  * clever, so its win rate is a floor for how hard the game is.
  */
-import { newRun, enter, nextNodes, strike, reroll, bestScore, faceOf, take, rest, shrine, skip, moveOn, canTake, usePotion, type Run, type Ev } from "../src/games/rollbound/logic";
+import { newRun, enter, isChained, nextNodes, strike, reroll, bestScore, faceOf, take, rest, skip, moveOn, canTake, usePotion, RULES, type Run, type Ev } from "../src/games/rollbound/logic";
+import { shrine } from "../src/games/rollbound/events";
 
 function fightTurn(r: Run): void {
   const f = r.fight!;
@@ -15,7 +16,7 @@ function fightTurn(r: Run): void {
     for (const v of n) count[v]!++;
     let keep = 6;
     for (let v = 6; v >= 1; v--) if (count[v]! > count[keep]!) keep = v;
-    f.held = n.map((v, i) => i === f.chained || v === keep);
+    f.held = n.map((v, i) => isChained(f, i) || v === keep);
     if (!reroll(r, [])) break;
   }
   if (r.hp < r.max * 0.4) {
@@ -39,8 +40,8 @@ function spend(r: Run): void {
 }
 
 /** Plays one run to the end. Endless is skipped: a win ends the run. */
-export function playRun(seed: number, peril = 0, kit = "wanderer", limit = 4000): Run {
-  return playOn(newRun(seed, kit, peril), limit);
+export function playRun(seed: number, peril = 0, kit = "wanderer", limit = 4000, rules = RULES): Run {
+  return playOn(newRun(seed, kit, peril, rules), limit);
 }
 
 /** Plays an existing run on to the end, the same way playRun does. */

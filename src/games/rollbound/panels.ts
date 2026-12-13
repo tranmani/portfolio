@@ -6,6 +6,7 @@
 import { roundRect } from "../core/canvas";
 import { h, showPanel, toast, type Action, type Shell } from "../core/ui";
 import {
+  BOSS_RAGE,
   BOSS_RULES,
   affixById,
   CHARMS,
@@ -21,8 +22,10 @@ import {
   type HandId,
   type Intent,
 } from "./content";
-import { actName, canTake, resolveMove, spikeOf, stealOf, restHeal, potionSlots, baseRerolls, type Offer, type Pick, type Run } from "./logic";
+import { actName, canTake, gen, resolveMove, spikeOf, stealOf, restHeal, potionSlots, baseRerolls, type Offer, type Pick, type Run } from "./logic";
 import { drawFace } from "./draw";
+import { bountyLine } from "./bounty";
+import { denBet } from "./events";
 import { INK } from "./foes";
 import { journal, kitOpen } from "./feats";
 import { buyKit, shards } from "./talents";
@@ -170,7 +173,9 @@ function offerAction(r: Run, o: Offer, onClick: () => void): Action {
 }
 
 function statLine(r: Run): HTMLElement {
-  return h("p", { class: "rb-stat" }, `HP ${r.hp}/${r.max} · ${r.gold} gold · ${r.dice.length} dice · ${r.charms.length}/${MAX_CHARMS} relics`);
+  const stats = h("p", { class: "rb-stat" }, `HP ${r.hp}/${r.max} · ${r.gold} gold · ${r.dice.length} dice · ${r.charms.length}/${MAX_CHARMS} relics`);
+  const b = bountyLine(r);
+  return b ? h("div", null, stats, h("p", { class: "rb-stat" }, b)) : stats;
 }
 
 // ---- The run's screens ----
@@ -224,6 +229,8 @@ export function shrinePanel(sh: Shell, r: Run, onChoose: (yes: boolean) => void)
     forge: ["Work the forge", "-10 HP: turn one die face Wild", r.hp > 10],
     purse: ["Take it", "+45 gold, and your next battle is an elite", true],
     scribe: ["Pay the scribe", "-30 gold: +2 levels to one hand", r.gold >= 30],
+    den: ["Throw", `Bet ${denBet(r)} gold: Two Pair pays it back, Three of a Kind 2x, Full House 3x`, r.gold >= denBet(r)],
+    duel: ["Fight", r.charms.length < MAX_CHARMS ? "An elite with a trait: 1.5x gold and a relic" : "An elite with a trait: 1.5x gold (your relic slots are full)", true],
   };
   const no: Record<string, [string, string]> = { fountain: ["Drink and rest", "Heal 50% of your max HP"] };
   const [yl, ys, ok] = yes[s.id] ?? ["Accept", "", true];
@@ -468,7 +475,8 @@ export function foePanel(sh: Shell, r: Run, onBack: () => void): void {
     kicker: `${f.hp}/${f.max} HP${f.armor ? ` · Armor ${f.armor} (cut from each hit)` : ""}`,
     title: f.name,
     body: [
-      rule ? h("p", { class: "rb-warn" }, `${rule.name}: ${rule.text}`) : null,
+      rule ? h("p", { class: "rb-warn" }, `${rule.name}: ${rule.text}${f.phase === 2 ? ` Enraged: ${rule.hard}` : ""}`) : null,
+      rule && f.phase !== 2 && BOSS_RAGE[f.id] && gen(r) >= 3 ? h("p", { class: "rb-stat" }, "At half HP it becomes enraged: new attacks and a harsher passive.") : null,
       trait ? h("p", { class: "rb-warn" }, `${trait.name}: ${trait.text}${f.affix === "spiked" ? ` Now ${spikeOf(r)} HP per attack, Armor does not block it, and it can finish you.` : ""}`) : null,
       f.loot ? h("p", { class: "rb-stat" }, `Holds ${f.loot} of your gold. Win to take it back.`) : null,
       h("p", { class: "rb-stat" }, "Attack pattern, in order, then repeat:"),

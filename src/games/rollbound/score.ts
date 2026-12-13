@@ -88,9 +88,15 @@ const NONE: Boost[] = [];
  * Damage of one hand before crit. Losing hands stay numeric; the specials list
  * (out) is only built when label is set, for the winning hand.
  */
+/** The Skill Book level a hand scores at: an enraged Fog blanks it. */
+export function handLevel(r: Run, hand: HandId): number {
+  const foe = r.fight?.foe;
+  return foe && foe.rule === "fog" && foe.phase === 2 ? 0 : (r.tomes[hand] ?? 0);
+}
+
 function price(r: Run, f: Fight, c: Cand, vals: number[], fog: boolean, label = false): Score {
   const h = handById(c.hand);
-  const lv = r.tomes[c.hand] ?? 0;
+  const lv = handLevel(r, c.hand);
   const used = c.idx.map((i) => vals[i]!);
   let base = h.base + lv * h.stepBase + used.reduce((a, b) => a + b, 0);
   let mult = h.mult + lv * h.stepMult;
@@ -123,16 +129,22 @@ function price(r: Run, f: Fight, c: Cand, vals: number[], fog: boolean, label = 
     if (f.keen) out.push({ name: "Keen Oil", effect: "sure Crit", color: "#ef5b6b" });
   }
   let sixes = 0;
+  let ones = 0;
   let odd = true;
   let even = true;
   for (const v of used) {
     if (v === 6) sixes++;
+    if (v === 1) ones++;
     if (v % 2 === 1) even = false;
     else odd = false;
   }
   if (has(r, "loaded") && sixes) {
     base += 3 * sixes;
     out?.push(charmBoost("loaded", `+${3 * sixes} Base`));
+  }
+  if (has(r, "snake") && ones) {
+    mult += ones;
+    out?.push(charmBoost("snake", `+${ones} Multiplier`));
   }
   if (has(r, "odd") && odd) {
     mult += 2;
@@ -172,7 +184,9 @@ function price(r: Run, f: Fight, c: Cand, vals: number[], fog: boolean, label = 
   if (has(r, "patience") && f.rerolls > 0) boost("patience", 1 + 0.2 * f.rerolls);
   if (has(r, "frost") && (f.foe.chill || (!fog && r.dice.some((_, i) => faceOf(r, i).mod === "ice")))) boost("frost", 1.25);
   if (has(r, "gambit") && f.strikes === 0) boost("gambit", 2);
-  if (f.foe.rule === "mirror" && (c.hand === "pair" || c.hand === "two")) {
+  if (has(r, "hunter") && (f.foe.elite || f.foe.rule)) boost("hunter", 1.25);
+  const mirrored = c.hand === "pair" || c.hand === "two" || (f.foe.phase === 2 && c.hand === "three");
+  if (f.foe.rule === "mirror" && mirrored) {
     x *= 0.5;
     out?.push({ name: "Mirror", effect: "-50% DMG", color: "#ff8a8a" });
   }

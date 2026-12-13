@@ -47,6 +47,10 @@ export function owe(ev: Ev[], foe0: number, foeMax: number, hero0: number, heroM
     } else if (e.t === "heal") {
       h = Math.min(heroMax, h + e.n);
       marks.set(e, { h });
+    } else if (e.t === "bounty") {
+      // The bounty raises max HP and heals by the same amount; heroMax already counts the raise.
+      h = Math.min(heroMax, h + e.hp);
+      marks.set(e, { h });
     } else if (e.t === "hurt" || (e.t === "burn" && e.who === "p")) {
       h = down(h, e.n);
       marks.set(e, { h });
@@ -54,6 +58,7 @@ export function owe(ev: Ev[], foe0: number, foeMax: number, hero0: number, heroM
   }
   A.foeShow = foe0;
   A.heroShow = hero0;
+  A.ragePending = ev.some((e) => e.t === "rage");
   if (ev.some((e) => e.t === "kill")) A.stage = true;
 }
 
@@ -122,7 +127,7 @@ function one(r: Run, e: Ev, play: Beat): void {
       orb(x + s / 2, y + s / 2, fx0, fy, e.crit ? "#ffd75a" : "#9fe8ff", k * 0.025, Math.max(5, s * 0.12), IMPACT - k * 0.02);
     }
     const h = handById(e.hand);
-    const lv = r.tomes[e.hand] ?? 0;
+    const lv = e.lv;
     banner(h.name.toUpperCase(), L.sceneTop + 30, "#fff6dc", Math.min(26, L.w * 0.065), lv ? `Lv ${lv + 1}` : "", 0.85);
     later(IMPACT, () => {
       play(e);
@@ -230,6 +235,17 @@ function one(r: Run, e: Ev, play: Beat): void {
   } else if (e.t === "dead") {
     A.heroDie = 0.01;
     fx.burst(cx, cy, 20, "#ef5b6b", { speed: 120, kind: 2 });
+  } else if (e.t === "rage") {
+    A.ragePending = false;
+    shake(12);
+    fx.stop(0.1);
+    fx.ring(fx0, fy, "#ff3a1c", R * 2.6, 0.7, 6);
+    fx.burst(fx0, fy, 34, "#ff5a3c", { speed: 220, grav: -120, kind: 1 });
+    banner("ENRAGED", L.sceneTop + 74, "#ff6a4a", Math.min(34, L.w * 0.085), "New attacks, harsher passive", 1.4);
+  } else if (e.t === "bounty") {
+    fx.burst(cx, cy, 22, "#f4c542", { speed: 140, grav: -160, kind: 1 });
+    fx.text(heroLabelX(hx, `+${e.hp} max HP`, 15), hy - 30, `+${e.hp} max HP`, "#8fe08f", 15, 1.1);
+    banner("BOUNTY MET", L.sceneTop + 118, "#f4c542", Math.min(28, L.w * 0.07), `+${e.gold} gold`, 1.3);
   } else if (e.t === "potion") {
     const p = POTIONS.find((x) => x.id === e.id);
     if (p) {

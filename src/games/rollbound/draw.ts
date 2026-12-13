@@ -9,12 +9,13 @@ import { roundRect, type View } from "../core/canvas";
 import { affixById, handById, isHit, modInfo, type Intent } from "./content";
 import { itemCanvas } from "./itemart";
 import { card, cardOpen, drawCard, drawFlight, resetCard, stepCard } from "./itemcard";
-import { bestScore, intentOf, potionSlots, actName, type Run } from "./logic";
+import { bestScore, handLevel, intentOf, isChained, potionSlots, actName, type Run } from "./logic";
 import { INK, drawFoe, foeReach, foeShadow, foeTop, shade, softFill } from "./foes";
 import { drawHero } from "./hero";
 import { ambient, backdrop, type Area } from "./scene";
 import { calm, clearVfx, drawBanners, drawWorldVfx, stepVfx, vfxBusy } from "./vfx";
 import { drawMap } from "./mapdraw";
+import { bar, coin, heart, hpText, lock, otext, shieldIcon, text, twinkle } from "./drawkit";
 import { floorsOf } from "./map";
 import { drawBoosts } from "./boosts";
 import { drawTumble, driftX, landFlash, touchdowns, turnsFor } from "./dice";
@@ -141,6 +142,8 @@ export const A = {
   stage: false,
   /** HP the bars hold while hits are still landing; null shows the rules value. */
   foeShow: null as number | null,
+  /** A boss enraged this turn looks calm until the rage event plays. */
+  ragePending: false,
   heroShow: null as number | null,
   /** Faces and holds to show while the foe's answer plays out, before the new roll. */
   frozen: null as { faces: number[]; held: boolean[] } | null,
@@ -174,10 +177,14 @@ function handDrift(n: number): number {
 const rolling = (): boolean => !A.frozen && A.roll.some((x) => x > 0);
 let wasRolling = false;
 
+/** Enraged as drawn: the change shows once the rage event has played. */
+const enraged = (foe: { phase?: 2 }): boolean => foe.phase === 2 && !A.ragePending;
+
 export function resetAnim(): void {
   A.hit = A.lunge = A.swing = A.hurt = A.die = A.strikeGlow = A.heroAtk = A.heroDie = 0;
   A.stage = false;
   A.foeShow = A.heroShow = null;
+  A.ragePending = false;
   A.roll = [];
   resetCard();
   A.rollLen = [];
@@ -304,94 +311,6 @@ export let scoringNow: number[] = [];
 const sceneCx = (): number => (L.side ? L.split : L.w) / 2;
 
 // ---- Drawing ----
-
-function text(c: CanvasRenderingContext2D, s: string, x: number, y: number, size: number, color: string, align: CanvasTextAlign = "left", weight = 800): void {
-  c.font = `${weight} ${size}px ${FONT}`;
-  c.textAlign = align;
-  c.textBaseline = "middle";
-  c.fillStyle = color;
-  c.fillText(s, x, y);
-}
-
-/** HP numbers: white with a dark outline, readable over any bar fill. */
-function hpText(c: CanvasRenderingContext2D, s: string, x: number, y: number): void {
-  c.font = `900 12px ${FONT}`;
-  c.textAlign = "center";
-  c.textBaseline = "middle";
-  c.lineJoin = "round";
-  c.lineWidth = 3;
-  c.strokeStyle = INK;
-  c.strokeText(s, x, y);
-  c.fillStyle = "#fff";
-  c.fillText(s, x, y);
-}
-
-/** Light text with a dark outline, readable over any backdrop. */
-function otext(c: CanvasRenderingContext2D, s: string, x: number, y: number, size: number, color: string, weight = 900): void {
-  c.font = `${weight} ${size}px ${FONT}`;
-  c.textAlign = "center";
-  c.textBaseline = "middle";
-  c.lineJoin = "round";
-  c.lineWidth = Math.max(3, size * 0.28);
-  c.strokeStyle = INK;
-  c.strokeText(s, x, y);
-  c.fillStyle = color;
-  c.fillText(s, x, y);
-}
-
-function bar(c: CanvasRenderingContext2D, x: number, y: number, w: number, h: number, k: number, fill: string, back = "rgba(0,0,0,0.35)"): void {
-  c.fillStyle = back;
-  roundRect(c, x, y, w, h, h / 2);
-  c.fill();
-  if (k > 0) {
-    c.fillStyle = softFill(c, fill, y, y + h);
-    roundRect(c, x, y, Math.max(h, w * Math.min(1, k)), h, h / 2);
-    c.fill();
-    c.fillStyle = "rgba(255,255,255,0.28)";
-    roundRect(c, x + h / 3, y + 2, Math.max(1, w * Math.min(1, k) - h * 0.66), h * 0.22, h * 0.11);
-    c.fill();
-  }
-  c.strokeStyle = INK;
-  c.lineWidth = 2;
-  roundRect(c, x, y, w, h, h / 2);
-  c.stroke();
-}
-
-function heart(c: CanvasRenderingContext2D, x: number, y: number, s: number, color: string): void {
-  c.fillStyle = color;
-  c.beginPath();
-  c.moveTo(x, y + s * 0.35);
-  c.bezierCurveTo(x - s * 0.6, y - s * 0.1, x - s * 0.3, y - s * 0.55, x, y - s * 0.2);
-  c.bezierCurveTo(x + s * 0.3, y - s * 0.55, x + s * 0.6, y - s * 0.1, x, y + s * 0.35);
-  c.fill();
-}
-
-function shieldIcon(c: CanvasRenderingContext2D, x: number, y: number, s: number, color: string): void {
-  c.fillStyle = color;
-  c.beginPath();
-  c.moveTo(x - s * 0.4, y - s * 0.4);
-  c.lineTo(x + s * 0.4, y - s * 0.4);
-  c.lineTo(x + s * 0.4, y);
-  c.quadraticCurveTo(x + s * 0.3, y + s * 0.35, x, y + s * 0.48);
-  c.quadraticCurveTo(x - s * 0.3, y + s * 0.35, x - s * 0.4, y);
-  c.closePath();
-  c.fill();
-  c.strokeStyle = INK;
-  c.lineWidth = 1.5;
-  c.stroke();
-}
-
-function coin(c: CanvasRenderingContext2D, x: number, y: number, s: number): void {
-  c.fillStyle = "#f4c542";
-  c.beginPath();
-  c.arc(x, y, s / 2, 0, Math.PI * 2);
-  c.fill();
-  c.strokeStyle = "#7a5600";
-  c.lineWidth = 1.5;
-  c.stroke();
-  c.fillStyle = "#ffe48a";
-  c.fillRect(x - 1, y - s * 0.25, 2, s * 0.5);
-}
 
 function hud(c: CanvasRenderingContext2D, r: Run): void {
   const plate = c.createLinearGradient(0, 0, 0, L.hud);
@@ -584,8 +503,10 @@ function foeBlock(c: CanvasRenderingContext2D, r: Run): void {
   c.globalAlpha = Math.max(0, fade);
   if (foe.elite || foe.rule) {
     // Elites and bosses glow with a slow pulse.
-    const g = glowSprite(foe.rule ? "#ff7a5a" : "#ffd75a");
-    const gs = R * (3.4 + Math.sin(A.t * 2.2) * 0.2);
+    // An enraged boss burns hotter and pulses faster.
+    const rage = enraged(foe);
+    const g = glowSprite(rage ? "#ff3a1c" : foe.rule ? "#ff7a5a" : "#ffd75a");
+    const gs = R * (rage ? 3.8 + Math.sin(A.t * 6) * 0.35 : 3.4 + Math.sin(A.t * 2.2) * 0.2);
     c.save();
     c.globalAlpha *= 0.45;
     c.globalCompositeOperation = "lighter";
@@ -626,6 +547,7 @@ function foeBlock(c: CanvasRenderingContext2D, r: Run): void {
   if (foe.chill) chips.push(["Frozen", "#9fe3f0"]);
   const trait = affixById(foe.affix);
   if (trait) chips.unshift([trait.name, trait.color]);
+  if (enraged(foe)) chips.unshift(["Enraged", "#ff5a3c"]);
   if (foe.loot) chips.push([`Loot ${foe.loot}`, "#f4c542"]);
   c.font = `800 11px ${FONT}`;
   const widths = chips.map(([s]) => c.measureText(s).width + 12);
@@ -656,7 +578,8 @@ function foeBlock(c: CanvasRenderingContext2D, r: Run): void {
   }
   if (foe.rule) {
     const rule = { chain: "Chains", mirror: "Mirror", hollow: "Hollow", thorny: "Thorns", fog: "Fog", tithe: "Tithe" }[foe.rule] ?? foe.rule;
-    otext(c, `Boss passive: ${rule}`, L.foeX, nameY - 17, 11, "#ffb8a0", 800);
+    const hot = enraged(foe);
+    otext(c, hot ? `Enraged passive: ${rule}+` : `Boss passive: ${rule}`, L.foeX, nameY - 17, 11, hot ? "#ff8a6a" : "#ffb8a0", 800);
   }
 }
 
@@ -763,38 +686,6 @@ export function drawFace(c: CanvasRenderingContext2D, x: number, y: number, s: n
   }
 }
 
-/** Small padlock over a locked die. */
-function lock(c: CanvasRenderingContext2D, x: number, y: number, s: number): void {
-  c.strokeStyle = INK;
-  c.lineWidth = 2;
-  c.beginPath();
-  c.arc(x, y - s * 0.18, s * 0.26, Math.PI, 0);
-  c.stroke();
-  c.strokeStyle = "#ffd75a";
-  c.lineWidth = 1.2;
-  c.stroke();
-  c.fillStyle = "#ffd75a";
-  roundRect(c, x - s * 0.38, y - s * 0.2, s * 0.76, s * 0.6, s * 0.12);
-  c.fill();
-  c.strokeStyle = INK;
-  c.lineWidth = 1.5;
-  c.stroke();
-  c.fillStyle = INK;
-  c.fillRect(x - s * 0.05, y - s * 0.02, s * 0.1, s * 0.22);
-}
-
-/** A four-point twinkle. */
-function twinkle(c: CanvasRenderingContext2D, x: number, y: number, s: number): void {
-  c.fillStyle = "#fffbe0";
-  c.beginPath();
-  c.moveTo(x, y - s);
-  c.quadraticCurveTo(x, y, x + s, y);
-  c.quadraticCurveTo(x, y, x, y + s);
-  c.quadraticCurveTo(x, y, x - s, y);
-  c.quadraticCurveTo(x, y, x, y - s);
-  c.fill();
-}
-
 // The hand search is costly with many Wild faces, so it is reused until the dice change.
 let scoreKey = "";
 let scoreVal: ReturnType<typeof bestScore> = null;
@@ -815,7 +706,7 @@ function previewLine(c: CanvasRenderingContext2D, r: Run): void {
   const s = score(r);
   if (!s || rolling()) return;
   const h = handById(s.hand);
-  const lv = r.tomes[s.hand] ?? 0;
+  const lv = handLevel(r, s.hand);
   const y = L.previewY;
   const pop = A.reveal > 0 && !calm() ? 1 + Math.sin((A.reveal / 0.35) * Math.PI) * 0.22 : 1;
   otext(c, `${h.name}${lv ? ` Lv${lv + 1}` : ""}`, L.cx, y, 22 * pop, "#fff6dc");
@@ -904,9 +795,10 @@ function trayAndButtons(c: CanvasRenderingContext2D, r: Run): void {
       const tw = (A.t * 0.9 + i * 0.37) % 1;
       if (tw < 0.3) twinkle(c, x + size * (0.15 + ((i * 0.53) % 0.7)), y + size * 0.15, size * 0.12 * Math.sin((tw / 0.3) * Math.PI));
     }
-    if (held && i !== f.chained) lock(c, x + size - 4, y + 2, Math.max(12, size * 0.26));
-    const label = i === f.chained ? "CHAINED" : held ? "LOCKED" : "";
-    if (label) text(c, label, x + size / 2, L.diceY + size + 12, 10, i === f.chained ? "#ff9a9a" : "#ffd75a", "center", 900);
+    const chained = isChained(f, i);
+    if (held && !chained) lock(c, x + size - 4, y + 2, Math.max(12, size * 0.26));
+    const label = chained ? "CHAINED" : held ? "LOCKED" : "";
+    if (label) text(c, label, x + size / 2, L.diceY + size + 12, 10, chained ? "#ff9a9a" : "#ffd75a", "center", 900);
   }
   const b = btnRects();
   const canRe = f.rerolls > 0 && !f.held.every((x) => x);

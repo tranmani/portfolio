@@ -8,7 +8,9 @@ import { best, type Result } from "../core/scores";
 import { forControl, pointer } from "../core/input";
 import { shell, boot, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, recordRun, renderPageBoards, toast, focusStage, runStart, type EndOpts, type Mode } from "../core/ui";
 import { ACTS, CHARMS, KITS, POTIONS, ROOM_INFO, ROOMS_PER_ACT, handById, modInfo, type HandId } from "./content";
-import { RULES, bestScore, faceOf, intentOf, enter, ensureMap, nextNodes, goEndless, moveOn, newRun, reroll, rest, shrine, skip, strike, take, toggleHold, usePotion, actName, type Ev, type Pick, type Run } from "./logic";
+import { dailyRules, bestScore, faceOf, intentOf, enter, ensureMap, isChained, nextNodes, goEndless, moveOn, newRun, reroll, rest, skip, strike, take, toggleHold, usePotion, actName, type Ev, type Pick, type Run } from "./logic";
+import { shrine } from "./events";
+import { bountyLine } from "./bounty";
 import { A, draw, hitTest, layout, potionRect, resetAnim, startRoll, tick } from "./draw";
 import { card, cardHit, cardOpen, closeCard, drinkBlock, flying, launch, openCard } from "./itemcard";
 import { M, mapCancel, mapDown, mapHit, mapMove, mapPage, mapUp, mapWheel, resetMap, roomText, stepMap } from "./mapdraw";
@@ -173,11 +175,14 @@ function mapReader(): HTMLButtonElement {
   return b;
 }
 
+/** A one-off line, read before the fight state until the player's next action. */
+let srNote = "";
+
 function say(): void {
   const r = run;
   if (r && live && r.phase === "doors") {
     const opts = nextNodes(r).map((i, k) => `${k + 1} ${ROOM_INFO[r.map[i]!.room].name}`).join(", ");
-    const text = `Map, ${actName(r)}, floor ${r.room + 1}. HP ${r.hp} of ${r.max}, ${r.gold} gold. Rooms you can reach: ${opts}. Press a number to pick, Enter to go.`;
+    const text = `Map, ${actName(r)}, floor ${r.room + 1}. HP ${r.hp} of ${r.max}, ${r.gold} gold. Rooms you can reach: ${opts}. Press a number to pick, Enter to go.${r.hunted ? " You are hunted: your next Battle is an Elite." : ""}${bountyLine(r) ? ` ${bountyLine(r)}` : ""}`;
     if (sr.textContent !== text) sr.textContent = text;
     return;
   }
@@ -187,17 +192,17 @@ function say(): void {
   const dice = r.dice
     .map((_, i) => {
       const fc = faceOf(r, i);
-      return `${fc.n}${fc.mod ? ` ${modInfo(fc.mod).name}` : ""}${f.held[i] ? " held" : ""}`;
+      return `${fc.n}${fc.mod ? ` ${modInfo(fc.mod).name}` : ""}${f.held[i] ? (isChained(f, i) ? " chained" : " held") : ""}`;
     })
     .join(", ");
   const s = bestScore(r);
   const m = intentOf(r);
   const specials = s?.boosts.length ? `, specials: ${s.boosts.map((b) => `${b.name} ${b.effect}`).join(", ")}` : "";
   const hand = s ? `${handById(s.hand).name}, ${s.dmg} DMG, crit ${Math.round((s.forced ? 1 : s.crit) * 100)}%${specials}` : "";
-  const foe = `${f.foe.name} ${Math.max(0, f.foe.hp)} of ${f.foe.max} HP${m ? `, next: ${m.kind} ${m.n}${m.hits && m.hits > 1 ? ` times ${m.hits}` : ""}` : ""}`;
+  const foe = `${f.foe.name}${f.foe.phase === 2 ? ", enraged: new attacks and a harsher passive," : ""} ${Math.max(0, f.foe.hp)} of ${f.foe.max} HP${m ? `, next: ${m.kind} ${m.n}${m.hits && m.hits > 1 ? ` times ${m.hits}` : ""}` : ""}`;
   const fs = [f.foe.guard && `Shield ${f.foe.guard}`, f.foe.armor && `Armor ${f.foe.armor}`, f.foe.str && `ATK +${f.foe.str}`, f.foe.burn && `Burn ${f.foe.burn}`, f.foe.chill && "Frozen"].filter(Boolean).join(", ");
   const ps = [r.armor && `Armor ${r.armor}`, r.burn && `Burn ${r.burn}`].filter(Boolean).join(", ");
-  const text = `Dice ${dice}. Best hand ${hand}. ${f.rerolls} rerolls left. You ${r.hp} of ${r.max} HP${ps ? `, ${ps}` : ""}. ${foe}${fs ? `. Enemy ${fs}` : ""}.`;
+  const text = `${srNote}Dice ${dice}. Best hand ${hand}. ${f.rerolls} rerolls left. You ${r.hp} of ${r.max} HP${ps ? `, ${ps}` : ""}. ${foe}${fs ? `. Enemy ${fs}` : ""}.`;
   if (sr.textContent !== text) sr.textContent = text;
 }
 let laidDice = 5;
@@ -231,18 +236,18 @@ function savedRun(id: string): Saved | null {
   // today's fresh attempts, and both would post to one board; deal it again instead.
   if (s.mode === "daily" && s.run.map && floorsOf(s.run.map) !== ROOMS_PER_ACT) return null;
   // Same for a Daily dealt before the foe pools changed.
-  if (s.mode === "daily" && (s.run.rules ?? 1) !== RULES) return null;
+  if (s.mode === "daily" && (s.run.rules ?? 1) !== dailyRules(s.date)) return null;
   return s;
 }
 
 // ---- Run lifecycle ----
-function begin(m: Mode, r: Run): void {
+function begin(m: Mode, r: Run, day = todayKey()): void {
   runStart(m.id);
   mode = m;
   r.uid ??= randomSeed() || 1;
   run = r;
   seconds = 0;
-  runDate = todayKey();
+  runDate = day;
   live = true;
   hold = false;
   shownFight = null;
@@ -257,9 +262,12 @@ function begin(m: Mode, r: Run): void {
 
 function play(m: Mode): void {
   if (m.id === "daily") {
-    const seed = dailySeed(GAME);
+    // One clock read for seed, rules and saved date, so a start at midnight UTC cannot mix two days.
+    const now = new Date();
+    const seed = dailySeed(GAME, now);
     const kit = new Rand(seed ^ 0x5bd1e995).pick(KITS).id;
-    begin(m, newRun(seed, kit, 3));
+    const day = todayKey(now);
+    begin(m, newRun(seed, kit, 3, dailyRules(day)), day);
     toast(sh, `Daily: ${KITS.find((x) => x.id === kit)!.name} class, Ascension 3`, 2400);
     return;
   }
@@ -602,6 +610,16 @@ function showMenu(): void {
   kick();
 }
 
+/** The whole bounty, on the pause screen, so it can be read at any time. */
+function bountyPara(r: Run): HTMLElement[] {
+  const line = bountyLine(r);
+  if (!line) return [];
+  const p = document.createElement("p");
+  p.className = "rb-stat";
+  p.textContent = line;
+  return [p];
+}
+
 const setLive = bindPause(sh, () => {
   if (!live || hold || panelOpen(sh) || !run) return;
   const r = run;
@@ -612,6 +630,7 @@ const setLive = bindPause(sh, () => {
   showPanel(sh, {
     kicker: `${mode.label} · ${actName(r)}`,
     title: "Paused",
+    body: bountyPara(r),
     actions: [
       { label: "Resume", primary: true, onClick: resumeFight },
       { label: "Inventory", onClick: () => openBag(resumeFight) },
@@ -643,7 +662,7 @@ function hold1(i: number): void {
   const r = run;
   if (!r || !canAct() || i >= r.dice.length) return;
   if (!toggleHold(r, i)) {
-    if (i === r.fight!.chained) toast(sh, "Chained: this die cannot be rerolled this turn", 1600);
+    if (isChained(r.fight!, i)) toast(sh, "Chained: this die cannot be rerolled this turn", 1600);
     return;
   }
   tone(r.fight!.held[i] ? 620 : 420, 0.05, { type: "triangle", vol: 0.12 });
@@ -655,6 +674,7 @@ function doReroll(): void {
   const r = run;
   if (!r || !canAct()) return;
   const ev: Ev[] = [];
+  srNote = "";
   if (!reroll(r, ev)) {
     toast(sh, r.fight!.rerolls <= 0 ? "No rerolls left: Attack!" : "Every die is locked", 1400);
     return;
@@ -677,6 +697,7 @@ function doStrike(): void {
   const foeHp = f.foe.hp;
   const heroHp = r.hp;
   const ev: Ev[] = [];
+  srNote = "";
   if (!strike(r, ev)) return;
   // The strike lands now; the foe's answer and the next roll a beat later.
   // A kill ends the turn, so everything (Thorny prick included) plays with the strike.
@@ -739,6 +760,17 @@ function sound(e: Ev): void {
   else if (e.t === "chill") tone(1800, 0.1, { type: "sine", vol: 0.1 });
   else if (e.t === "roll") rollSound();
   else if (e.t === "dead") noise(0.6, 0.3, 500);
+  else if (e.t === "rage") {
+    tone(70, 0.5, { type: "sawtooth", vol: 0.28 });
+    noise(0.5, 0.2, 300);
+    buzz(80);
+    srNote = "The boss is enraged: new attacks and a harsher passive. ";
+    say();
+  } else if (e.t === "bounty") {
+    chime(659, 5, 0.07);
+    srNote = `Bounty met: +${e.gold} gold and +${e.hp} max HP. `;
+    say();
+  }
 }
 
 /** Tapping a belt item opens its card; tapping the same potion again drinks it. */

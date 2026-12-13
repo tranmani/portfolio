@@ -64,6 +64,8 @@ export interface Charm {
   /** Short mark drawn on the charm token. */
   mark: string;
   color: string;
+  /** Ruleset that added it; runs dealt under older rules never find it. */
+  gen?: number;
 }
 
 export const CHARMS: Charm[] = [
@@ -92,6 +94,9 @@ export const CHARMS: Charm[] = [
   { id: "frost", name: "Frostbite", text: "Frozen enemies take +25% DMG.", mark: "F", color: "#9fe3f0" },
   { id: "midas", name: "Golden Touch", text: "+1 Base DMG per 10 gold you hold (max +10).", mark: "M", color: "#e9b53c" },
   { id: "echo", name: "Echo Bell", text: "15% chance to Double Hit.", mark: "))", color: "#c58cf0", rare: true },
+  { id: "hunter", name: "Hunter's Mark", text: "Elites and bosses take +25% DMG.", mark: "X", color: "#d0603a", gen: 3 },
+  { id: "snake", name: "Snake Eyes", text: "+1 Multiplier for each scoring 1.", mark: "1", color: "#6fae5a", gen: 3 },
+  { id: "ledger", name: "Bounty Ledger", text: "Bounties pay double gold and +3 more max HP.", mark: "$$", color: "#c9a24a", gen: 3 },
 ];
 
 export const charmById = (id: string): Charm | undefined => CHARMS.find((c) => c.id === id);
@@ -217,15 +222,17 @@ export interface BossRule {
   id: string;
   name: string;
   text: string;
+  /** How the rule hardens once the boss is enraged (from rules 3). */
+  hard: string;
 }
 
 export const BOSS_RULES: BossRule[] = [
-  { id: "chain", name: "Chains", text: "After each first roll, your highest die is chained: it cannot be rerolled." },
-  { id: "mirror", name: "Mirror", text: "Pair and Two Pair deal 50% DMG." },
-  { id: "hollow", name: "Hollow", text: "One fewer reroll each turn, and the boss heals 4% of its HP every turn." },
-  { id: "thorny", name: "Thorns", text: "Every attack costs you 2 HP." },
-  { id: "fog", name: "Fog", text: "Face enchantments do nothing." },
-  { id: "tithe", name: "Tithe", text: "Each turn the boss takes 2 of your gold and gains 1 Armor per gold." },
+  { id: "chain", name: "Chains", text: "After each first roll, your highest die is chained: it cannot be rerolled.", hard: "Your two highest dice are chained." },
+  { id: "mirror", name: "Mirror", text: "Pair and Two Pair deal 50% DMG.", hard: "Three of a Kind deals 50% DMG too." },
+  { id: "hollow", name: "Hollow", text: "One fewer reroll each turn, and the boss heals 4% of its HP every turn.", hard: "It heals 6% of its HP every turn." },
+  { id: "thorny", name: "Thorns", text: "Every attack costs you 2 HP.", hard: "Every attack costs you 4 HP." },
+  { id: "fog", name: "Fog", text: "Face enchantments do nothing.", hard: "Skill Book levels do nothing either." },
+  { id: "tithe", name: "Tithe", text: "Each turn the boss takes 2 of your gold and gains 1 Armor per gold.", hard: "It takes 4 gold a turn." },
 ];
 
 export const ruleById = (id: string): BossRule | undefined => BOSS_RULES.find((r) => r.id === id);
@@ -234,6 +241,33 @@ export const BOSSES: FoeDef[] = [
   { id: "warden", name: "The Warden", shape: "warden", color: "#c08a3a", hp: 300, armor: 2, boss: "chain", moves: [{ kind: "attack", n: 10 }, { kind: "guard", n: 14 }, { kind: "attack", n: 5, hits: 3 }, { kind: "buff", n: 2 }] },
   { id: "mirror", name: "Mirror Mage", shape: "mirror", color: "#8fd0f0", hp: 600, armor: 3, boss: "mirror", moves: [{ kind: "jinx", n: 1 }, { kind: "attack", n: 15 }, { kind: "burn", n: 5 }, { kind: "attack", n: 7, hits: 3 }] },
   { id: "king", name: "The Hollow King", shape: "king", color: "#9a7ad0", hp: 1150, armor: 5, boss: "hollow", moves: [{ kind: "attack", n: 20 }, { kind: "buff", n: 3 }, { kind: "attack", n: 9, hits: 3 }, { kind: "guard", n: 30 }, { kind: "burn", n: 6 }] },
+];
+
+/**
+ * A boss's second phase (from rules 3): at half HP it is enraged, swaps to
+ * these moves and its passive hardens (see BossRule.hard).
+ */
+export const BOSS_RAGE: Record<string, Intent[]> = {
+  warden: [{ kind: "guard", n: 16 }, { kind: "attack", n: 12 }, { kind: "attack", n: 5, hits: 3 }, { kind: "buff", n: 3 }],
+  mirror: [{ kind: "jinx", n: 1 }, { kind: "attack", n: 6, hits: 3 }, { kind: "attack", n: 18 }, { kind: "burn", n: 6 }],
+  king: [{ kind: "guard", n: 28 }, { kind: "attack", n: 23 }, { kind: "drain", n: 10, hits: 2 }, { kind: "burn", n: 7 }],
+};
+
+/** Act bounties (from rules 3): one goal per act that pays gold and max HP when met. */
+export interface Bounty {
+  id: string;
+  name: string;
+  /** {n} is the target number. */
+  text: string;
+}
+
+export const BOUNTIES: Bounty[] = [
+  { id: "big", name: "Heavy Blow", text: "Deal {n} DMG in one attack." },
+  { id: "full", name: "High Roller", text: "Attack with a Full House or better." },
+  { id: "still", name: "Steady Hand", text: "Win a battle without rerolling." },
+  { id: "quick", name: "Swift End", text: "Win a battle within 2 attacks." },
+  { id: "clean", name: "Untouchable", text: "Win {n} battles without taking damage." },
+  { id: "elite", name: "Big Game", text: "Defeat an elite." },
 ];
 
 /** Rooms a door can lead to. */
@@ -271,6 +305,8 @@ export interface Shrine {
   id: string;
   name: string;
   text: string;
+  /** Ruleset that added it; runs dealt under older rules never meet it. */
+  gen?: number;
 }
 
 export const SHRINES: Shrine[] = [
@@ -279,6 +315,8 @@ export const SHRINES: Shrine[] = [
   { id: "forge", name: "Pip Forge", text: "An anvil, still warm, sized for dice." },
   { id: "purse", name: "Lost Purse", text: "A fat purse by the road. Its owner may come looking." },
   { id: "scribe", name: "Wandering Scribe", text: "A scribe offers to bind a Skill Book, for a price." },
+  { id: "den", name: "Dice Den", text: "A smoky table and a grinning host. Bet on one throw of your first five dice, printed pips only (enchantments do not count): Two Pair or a Small Straight returns the stake, Three of a Kind doubles it, a Full House or better triples it.", gen: 3 },
+  { id: "duel", name: "Masked Duelist", text: "A duelist bars the road and bows. Win and the duelist pays in gold and a relic.", gen: 3 },
 ];
 
 /** Starting kits. The first is open from the start; each other one opens with an achievement. */

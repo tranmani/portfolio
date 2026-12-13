@@ -5,11 +5,13 @@
  */
 import { Rand } from "../core/rng";
 import { setupKit } from "./kits";
-import { bestScore } from "./score";
+import { bestScore, handLevel } from "./score";
 import { LANES, floorRamp, floorsOf, makeMap, type MapNode } from "./map";
+import { bountyStrike, bountyWin, dealBounty, type BountyState } from "./bounty";
 import {
   ACTS,
   BOSSES,
+  BOSS_RAGE,
   BOSS_RULES,
   CHARMS,
   ELITES,
@@ -25,7 +27,6 @@ import {
   ROOMS_PER_ACT,
   ROOM_INFO,
   SHRINES,
-  handById,
   type AffixId,
   type FoeDef,
   type HandId,
@@ -65,6 +66,8 @@ export interface Foe {
   affix?: AffixId;
   /** Gold it stole from you; paid back when it dies. */
   loot?: number;
+  /** 2 once a boss is enraged at half HP (rules 3). */
+  phase?: 2;
 }
 
 export interface Fight {
@@ -77,6 +80,10 @@ export interface Fight {
   strikes: number;
   /** Die that cannot be rerolled this turn (the Warden's chains), or -1. */
   chained: number;
+  /** A second chained die once an enraged Chains boss holds two, or -1. */
+  chain2?: number;
+  /** A reroll was used in this fight (for the Steady Hand bounty). */
+  rolled?: boolean;
   keen: boolean;
   jinx: number;
   /** Damage taken in this fight. */
@@ -98,7 +105,16 @@ export interface Offer {
  * Encounter ruleset. Bump it when the same seed would deal different fights,
  * so a Daily saved under the old rules is dealt again instead of mixing boards.
  */
-export const RULES = 2;
+export const RULES = 3;
+
+/** First UTC day whose Daily is dealt under RULES; earlier Dailies keep rules 2. */
+export const NEW_RULES_DAY = "2026-12-14";
+
+/** Ruleset a Daily of this day (YYYY-MM-DD) is dealt under. */
+export const dailyRules = (day: string): number => (day >= NEW_RULES_DAY ? RULES : 2);
+
+/** The ruleset a run plays by: saves from before rules were stored count as 1. */
+export const gen = (r: Run): number => r.rules ?? 1;
 
 export interface Run {
   v: 1;
@@ -152,16 +168,20 @@ export interface Run {
   banked?: boolean;
   /** Talent ranks that act inside battles and shops (none in the Daily). */
   perks?: { ward?: number; quick?: number; haggle?: number };
+  /** This act's bounty (rules 3). */
+  bounty?: BountyState;
+  /** Bounties met this run. */
+  bounties?: number;
 }
 
 // ---- Setup ----
 
 const plain = (): Die => [1, 2, 3, 4, 5, 6].map((n) => ({ n }));
 
-export function newRun(seed: number, kit: string, peril: number): Run {
+export function newRun(seed: number, kit: string, peril: number, rules = RULES): Run {
   const r: Run = {
     v: 1,
-    rules: RULES,
+    rules,
     seed,
     rs: seed ^ 0x9e3779b9,
     kit,
@@ -203,6 +223,7 @@ export function newRun(seed: number, kit: string, peril: number): Run {
   if (peril >= 4) r.max -= 8;
   r.hp = r.max;
   r.map = mapFor(r);
+  dealBounty(r);
   return r;
 }
 
@@ -271,14 +292,13 @@ export function enter(r: Run, node: number): void {
   r.floors++;
   r.won = null;
   if (r.hunted && room === "fight") room = "elite";
-  if (room === "elite") r.hunted = false;
   if (room === "fight" || room === "elite" || room === "boss") startFight(r, room);
   else if (room === "shop") {
     r.offers = shopOffers(r);
     r.phase = "shop";
   } else if (room === "rest") r.phase = "rest";
   else {
-    r.shrine = withRng(r, (g) => g.pick(SHRINES).id);
+    r.shrine = withRng(r, (g) => g.pick(SHRINES.filter((x) => (x.gen ?? 0) <= gen(r))).id);
     r.phase = "shrine";
   }
 }
@@ -304,6 +324,7 @@ export function moveOn(r: Run): void {
   if (r.room === 0) {
     r.map = mapFor(r);
     r.path = [];
+    dealBounty(r);
   }
 }
 
@@ -362,7 +383,8 @@ export function addAffix(r: Run, foe: Foe, id: AffixId): void {
   if (id === "armored") foe.armor += Math.round((3 + 3 * (r.act % ACTS)) * Math.pow(1.5, loopOf(r)));
 }
 
-function startFight(r: Run, room: Room): void {
+/** Starts a fight. duel: the Masked Duelist, an elite that always has a trait. */
+export function startFight(r: Run, room: Room, duel = false): void {
   const a = r.act % ACTS;
   const foe = withRng(r, (g) => {
     if (room === "boss") {
@@ -371,10 +393,12 @@ function startFight(r: Run, room: Room): void {
     }
     const foe = room === "elite" ? makeFoe(r, g.pick([ELITES[a]!, ELITE_ALTS[a]!].filter((e) => e.id !== r.lastFoe))) : makeFoe(r, g.pick(FOES[a]!.filter((f) => f.id !== r.lastFoe)));
     // Elites from act 2 on carry a trait; in Endless any foe may.
-    if ((room === "elite" && (a > 0 || loopOf(r) > 0)) || (loopOf(r) > 0 && g.chance(0.35))) addAffix(r, foe, g.pick(AFFIXES).id);
+    if (duel || (room === "elite" && (a > 0 || loopOf(r) > 0)) || (loopOf(r) > 0 && g.chance(0.35))) addAffix(r, foe, g.pick(AFFIXES).id);
     return foe;
   });
   r.lastFoe = foe.id;
+  // Any elite settles a pursuit, whether it came from the map or from the Masked Duelist.
+  if (room === "elite") r.hunted = false;
   if (r.peril >= 9) foe.guard = Math.round(8 * foe.scale * (a + 1));
   r.fight = { foe, faces: r.dice.map(() => 0), held: r.dice.map(() => false), rerolls: 0, turn: 0, strikes: 0, chained: -1, keen: false, jinx: 0, hurt: 0 };
   r.won = room;
@@ -413,21 +437,34 @@ function newTurn(r: Run, ev: Ev[] = []): void {
   }
   f.jinx = 0;
   f.chained = -1;
+  f.chain2 = -1;
   withRng(r, (g) => rollFree(r, f, g));
   if (f.foe.rule === "chain") {
     let hi = 0;
     for (let i = 1; i < r.dice.length; i++) if (faceOf(r, i).n > faceOf(r, hi).n) hi = i;
     f.chained = hi;
     f.held[hi] = true;
+    // Enraged, the chains take the next highest die as well.
+    if (f.foe.phase === 2) {
+      let hi2 = -1;
+      for (let i = 0; i < r.dice.length; i++) if (i !== hi && (hi2 < 0 || faceOf(r, i).n > faceOf(r, hi2).n)) hi2 = i;
+      if (hi2 >= 0) {
+        f.chain2 = hi2;
+        f.held[hi2] = true;
+      }
+    }
   }
   ev.push({ t: "roll", fresh: true });
 }
 
 export const faceOf = (r: Run, i: number): Face => r.dice[i]![r.fight?.faces[i] ?? 0]!;
 
+/** True for a die the boss's chains hold this turn. */
+export const isChained = (f: Fight, i: number): boolean => i === f.chained || i === (f.chain2 ?? -1);
+
 export function toggleHold(r: Run, i: number): boolean {
   const f = r.fight;
-  if (!f || r.phase !== "fight" || i < 0 || i >= r.dice.length || i === f.chained) return false;
+  if (!f || r.phase !== "fight" || i < 0 || i >= r.dice.length || isChained(f, i)) return false;
   f.held[i] = !f.held[i];
   return true;
 }
@@ -436,6 +473,7 @@ export function reroll(r: Run, ev: Ev[]): boolean {
   const f = r.fight;
   if (!f || r.phase !== "fight" || f.rerolls <= 0 || f.held.every((x) => x)) return false;
   f.rerolls--;
+  f.rolled = true;
   withRng(r, (g) => rollFree(r, f, g));
   ev.push({ t: "roll" });
   return true;
@@ -443,13 +481,13 @@ export function reroll(r: Run, ev: Ev[]): boolean {
 
 // ---- Scoring lives in score.ts ----
 
-export { bestScore, type Score } from "./score";
+export { bestScore, handLevel, type Score } from "./score";
 
 // ---- Events, for the drawing and the sound ----
 
 export type Ev =
   | { t: "roll"; fresh?: boolean }
-  | { t: "strike"; n: number; crit: boolean; hand: HandId; echo: boolean; second: number }
+  | { t: "strike"; n: number; crit: boolean; hand: HandId; lv: number; echo: boolean; second: number }
   /** tick: the Burn deals n damage now; otherwise n stacks were just applied. */
   | { t: "burn"; who: "p" | "f"; n: number; tick: boolean }
   | { t: "gold"; n: number }
@@ -463,7 +501,11 @@ export type Ev =
   | { t: "foe"; kind: Intent["kind"]; n: number }
   | { t: "kill"; boss: boolean }
   | { t: "dead" }
-  | { t: "potion"; id: string };
+  | { t: "potion"; id: string }
+  /** A boss reached half HP and is enraged. */
+  | { t: "rage" }
+  /** The act's bounty was met. */
+  | { t: "bounty"; gold: number; hp: number };
 
 /** Returns the HP it really took. A piercing hit stays silent unless loud is set. */
 function hurtPlayer(r: Run, n: number, ev: Ev[], pierce = false, loud = !pierce): number {
@@ -557,17 +599,20 @@ export function strike(r: Run, ev: Ev[]): boolean {
   const dealt = first + second;
   // The records use what got through Armor and Guard, both hits together; the
   // animation shows the Echo's share (second) on its own impact.
-  ev.push({ t: "strike", n: dealt, crit, hand: s.hand, echo, second });
+  // The level this hit scored at, before any rage the hit sets off.
+  ev.push({ t: "strike", n: dealt, crit, hand: s.hand, lv: handLevel(r, s.hand), echo, second });
   r.dealt += dealt;
   r.bestHit = Math.max(r.bestHit, dealt);
   if (s.hand === "five") r.fives++;
   f.strikes++;
   f.keen = false;
   if (has(r, "fang")) healPlayer(r, Math.min(6, Math.round(dealt * 0.1)), ev);
+  bountyStrike(r, s.hand, dealt, ev);
   if (foe.rule === "thorny") {
-    // Pierces Armor, so hurtPlayer stays silent; the event lets the HUD show the 2 HP land.
-    ev.push({ t: "hurt", n: 2, blocked: 0, back: true });
-    hurtPlayer(r, 2, ev, true);
+    // Pierces Armor, so hurtPlayer stays silent; the event lets the HUD show the HP land.
+    const n = foe.phase === 2 ? 4 : 2;
+    ev.push({ t: "hurt", n, blocked: 0, back: true });
+    hurtPlayer(r, n, ev, true);
   }
   if (foe.affix === "spiked" && r.phase === "fight") {
     const n = spikeOf(r);
@@ -602,6 +647,8 @@ function foeTurn(r: Run, ev: Ev[]): void {
     }
   }
   foe.guard = 0;
+  // Half HP counts when the player's damage lands, even if the boss heals back above it this turn.
+  let low = foe.hp <= foe.max / 2;
   const m = intentOf(r)!;
   foe.move++;
   if (isHit(m.kind)) {
@@ -617,6 +664,7 @@ function foeTurn(r: Run, ev: Ev[]): void {
         const n = hitFoe(f, 4, true);
         r.dealt += n;
         ev.push({ t: "thorns", n });
+        if (foe.hp <= foe.max / 2) low = true;
       }
     }
     // A thief killed by Thorns mid-swing takes nothing.
@@ -645,7 +693,7 @@ function foeTurn(r: Run, ev: Ev[]): void {
     return;
   }
   if (foe.rule === "hollow") {
-    const got = Math.min(Math.round(foe.max * 0.04), foe.max - foe.hp);
+    const got = Math.min(Math.round(foe.max * (foe.phase === 2 ? 0.06 : 0.04)), foe.max - foe.hp);
     if (got > 0) {
       foe.hp += got;
       ev.push({ t: "heal", who: "f", n: got });
@@ -654,9 +702,17 @@ function foeTurn(r: Run, ev: Ev[]): void {
   if (foe.affix === "frenzied") foe.str += Math.round((1 + (r.act % ACTS)) * Math.pow(1.4, loopOf(r)));
   if (foe.affix === "warded") foe.guard += Math.round(5 * foe.scale * (1 + (r.act % ACTS)));
   if (foe.rule === "tithe" && r.gold > 0) {
-    const n = Math.min(2, r.gold);
+    const n = Math.min(foe.phase === 2 ? 4 : 2, r.gold);
     r.gold -= n;
     foe.armor += n;
+  }
+  // At half HP a boss is enraged: new moves from its next turn, and a harsher passive.
+  const rage = BOSS_RAGE[foe.id];
+  if (gen(r) >= 3 && foe.rule && rage && !foe.phase && (low || foe.hp <= foe.max / 2)) {
+    foe.phase = 2;
+    foe.moves = rage;
+    foe.move = 0;
+    ev.push({ t: "rage" });
   }
   newTurn(r, ev);
 }
@@ -679,6 +735,7 @@ function winFight(r: Run, ev: Ev[]): boolean {
   r.gold += gold;
   ev.push({ t: "gold", n: gold });
   if (f.hurt === 0) r.flawless++;
+  bountyWin(r, f, room, ev);
   if (boss) {
     r.bosses++;
     // A boss down: +5 max HP and half the missing HP back.
@@ -696,9 +753,9 @@ function winFight(r: Run, ev: Ev[]): boolean {
 
 // ---- Rewards, shop and the rest ----
 
-const charmPool = (r: Run, rare: boolean): string[] => CHARMS.filter((c) => !r.charms.includes(c.id) && (rare || !c.rare)).map((c) => c.id);
+const charmPool = (r: Run, rare: boolean): string[] => CHARMS.filter((c) => !r.charms.includes(c.id) && (rare || !c.rare) && (c.gen ?? 0) <= gen(r)).map((c) => c.id);
 
-function pickCharm(r: Run, g: Rand, rare: boolean, not: string[] = []): string | null {
+export function pickCharm(r: Run, g: Rand, rare: boolean, not: string[] = []): string | null {
   const pool = charmPool(r, rare).filter((id) => !not.includes(id));
   if (!pool.length) return null;
   // Rare charms come first when a boss or elite pays out.
@@ -814,7 +871,7 @@ export function take(r: Run, i: number, at?: Pick): boolean {
   return true;
 }
 
-function addSixth(r: Run): void {
+export function addSixth(r: Run): void {
   r.dice.push(plain());
   if (r.fight) {
     r.fight.faces.push(0);
@@ -839,52 +896,6 @@ export function rest(r: Run, choice: "heal" | "forge" | "study", at?: Pick | Han
   }
   moveOn(r);
   return true;
-}
-
-/** Shrine choices. Returns a line saying what happened, or null if the choice is not possible. */
-export function shrine(r: Run, yes: boolean, at?: Pick | HandId): string | null {
-  if (r.phase !== "shrine") return null;
-  let line = "You walk on.";
-  if (yes) {
-    const id = r.shrine;
-    if (id === "altar") {
-      const c = withRng(r, (g) => pickCharm(r, g, true));
-      if (!c || r.hp <= 12 || r.charms.length >= MAX_CHARMS) return null;
-      r.hp -= 12;
-      r.charms.push(c);
-      if (c === "sixth") addSixth(r);
-      if (c === "glass") {
-        r.max = Math.max(10, r.max - 10);
-        r.hp = Math.min(r.hp, r.max);
-      }
-      line = `The hand closes. -12 HP, +${CHARMS.find((x) => x.id === c)!.name}.`;
-    } else if (id === "fountain") {
-      r.max += 8;
-      r.hp = Math.min(r.max, r.hp + 8);
-      line = "+8 max HP.";
-    } else if (id === "forge") {
-      const p = at as Pick | undefined;
-      if (!p || !r.dice[p.die]?.[p.face] || r.hp <= 10) return null;
-      r.hp -= 10;
-      r.dice[p.die]![p.face]!.mod = "wild";
-      line = "-10 HP. The face turns Wild.";
-    } else if (id === "purse") {
-      r.gold += 45;
-      r.hunted = true;
-      line = "+45 gold. Footsteps follow you: your next fight is an elite.";
-    } else if (id === "scribe") {
-      const h = at as HandId | undefined;
-      if (!h || r.gold < 30) return null;
-      r.gold -= 30;
-      r.tomes[h] = (r.tomes[h] ?? 0) + 2;
-      line = `-30 gold. ${handById(h).name} +2 levels.`;
-    }
-  } else if (r.shrine === "fountain") {
-    r.hp = Math.min(r.max, r.hp + Math.round(r.max * 0.5));
-    line = "You drink and rest. +50% HP.";
-  }
-  moveOn(r);
-  return line;
 }
 
 export function usePotion(r: Run, i: number, ev: Ev[]): boolean {
@@ -919,4 +930,5 @@ export function goEndless(r: Run): void {
   r.at = -1;
   r.map = mapFor(r);
   r.path = [];
+  dealBounty(r);
 }

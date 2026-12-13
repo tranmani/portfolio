@@ -5,8 +5,9 @@
  */
 import { glowSprite } from "../core/fx";
 import { roundRect } from "../core/canvas";
-import { BOSS_RULES, BOSSES, ACTS, ROOM_INFO, type Room } from "./content";
-import { actName, nextNodes, restHeal, type Run } from "./logic";
+import { bountyLine, bountyTag } from "./bounty";
+import { BOSS_RAGE, BOSS_RULES, BOSSES, ACTS, ROOM_INFO, type Room } from "./content";
+import { actName, gen, nextNodes, restHeal, type Run } from "./logic";
 import { LANES, floorsOf, type MapNode } from "./map";
 import { INK, drawFoe } from "./foes";
 import { drawHero } from "./hero";
@@ -441,7 +442,10 @@ export function roomText(r: Run, n: MapNode, near: boolean): [string, string] {
   if (n.room === "boss") {
     const b = bossOf(r);
     if (!b) return ["Unknown Boss", "A random boss with a random passive. Endless enemies hit harder every act."];
-    return [b.name, `Boss passive: ${BOSS_RULES.find((x) => x.id === b.boss)?.text ?? ""}`];
+    const rule = BOSS_RULES.find((x) => x.id === b.boss);
+    // Kept short so the rage line still fits the card on a narrow phone.
+    const rage = gen(r) >= 3 && BOSS_RAGE[b.id] ? ` Enraged at half HP: ${rule?.hard ?? ""}` : "";
+    return [b.name, `${rule?.text ?? ""}${rage}`];
   }
   if (n.room === "rest") return [ROOM_INFO.rest.name, `Heal ${Math.round(restHeal(r) * 100)}% HP, forge a face or train a hand.`];
   if (n.room === "fight" && r.hunted)
@@ -473,7 +477,11 @@ function card(c: C, r: Run, g: Geo, reach: number[]): void {
   c.font = `800 11px ${FONT}`;
   c.fillText(`${actName(r)} · Floor ${Math.min(r.room + 1, g.floors)} of ${g.floors}${r.peril ? ` · Ascension ${r.peril}` : ""}`.toUpperCase(), tx, y + 20, tw);
   const sel = r.map[M.sel];
-  const [title, body] = sel ? roomText(r, sel, reach.includes(M.sel)) : ["Choose your path", r.hunted ? "You are hunted: your next Battle is an Elite." : "Tap a glowing room to see it. Paths fork and merge; plan the route to the boss."];
+  // The bounty stays on the card: its name beside a picked room, the whole line otherwise.
+  const tag = bountyTag(r);
+  const [title, text] = sel ? roomText(r, sel, reach.includes(M.sel)) : ["Choose your path", r.hunted ? "You are hunted: your next Battle is an Elite." : (bountyLine(r) ?? "Tap a glowing room to see it. Paths fork and merge; plan the route to the boss.")];
+  // The boss card needs its room for the rage line; Pause still shows the bounty.
+  const body = sel && tag && sel.room !== "boss" ? `${text} ${tag}` : !sel && r.hunted && tag ? `${text} ${tag}` : text;
   c.fillStyle = "#fbf3e0";
   c.font = `900 ${g.portrait ? 19 : 17}px ${FONT}`;
   c.fillText(title, tx, y + 44, tw);

@@ -575,6 +575,64 @@ const CHARM_ART: Record<string, Paint> = {
       c.stroke();
     }
   },
+  hunter(c) {
+    // A target with an arrow through the bullseye.
+    circle(c, 50, 52, 34);
+    fs(c, "#fbf3e0");
+    circle(c, 50, 52, 23);
+    fs(c, "#d0603a", 3);
+    circle(c, 50, 52, 12);
+    fs(c, "#fbf3e0", 3);
+    circle(c, 50, 52, 5);
+    fs(c, "#d0603a", 2.5);
+    c.strokeStyle = INK;
+    c.lineWidth = 6;
+    c.lineCap = "round";
+    c.beginPath();
+    c.moveTo(50, 52);
+    c.lineTo(88, 14);
+    c.stroke();
+    c.strokeStyle = "#8a5a2e";
+    c.lineWidth = 3;
+    c.stroke();
+    c.beginPath();
+    c.moveTo(80, 14);
+    c.lineTo(90, 12);
+    c.lineTo(88, 22);
+    c.closePath();
+    fs(c, "#e6dcc4", 2.5);
+  },
+  snake(c) {
+    // Snake eyes: two dice, each showing a single red pip.
+    for (const [x, y, t] of [[30, 56, -0.22], [70, 48, 0.18]] as const) {
+      c.save();
+      c.translate(x, y);
+      c.rotate(t);
+      rrect(c, -22, -22, 44, 44, 10);
+      fs(c, "#8fd07a");
+      shine(c, -10, -13, 7, 3);
+      circle(c, 0, 0, 8);
+      fs(c, "#d23a3a", 2.5);
+      c.restore();
+    }
+  },
+  ledger(c) {
+    // A bound book of bounties with a gold coin on its cover.
+    rrect(c, 22, 18, 56, 70, 6);
+    fs(c, "#7a4a2a");
+    rrect(c, 22, 18, 10, 70, 4);
+    fs(c, "#5a3418", 3);
+    c.strokeStyle = "#c9a24a";
+    c.lineWidth = 3;
+    c.beginPath();
+    c.moveTo(38, 30);
+    c.lineTo(70, 30);
+    c.moveTo(38, 76);
+    c.lineTo(70, 76);
+    c.stroke();
+    coinAt(c, 55, 53, 14);
+    spark(c, 78, 20, 7);
+  },
 };
 
 function bottle(c: C, body: Paint, liquid: string): void {
