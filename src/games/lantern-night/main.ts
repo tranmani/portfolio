@@ -34,6 +34,7 @@ import { newWorld, step, takeRelic, withRng, snapshot, statsOf, baseScore, type 
 import { draw, kick, burst, clearFx, type Screen, type Stick } from "./draw";
 import { loadArt, keeperArt, weaponIcon, charmIcon, relicIcon, url as artUrl } from "./art";
 import { BONDS, RELICS, LIMIT_MAX, bondPower, bondsOf, relicById } from "./bonds";
+import { BOONS, BOON_TIME } from "./omens";
 
 /**
  * Lantern Night: walk, and your lantern's weapons fight on their own. Every
@@ -66,6 +67,8 @@ interface Saved {
 
 /** Daily nights spawn at one fixed distance, so every screen size plays the same night. */
 const DAILY_VIEW = 700;
+/** The first day the Daily plays with omens. Earlier dailies keep the old rules, so one board never mixes the two. */
+const NEW_RULES_DAY = "2026-12-14";
 
 let meta: Meta = loadMeta();
 let w: World | null = null;
@@ -119,7 +122,7 @@ function begin(m: Mode, keeper: KeeperId, moon: number): void {
   const seed = m.id === "daily" ? dailySeed(GAME) : randomSeed();
   warned = false;
   // The daily is a shared race, so workshop upgrades stay home for it.
-  w = newWorld(m.id as RunMode, keeper, moon, seed, m.id === "daily" ? {} : meta.shop);
+  w = newWorld(m.id as RunMode, keeper, moon, seed, m.id === "daily" ? {} : meta.shop, m.id === "daily" && runDate < NEW_RULES_DAY ? 1 : 2);
   clearFx();
   ended = false;
   fitView(w);
@@ -148,11 +151,15 @@ function savedRun(): Saved | null {
   const s = load<Saved | null>(SAVE, null);
   if (!s || !s.w || typeof s.w.t !== "number" || !Array.isArray(s.w.enemies)) return null;
   if (s.w.mode === "daily" && !dailyStillOpen(s.date)) return null;
+  // A Daily begun on an old page after the switch would put old-rules scores on the new board.
+  if (s.w.mode === "daily" && s.w.gen === undefined && s.date >= NEW_RULES_DAY) return null;
   return s;
 }
 
 function resume(s: Saved): void {
   w = { ...newWorld(s.w.mode, s.w.keeper, s.w.moon, 1), ...s.w, ev: [] };
+  // Saves from before omens keep playing by the rules they began with.
+  if (s.w.gen === undefined) w.gen = 1;
   // Endless saves from before the clock offset was stored began at minute five.
   if (s.w.t0 === undefined) w.t0 = s.w.mode === "endless" ? 300 : 0;
   // Saves from before firstHurt existed: the last hit is the best guess.
@@ -315,6 +322,18 @@ function handle(): void {
       case "event":
         toast(sh, e.text, 1800);
         break;
+      case "shrine":
+        toast(sh, "A lantern shrine appeared. Stand in its circle to light it", 2400);
+        chime(587, 3, 0.05);
+        break;
+      case "boon": {
+        const b = BOONS[e.id];
+        toast(sh, `Shrine lit: ${b.name}! ${b.text} for ${BOON_TIME}s`, 2400);
+        burst(w.x, w.y, b.color, 200);
+        chime(784, 4, 0.07);
+        checkFeats();
+        break;
+      }
       case "heart":
         tone(660, 0.15, { type: "sine", vol: 0.07 });
         break;
@@ -472,6 +491,8 @@ function checkFeats(end = false): void {
   give("untouched", w.mode !== "endless" && w.t >= 180 && (w.firstHurt < 0 || w.firstHurt >= 180));
   give("lvl50", w.level >= 50);
   give("chests", w.chests >= 8);
+  give("shrines", (w.om?.lit ?? 0) >= 3);
+  give("moth", (w.om?.moths ?? 0) >= 1);
   if (got.length) {
     saveMeta();
     if (!end) toast(sh, `Achievement: ${got.join(", ")}`, 2400);

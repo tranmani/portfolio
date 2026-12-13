@@ -1,6 +1,7 @@
 import type { Rand } from "../core/rng";
 import { BOSS_EVERY, BOSS_ORDER, DAWN, ENEMIES, dmgScale, hpScale, moonMods, spawnRate, waveMix, type EnemyKind } from "./content";
 import type { Enemy, World } from "./sim";
+import { elitePack, emberRain, fresh, rollAffix, treasureMoth } from "./omens";
 
 /**
  * Where the shadows come from: the steady spawn, elites, night events and
@@ -85,7 +86,7 @@ export function spawnTick(w: World, dt: number): void {
     w.nextElite += mm.eliteEvery;
     const kinds = mix.filter(([k]) => k !== "bat");
     const [x, y] = edgePoint(w);
-    spawn(w, R.weighted(kinds), x, y, true);
+    rollAffix(w, spawn(w, R.weighted(kinds), x, y, true));
     w.ev.push({ t: "elite" });
   }
 
@@ -112,9 +113,15 @@ export function spawnTick(w: World, dt: number): void {
   }
 }
 
+/** Night events in their order: the old three, with the omen events woven between them. */
+const ROTATION = [0, 3, 1, 4, 2, 5];
+
 function nightEvent(w: World): void {
-  const n = w.eventN++ % 3;
-  if (n === 0) {
+  const n = fresh(w) ? ROTATION[w.eventN++ % ROTATION.length]! : w.eventN++ % 3;
+  if (n === 3) treasureMoth(w);
+  else if (n === 4) emberRain(w);
+  else if (n === 5) elitePack(w);
+  else if (n === 0) {
     const a = R.next() * Math.PI * 2;
     for (let i = 0; i < 18; i++) {
       const [x, y] = edgePoint(w, a + (R.next() - 0.5) * 0.3);
@@ -130,7 +137,7 @@ function nightEvent(w: World): void {
       spawn(w, k, w.x + Math.cos(a) * (w.viewR + 10), w.y + Math.sin(a) * (w.viewR + 10));
     }
     w.ev.push({ t: "event", text: "Surrounded!" });
-  } else {
+  } else if (n === 2) {
     const a = R.next() * Math.PI * 2;
     for (let i = 0; i < 36; i++) {
       const [x, y] = edgePoint(w, a + (R.next() - 0.5) * 0.9);

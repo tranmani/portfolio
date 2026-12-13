@@ -580,6 +580,8 @@ export const FEATS: Feat[] = [
   { id: "untouched", name: "No Hit", text: "Take no damage in the first three minutes." },
   { id: "lvl50", name: "Bright soul", text: "Reach level 50." },
   { id: "chests", name: "Treasure keeper", text: "Open 8 chests in one run." },
+  { id: "shrines", name: "Pilgrim", text: "Light 3 lantern shrines in one run." },
+  { id: "moth", name: "Gilded wings", text: "Catch a treasure moth." },
 ];
 
 export function moonScore(base: number, moon: number): number {

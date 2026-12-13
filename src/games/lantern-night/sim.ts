@@ -22,6 +22,7 @@ import {
 } from "./content";
 import { RELICS, activeBonds, bondPower, limitDmg, type BondId } from "./bonds";
 import { spawn, spawnTick, useRand } from "./spawn";
+import { applyBoon, flee, newOmens, omenKill, omenTick, useOmenRand, xpBoost, type Affix, type Boon, type OmenHooks, type OmenState } from "./omens";
 
 /**
  * The night itself, with no screen: the keeper, the shadows, every weapon and
@@ -65,6 +66,9 @@ export interface Enemy {
   bt?: number;
   /** Seconds of Briar Mark left. */
   mark?: number;
+  /** An elite's omen mark, and the seconds a treasure moth has left before it flies off. */
+  ax?: Affix;
+  rich?: number;
 }
 
 export interface Gem {
@@ -157,10 +161,15 @@ export type Ev =
   | { t: "elite" }
   | { t: "bond"; id: BondId }
   | { t: "relic" }
+  | { t: "shrine" }
+  | { t: "boon"; id: Boon }
   | { t: "event"; text: string };
 
 export interface World {
   mode: RunMode;
+  /** Rules generation: 2 adds the omens. Saves and dailies from before them stay at 1. */
+  gen: number;
+  om: OmenState;
   keeper: KeeperId;
   moon: number;
   rs: number;
@@ -231,15 +240,18 @@ export interface World {
 
 const R = new Rand(1);
 useRand(R);
+useOmenRand(R);
 let ST: Stats = stats("wren", {});
 /** Power of each awake bond this step: 1, or 2 once both weapons are evolved. */
 let BP: Partial<Record<BondId, number>> = {};
 
-export function newWorld(mode: RunMode, keeper: KeeperId, moon: number, seed: number, shop: Levels = {}): World {
+export function newWorld(mode: RunMode, keeper: KeeperId, moon: number, seed: number, shop: Levels = {}, gen = 2): World {
   const st = stats(keeper, {}, shop);
   const start = WEAPONS.find((w) => w.id === ({ wren: "flare", oren: "arrows", bram: "bell", ivy: "thorns", sable: "fireflies" } as const)[keeper])!;
   return {
     mode,
+    gen,
+    om: newOmens(mode === "endless" ? ENDLESS_START : 0),
     keeper,
     moon,
     rs: seed >>> 0,
@@ -307,7 +319,7 @@ export function withRng<T>(w: World, fn: (r: Rand) => T): T {
 }
 
 export function statsOf(w: World): Stats {
-  return stats(w.keeper, w.charms, w.shop, w.relics);
+  return applyBoon(w, stats(w.keeper, w.charms, w.shop, w.relics));
 }
 
 /** A weapon's numbers right now: level, charms, relics, evolution, limit break and Resonance. */
@@ -358,6 +370,7 @@ export const watch: {
 export function hit(w: World, e: Enemy, dmg: number, knock = 0, fromX = w.x, fromY = w.y, canCrit = true): void {
   if (e.hp <= 0) return;
   if (e.hp < e.max / 2 && w.relics.includes("sickle")) dmg *= 1.3;
+  if (e.ax === "warded") dmg *= 0.55;
   const crit = canCrit && R.chance(ST.crit);
   if (crit) dmg *= ST.critDmg;
   e.hp -= dmg;
@@ -399,6 +412,7 @@ function kill(w: World, e: Enemy): void {
   if (e.k === "splitter") {
     for (let i = 0; i < 2; i++) spawn(w, "wisp", e.x + (i ? 8 : -8), e.y);
   }
+  if (e.ax || e.rich !== undefined) omenKill(w, e, HOOKS);
   if (e.boss) {
     w.bosses++;
     w.items.push({ x: e.x, y: e.y, k: "chest", big: true });
@@ -415,6 +429,13 @@ function kill(w: World, e: Enemy): void {
   w.ev.push({ t: "kill", boss: e.boss });
 }
 
+/** What the omens may do to the night, lent so they never reach into this module's state. */
+const HOOKS: OmenHooks = {
+  hurt: (w, n) => hurt(w, n, null),
+  hit: (w, e, dmg, x, y) => hit(w, e, dmg, 20, x, y),
+  gem: (w, x, y, v) => dropGem(w, x, y, v),
+};
+
 function hurt(w: World, amount: number, src: Enemy | null): void {
   if (w.inv > 0 || w.dead) return;
   const st = ST;
@@ -425,6 +446,7 @@ function hurt(w: World, amount: number, src: Enemy | null): void {
   w.hurtAt = w.t;
   if (w.firstHurt < 0) w.firstHurt = w.t;
   w.ev.push({ t: "hurt" });
+  if (src?.ax === "leech") src.hp = Math.min(src.max, src.hp + src.max * 0.2);
   if (src && w.awake.includes("thorns")) {
     if (BP.briar) src.mark = 3;
     hit(w, src, 30 * st.might * limitDmg(lv(w.limit, "thorns")), 30);
@@ -602,7 +624,7 @@ export function openChest(w: World, big: boolean): void {
     w.hp = ST.maxHp;
     w.ev.push({ t: "chest", text: "Chest: +800 Score, full HP" });
   } else w.ev.push({ t: "chest", text: `Chest: ${names.join(", ")} up` });
-  ST = stats(w.keeper, w.charms, w.shop, w.relics);
+  ST = statsOf(w);
 }
 
 // ---- The step ----
@@ -610,7 +632,7 @@ export function openChest(w: World, big: boolean): void {
 export function step(w: World, dt: number, mx: number, my: number): void {
   if (w.dead) return;
   R.s = w.rs;
-  ST = stats(w.keeper, w.charms, w.shop, w.relics);
+  ST = statsOf(w);
   const on = activeBonds(w.weapons, w.awake) as BondId[];
   BP = {};
   for (const id of on) {
@@ -659,7 +681,7 @@ export function step(w: World, dt: number, mx: number, my: number): void {
     const dy = w.y - e.y;
     const d2 = dx * dx + dy * dy;
     const d = Math.sqrt(d2) || 1;
-    if (d2 > far2 && !e.boss) {
+    if (d2 > far2 && !e.boss && e.rich === undefined) {
       if (e.k === "bat") {
         e.hp = 0;
         continue;
@@ -672,7 +694,9 @@ export function step(w: World, dt: number, mx: number, my: number): void {
     }
     let vx = 0;
     let vy = 0;
-    if (e.k === "bat") {
+    if (e.rich !== undefined) flee(w, e, dt, dx, dy, d);
+    if (e.k === "bat" || e.rich !== undefined) {
+      if (e.hp <= 0) continue;
       vx = e.dx * e.spd;
       vy = e.dy * e.spd;
     } else if (e.k === "spitter") {
@@ -697,8 +721,9 @@ export function step(w: World, dt: number, mx: number, my: number): void {
     e.ky *= 0.86;
     // Keep them from piling into one dot.
     if (!e.boss && e.k !== "bat") separate(w, e);
-    if (d < e.r + 10) hurt(w, e.dmg, e);
+    if (d < e.r + 10 && e.dmg > 0) hurt(w, e.dmg, e);
   }
+  omenTick(w, dt, HOOKS);
 
   for (const id of Object.keys(w.weapons) as WeaponId[]) fire(w, id, dt);
   stepShots(w, dt);
@@ -929,7 +954,7 @@ function stepPickups(w: World, dt: number): void {
   }
   if (got) {
     compact(w.gems, aliveV);
-    w.xp += got * ST.luck;
+    w.xp += got * ST.luck * xpBoost(w);
     w.gold += got;
     while (w.xp >= xpNeed(w.level)) {
       w.xp -= xpNeed(w.level);

@@ -65,6 +65,16 @@ function steer(w: World): [number, number] {
       ay += (dy / d) * 1.5 * (1 - d / 60);
     }
   }
+  // Step out of ember rain circles before they land.
+  for (const f of w.om?.falls ?? []) {
+    const dx = w.x - f.x;
+    const dy = w.y - f.y;
+    const d = Math.hypot(dx, dy) || 1;
+    if (d < f.r + 12) {
+      ax += (dx / d) * 2;
+      ay += (dy / d) * 2;
+    }
+  }
   // Pull toward the nearest XP or item.
   let gx = 0;
   let gy = 0;
@@ -86,6 +96,11 @@ function steer(w: World): [number, number] {
       gy = it.y - w.y;
     }
   }
+  // A lantern shrine wins over loot while it lasts.
+  for (const s of w.om?.shrines ?? []) {
+    gx = s.x - w.x;
+    gy = s.y - w.y;
+  }
   const gl = Math.hypot(gx, gy) || 1;
   // Without anything to chase, walk a wide circle so the crowd trails behind.
   const ang = Math.atan2(w.y, w.x) + Math.PI / 2;
@@ -98,8 +113,8 @@ function steer(w: World): [number, number] {
   return [mx / l, my / l];
 }
 
-export function playNight(keeper: KeeperId, moon: number, seed: number, minutes = 15, mode: "dusk" | "endless" = "dusk"): NightResult {
-  const w = newWorld(mode, keeper, moon, seed);
+export function playNight(keeper: KeeperId, moon: number, seed: number, minutes = 15, mode: "dusk" | "endless" = "dusk", gen = 2): NightResult {
+  const w = newWorld(mode, keeper, moon, seed, {}, gen);
   w.viewR = 420;
   // Same fixed step as the browser loop.
   const dt = 1 / 60;

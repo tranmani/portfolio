@@ -2,6 +2,7 @@ import { sprite, roundRect, shortNum, compact } from "../core/canvas";
 import { ENEMIES, WEAPONS, CHARMS, DAWN, xpNeed, lv, type EnemyKind } from "./content";
 import { lightRadius, statsOf, bossAlive, watch, weaponNow, type World } from "./sim";
 import { art, glow, rgb, darkness, DARK, groundPattern, keeperArt, enemyArt, weaponIcon, charmIcon, url } from "./art";
+import { drawOmens, markAura, markLabel, omenHud } from "./omen-draw";
 
 /**
  * Lantern Night on a canvas. The camera follows the keeper; the night is a
@@ -237,6 +238,7 @@ export function draw(c: CanvasRenderingContext2D, w: World, S: Screen, stick: St
       glowAt(c, GOLD, e.x, e.y, e.r * 2);
       c.globalAlpha = 1;
     }
+    if (e.ax || e.rich !== undefined) markAura(c, w, e);
     // Bond marks: Burn glows ember-red, Briar Mark green.
     if (e.burn > 0 || e.mark) {
       c.globalAlpha = 0.55 + 0.25 * Math.sin(w.t * 12 + e.id);
@@ -255,6 +257,7 @@ export function draw(c: CanvasRenderingContext2D, w: World, S: Screen, stick: St
     const dw = (im.width / im.height) * H * (1 - sq * 0.8);
     c.drawImage(im, e.x - dw / 2, e.y + e.r * 0.85 - dh + hop, dw, dh);
   }
+  for (const e of w.enemies) if (e.ax && inView(e.x, e.y, e.r * SIZE[e.k])) markLabel(c, e, e.y + e.r * (0.85 - SIZE[e.k]) - 6);
 
   // Death pops: the shape flashes white and swells away.
   for (const p of pops) {
@@ -332,7 +335,7 @@ export function draw(c: CanvasRenderingContext2D, w: World, S: Screen, stick: St
     const eo = e.r * 0.3;
     const es = Math.max(1.6, e.r * 0.17);
     const ey = e.y - e.r * 0.3;
-    c.fillStyle = e.elite ? "#ffd36b" : e.boss ? "#ffb36b" : "#ff8b8b";
+    c.fillStyle = e.elite || e.rich !== undefined ? "#ffd36b" : e.boss ? "#ffb36b" : "#ff8b8b";
     c.fillRect(e.x - eo - es / 2, ey - es / 2, es, es);
     c.fillRect(e.x + eo - es / 2, ey - es / 2, es, es);
   }
@@ -390,6 +393,8 @@ export function draw(c: CanvasRenderingContext2D, w: World, S: Screen, stick: St
       c.fillRect(it.x - 6, it.y - 6 + b, 12, 12);
     }
   }
+
+  drawOmens(c, w);
 
   // Shots
   for (const sh of w.shots) {
@@ -487,6 +492,7 @@ export function draw(c: CanvasRenderingContext2D, w: World, S: Screen, stick: St
   }
 
   hud(c, w, S, stick);
+  omenHud(c, w, S);
 }
 
 function hud(c: CanvasRenderingContext2D, w: World, S: Screen, stick: Stick): void {
