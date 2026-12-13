@@ -6,6 +6,9 @@ import { buildingModel, coinModel, crateModel, treeModel, type Model } from "./m
 import { Gull } from "./gull3d";
 import { Juice } from "./juice";
 
+/** How far the foam ring floats above the sea. */
+const FOAM_LIFT = 0.02;
+
 const calm = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : ({ matches: false } as MediaQueryList);
 
 /** Plot spacing in world units. */
@@ -115,9 +118,13 @@ export class View {
     this.sea.position.y = -0.34;
     this.sea.receiveShadow = true;
     this.scene.add(this.sea);
-    this.foam = new THREE.Mesh(new THREE.RingGeometry(1, 1.06, 64), new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.45, depthWrite: false }));
+    this.foam = new THREE.Mesh(
+      new THREE.RingGeometry(1, 1.06, 64),
+      // Pulled toward the camera in depth too, so it never fights the sea under it.
+      new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.45, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }),
+    );
     this.foam.rotation.x = -Math.PI / 2;
-    this.foam.position.y = -0.32;
+    this.foam.position.y = -0.34 + FOAM_LIFT;
     this.scene.add(this.foam);
 
     this.gull = new Gull(this.scene, this.mat);
@@ -639,6 +646,8 @@ export class View {
     for (const r of this.matchRings) r.scale.setScalar(2 - rings);
     if (!quiet) {
       this.sea.position.y = -0.34 + Math.sin(this.t * 0.8) * 0.02;
+      // The foam rides the swell. Fixed, the sea's crest reached it and hid it in patches.
+      this.foam.position.y = this.sea.position.y + FOAM_LIFT;
       (this.foam.material as THREE.MeshBasicMaterial).opacity = 0.35 + Math.sin(this.t * 1.3) * 0.12;
     }
 
