@@ -98,6 +98,48 @@
 .mi-pearls {
   color: #e6f4ff;
 }
+/* The Pearl balance above the perk list: sticky, so it stays in view while the list scrolls. */
+.mi-purse {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px 8px;
+  margin: 0.6rem -1.1rem 0.5rem;
+  padding: 0.55rem 1rem;
+  background: #123f59;
+  border-block: 2px solid rgb(255 207 74 / 0.35);
+  color: #e6f4ff;
+  font-weight: 800;
+}
+/* Keyboard focus scrolls a perk clear of the sticky balance instead of leaving it underneath. */
+.gx-panel:has(> .mi-purse) {
+  scroll-padding-top: calc(var(--mi-purse-h, 5.5rem) + 0.5rem);
+}
+.mi-purse p {
+  margin: 0;
+}
+.mi-purse b {
+  font: 900 24px/1 var(--round, system-ui, sans-serif);
+  color: #fffaf0;
+  font-variant-numeric: tabular-nums;
+}
+.mi-purse small {
+  flex-basis: 100%;
+  color: #ffe27a;
+  font-size: 0.85rem;
+}
+.mi-pearl {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ffffff, #dbe9f5 45%, #9db6cc);
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.35);
+  flex: none;
+}
 .mi-chip:hover {
   background: rgb(255 255 255 / 0.22);
 }

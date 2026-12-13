@@ -92,7 +92,7 @@ export function shopPanel(sh: Shell, g: Game, onBuy: (id: ShopId) => void, back:
 }
 
 /** Pearl perks: permanent, bought with Pearls from sailing. */
-export function perksPanel(sh: Shell, g: Game, onBuy: (id: PerkId) => void, back: () => void, extra?: HTMLElement): void {
+export function perksPanel(sh: Shell, g: Game, onBuy: (id: PerkId) => void, back: () => void, extra?: HTMLElement, note?: string): void {
   const ids = PERKS.map((p) => p.id);
   const label = (id: PerkId) => `${perkDef(id).name} · Lv ${g.perks[id]}`;
   const sub = (id: PerkId) => {
@@ -114,17 +114,35 @@ export function perksPanel(sh: Shell, g: Game, onBuy: (id: PerkId) => void, back
     if (buyPerk(g, id)) onBuy(id);
     refresh();
   };
+  // The balance comes first, so short screens show it on open, and it stays pinned while the list scrolls.
+  const count = h("b", null, String(g.pearls));
+  // Announced as a whole phrase; a one-off note (Pearls from a sail) goes beside it, outside the live part.
+  const purse = h(
+    "div",
+    { class: "mi-purse" },
+    h("span", { class: "mi-pearl", "aria-hidden": "true" }),
+    h("p", { "aria-live": "polite", "aria-atomic": "true" }, count, " Pearls to spend"),
+    note ? h("small", null, note) : null,
+  );
   showPanel(sh, {
-    kicker: `${g.pearls} Pearls`,
     title: "Pearl perks",
-    body: [blurb("Perks are permanent. They make every island faster, so the far islands come within reach. Sail on to earn Pearls: the more coins you made on an island, the more it pays."), extra ?? null],
+    body: [purse, blurb("Perks are permanent. They make every island faster, so the far islands come within reach. Sail on to earn Pearls: the more coins you made on an island, the more it pays.")],
     actions: [...ids.map<Action>((id) => ({ label: label(id), sub: sub(id), onClick: () => buy(id) })), { label: "Back", primary: true, onClick: back }],
   });
-  // Only the action row: a world-board Post button in the body is a .gx-act too.
+  // Only the action row: a world-board Post button is a .gx-act too. It goes below the perks.
   const btns = [...sh.panel.querySelectorAll<HTMLButtonElement>(".gx-acts > .gx-act")];
-  const kick = sh.panel.querySelector(".gx-kicker");
+  // The world-board offer goes after the perks but before Back, so nobody leaves without seeing it.
+  if (extra) {
+    extra.style.minWidth = "0";
+    btns[btns.length - 1]?.before(extra);
+  }
+  // Keyboard focus scrolls a perk clear of the sticky balance, however tall it wraps.
+  new ResizeObserver(() => {
+    if (purse.isConnected) sh.panel.style.setProperty("--mi-purse-h", `${purse.offsetHeight}px`);
+  }).observe(purse);
   const refresh = () => {
-    if (kick) kick.textContent = `${g.pearls} Pearls`;
+    // The balance is a live region and this runs a few times a second: write it only on a change.
+    if (count.textContent !== String(g.pearls)) count.textContent = String(g.pearls);
     ids.forEach((id, k) => setSub(btns[k], label(id), sub(id), g.perks[id] >= perkDef(id).max || g.pearls < perkCost(g, id)));
   };
   refresh();

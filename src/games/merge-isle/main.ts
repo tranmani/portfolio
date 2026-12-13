@@ -542,9 +542,8 @@ function doSail(): void {
       refresh();
     }),
     post,
+    `+${n} from ${islandDef(g.isle.idx - 1).name}`,
   );
-  const label = sh.panel.querySelector(".gx-kicker");
-  if (label) label.textContent = `+${n} Pearls · ${g.pearls} to spend`;
 }
 
 /**
