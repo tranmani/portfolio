@@ -121,6 +121,13 @@
 .gx[data-game] .gx-board .gx-me td {
   background: var(--sk-me);
 }
+.gx[data-game] .dw-cell {
+  border-color: var(--sk-line);
+  color: var(--sk-soft);
+}
+.gx[data-game] .dw-cell b {
+  color: var(--sk-ink);
+}
 .gx[data-game] :is(.dw-list, .ln-list) b {
   color: var(--sk-ink);
 }

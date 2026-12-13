@@ -770,7 +770,8 @@ html.gx-immersive .gx-stage {
 .ln-list .ln-done b {
   color: var(--sea);
 }
-.ln-sub {
+.ln-sub,
+.dw-sub {
   margin: 0.9rem 0 0.2rem;
   font: 800 0.8rem/1.3 var(--round);
   letter-spacing: 0.12em;
@@ -792,6 +793,70 @@ html.gx-immersive .gx-stage {
 }
 .ln-mon img.ln-unseen {
   filter: brightness(0) opacity(0.5);
+}
+/* Deepwell inventory: a tile per item, relic and perk; the ability gets a wide row. */
+.dw-grid {
+  margin: 0.3rem 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(5.9rem, 1fr));
+  gap: 0.4rem;
+}
+.dw-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0.5rem 0.35rem 0.55rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.18);
+  text-align: center;
+  font-size: 0.74rem;
+  line-height: 1.25;
+  color: var(--soft);
+}
+.dw-cell > canvas,
+.dw-slot {
+  flex: none;
+  width: 2.6rem;
+  height: 2.6rem;
+  border-radius: 8px;
+}
+.dw-slot {
+  border: 1.5px dashed var(--line);
+}
+.dw-cell b {
+  font-size: 0.84rem;
+  line-height: 1.2;
+  color: var(--ink);
+}
+.dw-cell.dw-empty {
+  border-style: dashed;
+  background: none;
+}
+/* Back stays in reach while a long inventory scrolls. */
+.gx-panel:has(.dw-inv) > .gx-acts {
+  position: sticky;
+  bottom: -1.1rem;
+  margin: 0.9rem -1.1rem -1.1rem;
+  padding: 0.7rem 1.1rem 1.1rem;
+  background: inherit;
+}
+.dw-grid.dw-wide {
+  grid-template-columns: 1fr;
+}
+.dw-wide .dw-cell {
+  display: grid;
+  grid-template-columns: 2.6rem 1fr;
+  column-gap: 0.6rem;
+  align-items: start;
+  text-align: left;
+  font-size: 0.8rem;
+}
+.dw-wide .dw-cell > canvas {
+  grid-row: span 2;
 }
 .dw-mon {
   display: flex;

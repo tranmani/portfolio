@@ -436,6 +436,8 @@ export function bindPause(sh: Shell, onPause: () => void): (live: boolean) => vo
     const t = e.target as HTMLElement | null;
     // P is a letter in a text field, such as a nickname on a panel shown during play.
     const typing = !!t && (t.isContentEditable || t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT");
+    // A held key repeats: the press that closed a panel must not open Pause on its echo.
+    if (e.repeat) return;
     if ((e.key === "Escape" || ((e.key === "p" || e.key === "P") && !typing)) && !sh.pause.hidden) {
       e.preventDefault();
       onPause();

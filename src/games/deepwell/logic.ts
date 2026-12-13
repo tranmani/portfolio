@@ -463,6 +463,24 @@ function spark(r: Run, ev: Ev[], rng: Rand): void {
   }
 }
 
+/** What the hero's ability does in this run: Hunter's Lantern adds to every hit on an elite or boss. */
+export function abilityText(r: Run): string {
+  const base = HEROES.find((x) => x.id === r.hero)!.abilityText;
+  return relic(r, "lantern") ? `${base} Hunter's Lantern: +2 DMG to elites and bosses.` : base;
+}
+
+/** What an item does in this run: the Mystic's lore, the difficulty and relics are counted in. */
+export function itemText(r: Run, it: ItemId): string {
+  const strong = lore(r);
+  if (it === "potion") return `Restore ${healSize(r, strong ? 7 : 5, true)} HP.`;
+  if (it === "bomb") return `${(strong ? 6 : 4) + (relic(r, "keg") ? 2 : 0)} DMG to every adjacent enemy.`;
+  if (it === "storm") return `${strong ? 4 : 3} DMG to every enemy in your row and column.`;
+  if (it === "freeze") return `Stun all enemies for ${strong ? "three" : "two"} turns.`;
+  if (it === "ward") return `Shield: blocks the next ${strong ? "three" : "two"} hits.`;
+  if (it === "elixir") return `+${strong ? 2 : 1} Max HP, restore ${healSize(r, strong ? 3 : 2)} HP.`;
+  return ITEMS[it].text;
+}
+
 function useItem(r: Run, it: ItemId, ev: Ev[], rng: Rand): void {
   const p = r.p;
   const strong = lore(r);

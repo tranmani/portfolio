@@ -1,7 +1,7 @@
 import { roundRect, shortNum, type View } from "../core/canvas";
 import { ACTS, HEROES, ITEMS, MONS, OMENS, PERKS, RELICS, type ItemId } from "./content";
 import { FOUNTAIN, GH, GW, SHRINE, WALL, abyssTier, actIndex, hidden, idx, monDmg, type Ev, type Mon, type Pt, type Run } from "./state";
-import { abilityCd, kegDmg } from "./logic";
+import { abilityCd, abilityText, itemText, kegDmg } from "./logic";
 import { glowSprite } from "../core/fx";
 import { MON_COLOR, bonesSprite, featureSprite, heroSprite, itemIcon, lootSprite, monSprite, resetArt, tileSprite } from "./art";
 
@@ -275,6 +275,8 @@ export interface UiState {
   info: Mon | null;
   hover: Pt | null;
   hint: string;
+  /** The bar button whose tooltip is up: held on touch, hovered with a mouse. */
+  tip: Tip | null;
 }
 
 const tx = (x: number) => L.ox + x * L.T;
@@ -477,6 +479,7 @@ export function draw(c: CanvasRenderingContext2D, r: Run | null, ui: UiState, fr
   const card = pointed(r, ui);
   if (card && !L.side) infoCard(c, card, r);
   if (ui.hint && !(card && !L.side)) hintLine(c, ui.hint);
+  if (ui.tip) tipCard(c, r, ui.tip);
 }
 
 function arrow(c: CanvasRenderingContext2D, x1: number, y1: number, x2: number, y2: number, color: string): void {
@@ -627,6 +630,68 @@ function hud(c: CanvasRenderingContext2D, r: Run, accent: string): void {
 }
 
 export type Hit = { k: "tile"; x: number; y: number } | { k: "item"; i: number } | { k: "ability" } | { k: "wait" } | { k: "hud" } | null;
+
+export type Tip = { k: "item"; i: number } | { k: "ability" } | { k: "wait" };
+
+/** What a bar button does, for its tooltip. */
+function tipText(r: Run, t: Tip): { title: string; side: string; body: string; foot: string } {
+  if (t.k === "wait") return { title: "Wait", side: "", body: "Stand still for a turn. Monsters still act.", foot: "Tap, or press Space" };
+  if (t.k === "ability") {
+    const h = HEROES.find((x) => x.id === r.hero)!;
+    const cd = r.p.cd;
+    return {
+      title: h.ability,
+      side: cd > 0 ? `ready in ${cd}` : "ready",
+      body: abilityText(r),
+      foot: `Cooldown ${abilityCd(r)} turns · tap, or press Q`,
+    };
+  }
+  const it = r.p.items[t.i];
+  if (!it) return { title: "Empty slot", side: "", body: "Chests and the shop fill your item slots.", foot: "" };
+  return { title: ITEMS[it].name, side: "", body: itemText(r, it), foot: `${r.relics.includes("echo") ? "Echo Charm may keep it" : "One use"} · tap, or press ${t.i + 1}` };
+}
+
+function tipSlot(t: Tip): number {
+  return t.k === "wait" ? 0 : t.k === "ability" ? 1 : t.i + 2;
+}
+
+/** The tooltip over a held or hovered bar button, pointing down at it. */
+function tipCard(c: CanvasRenderingContext2D, r: Run, t: Tip): void {
+  const d = tipText(r, t);
+  const b = L.btn;
+  const sx = slotX(tipSlot(t));
+  c.strokeStyle = "#f3ead8";
+  c.lineWidth = 2;
+  roundRect(c, sx - 1, L.barY - 1, b + 2, b + 2, 11);
+  c.stroke();
+  const w = Math.min(L.w - 16, 280);
+  c.font = `600 13px ${FONT}`;
+  const lines = wrap(c, d.body, w - 24);
+  const item = t.k === "item" ? r.p.items[t.i] : undefined;
+  const icon = item ? 30 : 0;
+  const hgt = 34 + lines.length * 17 + (d.foot ? 20 : 0) + 6;
+  const x = Math.max(8, Math.min(L.w - w - 8, sx + b / 2 - w / 2));
+  const y = Math.max(L.hudH, L.barY - hgt - 12);
+  c.fillStyle = "rgba(18,16,22,0.96)";
+  roundRect(c, x, y, w, hgt, 10);
+  c.fill();
+  c.beginPath();
+  const ax = Math.max(x + 14, Math.min(x + w - 14, sx + b / 2));
+  c.moveTo(ax - 8, y + hgt);
+  c.lineTo(ax, y + hgt + 8);
+  c.lineTo(ax + 8, y + hgt);
+  c.closePath();
+  c.fill();
+  c.strokeStyle = t.k === "ability" ? HEROES.find((x) => x.id === r.hero)!.color : "#5a5060";
+  c.lineWidth = 1.5;
+  roundRect(c, x + 0.75, y + 0.75, w - 1.5, hgt - 1.5, 10);
+  c.stroke();
+  if (item) c.drawImage(itemIcon(item, icon), x + 8, y + 3, icon, icon);
+  text(c, d.title, x + 12 + (icon ? icon : 0), y + 18, 15, "#fff4e6", "left", 900);
+  if (d.side) text(c, d.side, x + w - 12, y + 18, 12, r.p.cd > 0 ? "#cfc4b8" : "#9fe08a", "right", 800);
+  lines.forEach((l, i) => text(c, l, x + 12, y + 40 + i * 17, 13, "#cfc4b8", "left", 600));
+  if (d.foot) text(c, d.foot, x + 12, y + 40 + lines.length * 17 + 4, 11, "#8a8090", "left", 700);
+}
 
 function slotX(i: number): number {
   return L.bx + i * (L.btn + L.gap);
@@ -788,11 +853,26 @@ function side(c: CanvasRenderingContext2D, r: Run, ui: UiState): void {
     y += 20;
   }
   y += 10;
-  for (const it of r.p.items) {
-    c.drawImage(itemIcon(it, 18), x, y - 9, 18, 18);
-    text(c, `${ITEMS[it as ItemId].name}: ${ITEMS[it as ItemId].text}`, x + 24, y, 12, "#a99f96", "left", 600);
-    y += 22;
-  }
+  // Full rows (icon, name, wrapped text) when they fit above the bar; one line each otherwise.
+  c.font = `600 12px ${FONT}`;
+  const rows = r.p.items.map((it) => wrap(c, itemText(r, it as ItemId), w - 40));
+  const full = rows.reduce((sum, l) => sum + Math.max(40, 22 + l.length * 15) + 4, 0) <= L.barY - 8 - y;
+  r.p.items.forEach((it, i) => {
+    const name = ITEMS[it as ItemId].name;
+    if (!full) {
+      c.drawImage(itemIcon(it, 18), x, y - 9, 18, 18);
+      text(c, `${name}: ${itemText(r, it as ItemId)}`, x + 24, y, 12, "#a99f96", "left", 600);
+      y += 22;
+      return;
+    }
+    c.fillStyle = "#1e1a22";
+    roundRect(c, x, y - 6, 32, 32, 7);
+    c.fill();
+    c.drawImage(itemIcon(it, 26), x + 3, y - 3, 26, 26);
+    text(c, `${i + 1}. ${name}`, x + 40, y + 2, 13, "#f3ead8", "left", 800);
+    rows[i]!.forEach((l, j) => text(c, l, x + 40, y + 19 + j * 15, 12, "#a99f96", "left", 600));
+    y += Math.max(40, 22 + rows[i]!.length * 15) + 4;
+  });
 
   x = L.ox + L.T * GW + 24;
   y = L.oy + 4;

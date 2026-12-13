@@ -1,9 +1,9 @@
 import { shortNum } from "../core/canvas";
 import { load, save } from "../core/store";
 import { h, showPanel, toast, track, type Action, type Shell } from "../core/ui";
-import { FEATS, HEROES, ITEMS, MAX_PRESSURE, MONS, PERKS, PRESSURE, RELICS, type HeroId, type MonKind } from "./content";
-import { bloodCost, canBuy, canStrike, goldCost, healSize, offeredPerks, offeredRelics } from "./logic";
-import { monSprite } from "./art";
+import { FEATS, HEROES, ITEMS, MAX_PRESSURE, MONS, PERKS, PRESSURE, RELICS, type HeroId, type ItemId, type MonKind } from "./content";
+import { abilityCd, abilityText, bloodCost, itemText, canBuy, canStrike, goldCost, healSize, offeredPerks, offeredRelics } from "./logic";
+import { heroSprite, itemIcon, monSprite } from "./art";
 import type { Ev, Phase, Run } from "./state";
 
 /**
@@ -165,7 +165,8 @@ function restText(r: Run): string {
 export function shopPanel(sh: Shell, r: Run, onBuy: (i: number) => void, onLeave: () => void): void {
   const actions: Action[] = r.shop.map((w, i) => ({
     label: w.sold ? `${w.name} · sold` : `${w.name} · ${w.cost} gold`,
-    sub: w.id === "rest" ? restText(r) : w.text,
+    // Items are described from the run as it is now, so a relic bought here updates them.
+    sub: w.id === "rest" ? restText(r) : w.id in ITEMS ? itemText(r, w.id as ItemId) : w.text,
     onClick: () => {
       shopPick = i;
       shopAt = r.depth;
@@ -233,28 +234,76 @@ export function wonPanel(sh: Shell, r: Run, onAbyss: () => void, onEnd: () => vo
 
 // ---- Collection screens ----
 
+/** A canvas icon for a panel cell, drawn at twice its shown size for sharp edges. */
+function iconEl(draw: (c: CanvasRenderingContext2D, s: number) => void): HTMLCanvasElement {
+  const s = 72;
+  const el = h("canvas", { width: String(s), height: String(s), "aria-hidden": "true" });
+  const c = el.getContext("2d");
+  if (c) draw(c, s);
+  return el;
+}
+
+/** Relics and perks have no art of their own: a gem (relic) or a round seal (perk) with the initial. */
+function badge(name: string, relic: boolean): HTMLCanvasElement {
+  return iconEl((c, s) => {
+    const m = s / 2;
+    c.fillStyle = relic ? "#f2c35c" : "#4a4152";
+    c.beginPath();
+    if (relic) {
+      c.moveTo(m, s * 0.06);
+      c.lineTo(s * 0.94, m);
+      c.lineTo(m, s * 0.94);
+      c.lineTo(s * 0.06, m);
+    } else c.arc(m, m, s * 0.44, 0, Math.PI * 2);
+    c.closePath();
+    c.fill();
+    c.fillStyle = relic ? "#3a2a12" : "#f3ead8";
+    c.font = `900 ${Math.round(s * 0.42)}px Nunito, system-ui, sans-serif`;
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    c.fillText(name.charAt(0).toUpperCase(), m, m + s * 0.03);
+  });
+}
+
+function cell(icon: HTMLCanvasElement | null, name: string, text: string, cls = "dw-cell"): HTMLElement {
+  return h("li", { class: cls }, icon ?? h("span", { class: "dw-slot", "aria-hidden": "true" }), h("b", null, name), h("span", null, text));
+}
+
 export function buildPanel(sh: Shell, r: Run, onBack: () => void): void {
+  const hero = HEROES.find((x) => x.id === r.hero)!;
+  const p = r.p;
   const rows: Node[] = [];
   const add = (k: string, v: string) => rows.push(h("dt", null, k), h("dd", null, v));
-  const hero = HEROES.find((x) => x.id === r.hero)!;
   add("Hero", `${hero.name}, Difficulty ${r.pressure}`);
-  add("HP", `${Math.max(0, r.p.hp)} / ${r.p.max}`);
-  add("ATK", String(r.p.atk));
-  add("Item slots", `${r.p.items.length} of ${r.p.slots}`);
-  const list: Node[] = [];
-  for (const id of r.relics) {
-    const x = RELICS.find((o) => o.id === id);
-    if (x) list.push(h("li", null, h("b", null, x.name), ` ${x.text}`));
+  add("HP", `${Math.max(0, p.hp)} / ${p.max}`);
+  add("ATK", String(p.atk));
+  add("Gold", String(p.coins));
+  const cd = p.cd > 0 ? `Ready in ${p.cd} ${p.cd === 1 ? "turn" : "turns"}.` : "Ready.";
+  const body: Node[] = [
+    h("dl", { class: "gx-facts" }, ...rows),
+    h("h3", { class: "dw-sub" }, "Ability"),
+    h("ul", { class: "dw-grid dw-wide" }, cell(iconEl((c, s) => c.drawImage(heroSprite(hero.id, s), 0, 0, s, s)), hero.ability, `${abilityText(r)} ${cd} Cooldown ${abilityCd(r)} turns.`)),
+    h("h3", { class: "dw-sub" }, `Items ${p.items.length}/${p.slots}`),
+  ];
+  const items: Node[] = [];
+  for (let i = 0; i < p.slots; i++) {
+    const it = p.items[i];
+    items.push(it ? cell(iconEl((c, s) => c.drawImage(itemIcon(it, s), 0, 0, s, s)), `${i + 1}. ${ITEMS[it].name}`, itemText(r, it)) : cell(null, "Empty", "Chests and shops fill it.", "dw-cell dw-empty"));
   }
-  for (const [id, n] of Object.entries(r.p.perks)) {
-    const x = PERKS.find((o) => o.id === id);
-    if (x && n > 0) list.push(h("li", null, h("b", null, `${x.name}${n > 1 ? ` ×${n}` : ""}`), ` ${x.text}`));
-  }
-  for (const it of r.p.items) list.push(h("li", null, h("b", null, ITEMS[it].name), ` ${ITEMS[it].text}`));
+  body.push(h("ul", { class: "dw-grid dw-inv" }, ...items));
+  const relics = r.relics.map((id) => RELICS.find((o) => o.id === id)).filter((x) => !!x);
+  body.push(h("h3", { class: "dw-sub" }, `Relics ${relics.length}`));
+  body.push(relics.length ? h("ul", { class: "dw-grid" }, ...relics.map((x) => cell(badge(x.name, true), x.name, x.text))) : h("p", { class: "gx-blurb" }, "No relics yet. Bosses and deep chests drop them."));
+  const perks = Object.entries(p.perks)
+    .filter(([, n]) => n > 0)
+    .map(([id, n]) => [PERKS.find((o) => o.id === id), n] as const)
+    .filter(([x]) => !!x);
+  body.push(h("h3", { class: "dw-sub" }, `Perks ${perks.length}`));
+  body.push(perks.length ? h("ul", { class: "dw-grid" }, ...perks.map(([x, n]) => cell(badge(x!.name, false), `${x!.name}${n > 1 ? ` ×${n}` : ""}`, x!.text))) : h("p", { class: "gx-blurb" }, "No perks yet. Each stairs you reach offers one."));
   showPanel(sh, {
     kicker: `Floor ${r.depth}`,
     title: "Inventory",
-    body: [h("dl", { class: "gx-facts" }, ...rows), list.length ? h("ul", { class: "dw-list" }, ...list) : h("p", { class: "gx-blurb" }, "No perks or relics yet.")],
+    body,
     actions: [{ label: "Back", primary: true, onClick: onBack }],
   });
 }

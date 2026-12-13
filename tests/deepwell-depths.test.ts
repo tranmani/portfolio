@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { act, buildFloor, chooseShrine, newRun } from "../src/games/deepwell/logic";
+import { act, buildFloor, chooseShrine, itemText, newRun } from "../src/games/deepwell/logic";
 import { makeMon } from "../src/games/deepwell/floors";
 import { FLOOR, FOUNTAIN, GH, GW, SHRINE, hidden, idx, type Ev, type Run } from "../src/games/deepwell/state";
 import type { HeroId } from "../src/games/deepwell/content";
@@ -276,5 +276,37 @@ describe("Deepwell Berserker", () => {
     expect(act(r, { t: "ability" }, [])).toBe(true);
     expect(ring.every((m) => m.hp <= 0)).toBe(true);
     expect(r.p.cd).toBeGreaterThan(0);
+  });
+});
+
+describe("Deepwell item tooltips", () => {
+  const num = (s: string) => Number(/\d+/.exec(s)![0]);
+
+  it("quotes the potion heal the run really gets", () => {
+    for (const [hero, relics, pressure] of [["knight", [], 0], ["mystic", [], 0], ["mystic", ["idol"], 0], ["knight", [], 6]] as const) {
+      const r = arena(hero);
+      r.pressure = pressure;
+      r.relics = [...relics];
+      r.p.max = 40;
+      r.p.hp = 1;
+      r.p.items = ["potion"];
+      const said = num(itemText(r, "potion"));
+      act(r, { t: "item", i: 0 }, []);
+      expect(r.p.hp - 1).toBe(said);
+    }
+  });
+
+  it("quotes the Firebomb damage the run really deals", () => {
+    for (const [hero, relics] of [["knight", []], ["mystic", []], ["mystic", ["keg"]]] as const) {
+      const r = arena(hero);
+      r.relics = [...relics];
+      const m = makeMon(r, "rat", 4, 4);
+      m.hp = m.max = 50;
+      r.mons = [m];
+      r.p.items = ["bomb"];
+      const said = num(itemText(r, "bomb"));
+      act(r, { t: "item", i: 0 }, []);
+      expect(50 - m.hp).toBe(said);
+    }
   });
 });

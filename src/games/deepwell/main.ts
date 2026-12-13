@@ -13,7 +13,7 @@ import { DIRS, GH, GW, bfs, hidden, idx, monAt, type Ev, type Phase, type Run } 
 import { act, abilityAims, buy, choose, chooseShrine, enterAbyss, leaveShop, newRun, type Action } from "./logic";
 import { actName } from "./ai";
 import { loadArt } from "./art";
-import { L, draw, feed, fx, hitTest, layout, resetFx, tick, type UiState } from "./draw";
+import { L, draw, feed, fx, hitTest, layout, resetFx, tick, type Hit, type Tip, type UiState } from "./draw";
 import {
   announce,
   buildPanel,
@@ -60,7 +60,7 @@ let seconds = 0;
 let endedAt = -1e9;
 let shownDepth = 0;
 const meta = loadMeta();
-const ui: UiState = { aim: false, info: null, hover: null, hint: "" };
+const ui: UiState = { aim: false, info: null, hover: null, hint: "", tip: null };
 let hintTimer = 0;
 
 const key = (id: string) => `save:${GAME}:${id}`;
@@ -127,6 +127,7 @@ function begin(m: Mode, r: Run): void {
   shownDepth = 0;
   ui.aim = false;
   ui.info = null;
+  ui.tip = null;
   relayout();
   persist();
   sync();
@@ -352,6 +353,8 @@ function doAct(a: Action): void {
   if (target && a.t === "move") fx.lunge = { dx: a.dx, dy: a.dy, t: 0.14 };
   ui.aim = false;
   ui.info = null;
+  // A hovered item tooltip would now describe whatever slid into the used slot; other tooltips stay.
+  if (a.t === "item" && !tipHeld && ui.tip?.k === "item") ui.tip = null;
   sounds(ev, a);
   const got = checkFeats(meta, r, ev, before);
   if (r.phase === "won" && before === "play") {
@@ -470,22 +473,102 @@ function stepToward(x: number, y: number): void {
 
 // ---- Input ----
 let downAt: [number, number] | null = null;
+/** Pending long press on a bar button, and whether its tooltip came up (the release then does nothing). */
+let pressTimer = 0;
+let tipHeld = false;
+/** The bar button a touch press started on, and whether the finger then left it: letting go does nothing. */
+let pressTip: Tip | null = null;
+let pressSlid = false;
+const HOLD_MS = 380;
+
+function asTip(t: Hit): Tip | null {
+  return t && (t.k === "ability" || t.k === "item" || t.k === "wait") ? t : null;
+}
+
+function sameTip(a: Tip | null, b: Tip | null): boolean {
+  return a === b || (!!a && !!b && a.k === b.k && (a.k !== "item" || a.i === (b as { i: number }).i));
+}
+
+function setTip(t: Tip | null): void {
+  if (sameTip(t, ui.tip)) return;
+  ui.tip = t;
+  kick();
+}
+
+function dropHold(): void {
+  clearTimeout(pressTimer);
+  pressTimer = 0;
+  if (tipHeld) {
+    tipHeld = false;
+    setTip(null);
+  }
+}
+
 pointer(sh.canvas, {
-  down: (x, y) => {
+  down: (x, y, e) => {
     downAt = [x, y];
+    pressSlid = false;
+    pressTip = null;
+    dropHold();
+    if (e.pointerType === "mouse" || !run || panelOpen(sh)) return;
+    const t = asTip(hitTest(run, x, y));
+    if (!t) return;
+    pressTip = t;
+    pressTimer = window.setTimeout(() => {
+      pressTimer = 0;
+      if (!run || panelOpen(sh)) return;
+      tipHeld = true;
+      buzz(12);
+      setTip(t);
+    }, HOLD_MS);
   },
   move: (x, y, e) => {
-    if (!run || e.pointerType !== "mouse") return;
-    const t = hitTest(run, x, y);
-    const next: [number, number] | null = t && t.k === "tile" ? [t.x, t.y] : null;
+    if (!run) return;
+    if (tipHeld) {
+      // Sliding the held finger along the bar reads the next button.
+      const t = asTip(hitTest(run, x, y));
+      if (t) setTip(t);
+      return;
+    }
+    // A drifting finger is no long press, but it is still a tap while it stays on the button.
+    if (pressTimer && downAt && Math.hypot(x - downAt[0], y - downAt[1]) > 12) {
+      clearTimeout(pressTimer);
+      pressTimer = 0;
+    }
+    // Leaving the button cancels both the tap and the pending tooltip.
+    if (pressTip && !sameTip(asTip(hitTest(run, x, y)), pressTip)) {
+      pressSlid = true;
+      clearTimeout(pressTimer);
+      pressTimer = 0;
+    }
+    if (e.pointerType !== "mouse") return;
+    const h = hitTest(run, x, y);
+    const next: [number, number] | null = h && h.k === "tile" ? [h.x, h.y] : null;
     if (next?.[0] !== ui.hover?.[0] || next?.[1] !== ui.hover?.[1]) {
       ui.hover = next;
       kick();
     }
+    setTip(asTip(h));
+  },
+  cancel: () => {
+    downAt = null;
+    pressTip = null;
+    dropHold();
   },
   up: (x, y) => {
     const start = downAt;
     downAt = null;
+    clearTimeout(pressTimer);
+    pressTimer = 0;
+    // A long press only reads the button; letting go must not use it, nor letting go off the button.
+    const r0 = run;
+    if (pressTip && r0 && !sameTip(asTip(hitTest(r0, x, y)), pressTip)) pressSlid = true;
+    pressTip = null;
+    if (tipHeld || pressSlid) {
+      pressSlid = false;
+      dropHold();
+      return;
+    }
     const r = run;
     if (!start || !r || !canAct()) return;
     const dx = x - start[0];
@@ -528,6 +611,12 @@ pointer(sh.canvas, {
   },
 });
 
+sh.canvas.addEventListener("pointerleave", (e) => {
+  if (e.pointerType !== "mouse" || tipHeld) return;
+  ui.hover = null;
+  setTip(null);
+});
+
 for (const type of ["keydown", "keyup"] as const) {
   window.addEventListener(
     type,
@@ -554,8 +643,16 @@ const MOVES: Record<string, [number, number]> = {
 
 window.addEventListener("keydown", (e) => {
   if (!run || !live || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (panelOpen(sh)) {
+    // The inventory closes with the key that opened it, or Escape, even while its Back button has focus.
+    const back = sh.panel.querySelector(".dw-inv") ? sh.panel.querySelector<HTMLButtonElement>(".gx-acts button") : null;
+    if (back && !e.repeat && (e.code === "KeyI" || e.code === "KeyB" || e.code === "Escape")) {
+      e.preventDefault();
+      back.click();
+    }
+    return;
+  }
   if (forControl(e)) return;
-  if (panelOpen(sh)) return;
   const mv = MOVES[e.code];
   if (mv || e.code === "Space") e.preventDefault();
   if (e.repeat && !mv) return;
