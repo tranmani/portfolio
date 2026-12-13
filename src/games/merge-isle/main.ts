@@ -15,6 +15,7 @@ import { View } from "./view3d";
 import { Pops } from "./pops";
 import { Hud, tipFor } from "./hud";
 import { Effects } from "./effects";
+import { KEY_DIRS, nearestPlot } from "./nav";
 import { ordersPanel } from "./orders-panel";
 import { journal, type FeatCtx } from "./feats";
 import { awayPanel, bookPanel, forgetPanel, howPanel, panelKind, perksPanel, refreshPanel, sailPanel, shopPanel } from "./panels";
@@ -926,24 +927,8 @@ function step(dx: number, dy: number): void {
   if (cursor < 0 || !open.includes(cursor)) {
     cursor = sel >= 0 ? sel : open[0]!;
   } else {
-    const a = view.floor(cursor);
-    let bestP = -1;
-    let bestScore = Infinity;
-    for (const p of open) {
-      if (p === cursor) continue;
-      const b = view.floor(p);
-      const vx = b.x - a.x;
-      const vy = b.y - a.y;
-      const along = vx * dx + vy * dy;
-      if (along <= 4) continue;
-      const across = Math.abs(vx * dy - vy * dx);
-      const score = along + across * 2.5;
-      if (score < bestScore) {
-        bestScore = score;
-        bestP = p;
-      }
-    }
-    if (bestP >= 0) cursor = bestP;
+    const next = nearestPlot(open, cursor, dx, dy, (p) => view!.floor(p));
+    if (next >= 0) cursor = next;
   }
   const lv = g.isle.plots[cursor] ?? 0;
   const at = view.cell(cursor);
@@ -959,8 +944,7 @@ window.addEventListener("keydown", (e) => {
   const hudKey = (e.code === "KeyG" || e.code === "KeyO") && t instanceof HTMLButtonElement && !!t.closest('.gx[data-game="merge-isle"]');
   if (e.metaKey || e.ctrlKey || e.altKey || !g || !live || halted || panelOpen(sh) || (forControl(e) && !hudKey)) return;
   const c = e.code;
-  const dirs: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1], KeyA: [-1, 0], KeyD: [1, 0], KeyW: [0, -1] };
-  const d = dirs[c];
+  const d = KEY_DIRS[c];
   if (d) {
     e.preventDefault();
     step(d[0], d[1]);
@@ -974,29 +958,26 @@ window.addEventListener("keydown", (e) => {
     return;
   }
   if (e.repeat) return;
-  if (c === "KeyB") {
+  // S only while the goal is met; T taps the building under the cursor for bonus coins.
+  const keys: Record<string, (() => void) | false> = {
+    KeyB: doBuild,
+    KeyU: openShop,
+    KeyG: doGull,
+    KeyS: g.mode === "run" && goalMet(g) && askSail,
+    KeyO: openOrders,
+    KeyK: openPerks,
+    KeyT:
+      cursor >= 0 &&
+      !!g.isle.plots[cursor] &&
+      (() => {
+        tap(g!, cursor);
+        drain();
+      }),
+  };
+  const act = keys[c];
+  if (act) {
     e.preventDefault();
-    doBuild();
-  } else if (c === "KeyU") {
-    e.preventDefault();
-    openShop();
-  } else if (c === "KeyG") {
-    e.preventDefault();
-    doGull();
-  } else if (c === "KeyS" && g.mode === "run" && goalMet(g)) {
-    e.preventDefault();
-    askSail();
-  } else if (c === "KeyO") {
-    e.preventDefault();
-    openOrders();
-  } else if (c === "KeyK") {
-    e.preventDefault();
-    openPerks();
-  } else if (c === "KeyT" && cursor >= 0 && g.isle.plots[cursor]) {
-    // T taps the building under the cursor for bonus coins.
-    e.preventDefault();
-    tap(g, cursor);
-    drain();
+    act();
   }
 });
 
