@@ -33,7 +33,7 @@ export const paintUrl = (name: string) => `/games/deepwell/${name}.webp`;
 export function loadArt(hero: HeroId): Promise<void> {
   const mons: MonKind[] = ["rat", "bat", "slime", "archer", "skeleton", "bomber", "brute", "ghost", "spore", "mage", "wraith"];
   const items: ItemId[] = ["potion", "bomb", "blink", "freeze", "ward", "elixir", "storm"];
-  const rest = ["ratking", "boneknight", "sporemother", "serpent", "heart", "i-chest", "i-coin"];
+  const rest = ["ratking", "boneknight", "sporemother", "serpent", "heart", "mimic", "barrel", "fountain", "shrine", "i-chest", "i-coin"];
   return preload([paintUrl(hero), ...mons.map(paintUrl), ...items.map((i) => paintUrl(`i-${i}`)), ...rest.map(paintUrl)]);
 }
 
@@ -163,6 +163,49 @@ export function tileSprite(act: number, kind: number, v: number, s: number): HTM
   });
 }
 
+/** The fountain or shrine standing on a floor tile, drawn over the tile itself. */
+export function featureSprite(kind: number, s: number): HTMLCanvasElement {
+  const name = kind === 4 ? "fountain" : "shrine";
+  const p = painted(name, s, { pad: 0.08 });
+  if (p) return p;
+  return make(`f${kind}:${s}`, s, s, (c) => {
+    const m = s / 2;
+    shade(c, s);
+    if (kind === 4) {
+      // A stone basin of glowing water.
+      c.fillStyle = "#6d6a78";
+      c.beginPath();
+      c.ellipse(m, s * 0.64, s * 0.34, s * 0.18, 0, 0, Math.PI * 2);
+      c.fill();
+      c.fillStyle = "#58c7e6";
+      c.beginPath();
+      c.ellipse(m, s * 0.6, s * 0.26, s * 0.11, 0, 0, Math.PI * 2);
+      c.fill();
+      circle(c, m, s * 0.36, s * 0.07, "#9fe8ff");
+      c.fillStyle = "#9fe8ff";
+      c.fillRect(m - s * 0.02, s * 0.38, s * 0.04, s * 0.2);
+    } else {
+      // A standing stone with a burning rune.
+      c.fillStyle = "#5d5868";
+      c.beginPath();
+      c.moveTo(s * 0.3, s * 0.84);
+      c.lineTo(s * 0.34, s * 0.2);
+      c.quadraticCurveTo(m, s * 0.06, s * 0.66, s * 0.2);
+      c.lineTo(s * 0.7, s * 0.84);
+      c.closePath();
+      c.fill();
+      c.strokeStyle = "#e2384b";
+      c.lineWidth = s * 0.05;
+      c.beginPath();
+      c.moveTo(m, s * 0.3);
+      c.lineTo(m, s * 0.62);
+      c.moveTo(s * 0.4, s * 0.42);
+      c.lineTo(s * 0.6, s * 0.5);
+      c.stroke();
+    }
+  });
+}
+
 // ---- Monsters ----
 
 export const MON_COLOR: Record<MonKind, string> = {
@@ -183,6 +226,8 @@ export const MON_COLOR: Record<MonKind, string> = {
   sporemother: "#d28ff0",
   serpent: "#4fb7b0",
   heart: "#ff6b6b",
+  mimic: "#a8703f",
+  barrel: "#b5793f",
 };
 
 function drawMon(c: CanvasRenderingContext2D, kind: MonKind, s: number): void {
@@ -439,6 +484,55 @@ function drawMon(c: CanvasRenderingContext2D, kind: MonKind, s: number): void {
       eyes(c, s * 0.66, s * 0.28, s * 0.06, s * 0.03, "#ffe57a");
       break;
     }
+    case "mimic": {
+      // A chest with its lid thrown open on a row of teeth and a tongue.
+      shade(c, s);
+      c.fillStyle = "#8a5a32";
+      roundRect(c, s * 0.18, s * 0.48, s * 0.64, s * 0.34, s * 0.06);
+      c.fill();
+      c.fillStyle = "#5e1a24";
+      c.fillRect(s * 0.22, s * 0.42, s * 0.56, s * 0.1);
+      c.fillStyle = col;
+      roundRect(c, s * 0.18, s * 0.14, s * 0.64, s * 0.24, s * 0.08);
+      c.fill();
+      c.fillStyle = "#f6efe0";
+      for (let i = 0; i < 5; i++) {
+        const x = s * (0.24 + i * 0.11);
+        c.beginPath();
+        c.moveTo(x, s * 0.38);
+        c.lineTo(x + s * 0.05, s * 0.48);
+        c.lineTo(x + s * 0.1, s * 0.38);
+        c.fill();
+      }
+      c.fillStyle = "#e86a7a";
+      c.beginPath();
+      c.ellipse(m, s * 0.52, s * 0.1, s * 0.05, 0, 0, Math.PI * 2);
+      c.fill();
+      eyes(c, m, s * 0.26, s * 0.1, s * 0.035, "#f2c35c");
+      break;
+    }
+    case "barrel": {
+      // A banded powder keg with a short fuse.
+      shade(c, s);
+      c.fillStyle = col;
+      roundRect(c, s * 0.26, s * 0.26, s * 0.48, s * 0.58, s * 0.14);
+      c.fill();
+      c.fillStyle = "#5a4030";
+      c.fillRect(s * 0.26, s * 0.36, s * 0.48, s * 0.05);
+      c.fillRect(s * 0.26, s * 0.7, s * 0.48, s * 0.05);
+      c.fillStyle = "#2b2023";
+      c.font = `900 ${Math.round(s * 0.2)}px system-ui, sans-serif`;
+      c.textAlign = "center";
+      c.textBaseline = "middle";
+      c.fillText("!", m, s * 0.555);
+      c.strokeStyle = "#d9d0bd";
+      c.lineWidth = s * 0.03;
+      c.beginPath();
+      c.moveTo(m, s * 0.26);
+      c.quadraticCurveTo(m + s * 0.08, s * 0.16, m + s * 0.04, s * 0.1);
+      c.stroke();
+      break;
+    }
     case "heart": {
       c.fillStyle = col;
       c.beginPath();
@@ -490,7 +584,7 @@ export function heroSprite(id: HeroId, s: number, flip = false): HTMLCanvasEleme
   return make(`h${id}:${s}`, s, s, (c) => {
     const m = s / 2;
     shade(c, s);
-    const body = id === "knight" ? "#7fb2e5" : id === "rogue" ? "#6fbf6a" : "#b58ee8";
+    const body = id === "knight" ? "#7fb2e5" : id === "rogue" ? "#6fbf6a" : id === "berserker" ? "#e58f6b" : "#b58ee8";
     c.fillStyle = body;
     roundRect(c, s * 0.28, s * 0.46, s * 0.44, s * 0.38, s * 0.12);
     c.fill();
@@ -522,6 +616,32 @@ export function heroSprite(id: HeroId, s: number, flip = false): HTMLCanvasEleme
       c.moveTo(s * 0.76, s * 0.5);
       c.lineTo(s * 0.86, s * 0.74);
       c.stroke();
+    } else if (id === "berserker") {
+      // Horned cap and a broad axe.
+      c.fillStyle = "#8c6248";
+      c.beginPath();
+      c.arc(m, s * 0.34, s * 0.18, Math.PI, Math.PI * 2);
+      c.fill();
+      c.fillStyle = "#efe6d2";
+      for (const d of [-1, 1]) {
+        c.beginPath();
+        c.moveTo(m + d * s * 0.14, s * 0.3);
+        c.quadraticCurveTo(m + d * s * 0.3, s * 0.24, m + d * s * 0.26, s * 0.1);
+        c.lineTo(m + d * s * 0.2, s * 0.28);
+        c.fill();
+      }
+      c.strokeStyle = "#6b4a32";
+      c.lineWidth = s * 0.04;
+      c.beginPath();
+      c.moveTo(s * 0.78, s * 0.8);
+      c.lineTo(s * 0.78, s * 0.42);
+      c.stroke();
+      c.fillStyle = "#cfd8e6";
+      c.beginPath();
+      c.moveTo(s * 0.78, s * 0.42);
+      c.quadraticCurveTo(s * 0.98, s * 0.46, s * 0.92, s * 0.62);
+      c.lineTo(s * 0.78, s * 0.56);
+      c.fill();
     } else {
       c.fillStyle = "#7a4fc0";
       c.beginPath();

@@ -8,15 +8,16 @@ import { best } from "../core/scores";
 import { forControl, pointer } from "../core/input";
 import { shell, boot, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, recordRun, renderPageBoards, toast, focusStage, runStart, type EndOpts, type Mode } from "../core/ui";
 import type { Result } from "../core/scores";
-import { FEATS, HEROES, MAX_PRESSURE, MONS } from "./content";
-import { DIRS, GH, GW, bfs, idx, monAt, type Ev, type Phase, type Run } from "./state";
-import { act, abilityAims, buy, choose, enterAbyss, leaveShop, newRun, type Action } from "./logic";
+import { FEATS, HEROES, MAX_PRESSURE, MONS, OMENS } from "./content";
+import { DIRS, GH, GW, bfs, hidden, idx, monAt, type Ev, type Phase, type Run } from "./state";
+import { act, abilityAims, buy, choose, chooseShrine, enterAbyss, leaveShop, newRun, type Action } from "./logic";
 import { actName } from "./ai";
 import { loadArt } from "./art";
 import { L, draw, feed, fx, hitTest, layout, resetFx, tick, type UiState } from "./draw";
 import {
   announce,
   buildPanel,
+  DEX,
   checkFeats,
   dexPanel,
   featsPanel,
@@ -27,6 +28,7 @@ import {
   relicPanel,
   saveMeta,
   shopPanel,
+  shrinePanel,
   wonPanel,
 } from "./panels";
 
@@ -100,10 +102,15 @@ function persist(): void {
   save(`last:${GAME}`, mode.id);
 }
 
+/** The first Daily played with omens, shrines, kegs and mimics. */
+const NEW_RULES_DAY = "2026-12-14";
+
 function savedRun(id: string): Saved | null {
   const s = load<Saved | null>(key(id), null);
   if (!s || !s.run || !Array.isArray(s.run.tiles) || s.run.tiles.length !== GW * GH || !s.run.p) return null;
   if (s.mode === "daily" && !dailyStillOpen(s.date)) return null;
+  // A Daily begun under the old rules by a tab left open past the cutover would share a board with the new rules.
+  if (s.mode === "daily" && !s.run.gen && s.date >= NEW_RULES_DAY) return null;
   if (s.run.phase === "dead") return null;
   return s;
 }
@@ -130,8 +137,12 @@ function begin(m: Mode, r: Run): void {
 function play(m: Mode): void {
   if (m.id === "daily") {
     const seed = dailySeed(GAME);
-    const hero = new Rand(seed ^ 0x5bd1e995).pick(HEROES).id;
-    begin(m, newRun(seed, hero, 3));
+    // The daily hero comes from the starting three, so nobody's daily depends on what they have unlocked.
+    const hero = new Rand(seed ^ 0x5bd1e995).pick(HEROES.filter((x) => !x.unlock)).id;
+    const run = newRun(seed, hero, 3);
+    // Dailies before the new floor rules shipped keep the old rules, so one day's world board shares one ruleset.
+    if (todayKey() < NEW_RULES_DAY) delete run.gen;
+    begin(m, run);
     toast(sh, `Daily: ${HEROES.find((x) => x.id === hero)!.name}, Difficulty 3`, 2400);
     return;
   }
@@ -172,7 +183,9 @@ function sync(): void {
     void loadArt(r.hero).then(() => loop.wake());
     if (fresh || r.depth > 1) {
       const boss = r.mons.find((m) => MONS[m.kind].boss);
-      toast(sh, boss ? `Floor ${r.depth}: ${MONS[boss.kind].name}` : r.abyss ? `Abyss, floor ${r.depth}` : `Floor ${r.depth} · ${actName(r.depth)}`, 1800);
+      const where = boss ? `Floor ${r.depth}: ${MONS[boss.kind].name}` : r.abyss ? `Abyss, floor ${r.depth}` : `Floor ${r.depth} · ${actName(r.depth)}`;
+      if (r.omen) toast(sh, `${where}. ${OMENS[r.omen].name}: ${OMENS[r.omen].text}`, 3200);
+      else toast(sh, where, 1800);
     }
   }
   if (r.p.slots !== laidSlots) relayout();
@@ -182,6 +195,7 @@ function sync(): void {
   } else setLive(false);
   if (r.phase === "perk") perkPanel(sh, r, pick);
   else if (r.phase === "relic") relicPanel(sh, r, pick);
+  else if (r.phase === "shrine") shrinePanel(sh, r, offering);
   else if (r.phase === "shop") shopPanel(sh, r, shopBuy, () => {
     leaveShop(r);
     persist();
@@ -195,6 +209,22 @@ function sync(): void {
   }, () => finish(true));
   else if (r.phase === "dead") finish(false);
   kick();
+}
+
+/** A shrine bargain struck or refused; a bargain the player cannot pay keeps the panel open. */
+function offering(id: string | null): void {
+  const r = run;
+  if (!r) return;
+  const before = r.p.hp;
+  const ev: Ev[] = [];
+  if (!chooseShrine(r, id, ev)) return;
+  feed(r, ev);
+  if (id) chime(id.startsWith("blood:") ? 220 : 523, 4, 0.08);
+  if (r.p.hp < before) fx.hurt = 0.3;
+  announce(sh, checkFeats(meta, r, ev, "shrine"));
+  saveMeta(meta);
+  persist();
+  sync();
 }
 
 function pick(id: string | null): void {
@@ -271,7 +301,7 @@ function showMenu(): void {
       else play(m);
     },
     extra: [
-      { label: "Bestiary", sub: `${meta.dex.length} of ${Object.keys(MONS).length} met`, onClick: () => dexPanel(sh, meta, showMenu) },
+      { label: "Bestiary", sub: `${DEX.filter((k) => meta.dex.includes(k)).length} of ${DEX.length} met`, onClick: () => dexPanel(sh, meta, showMenu) },
       { label: "Achievements", sub: `${meta.feats.length}/${FEATS.length} · Difficulty ${meta.pressure} unlocked`, onClick: () => featsPanel(sh, meta, showMenu) },
     ],
   });
@@ -369,6 +399,10 @@ function sounds(ev: Ev[], a: Action): void {
     else if (e.t === "stairs") chime(392, 3, 0.08);
     else if (e.t === "block") tone(900, 0.05, { type: "square", vol: 0.1 });
     else if (e.t === "phoenix") chime(523, 5, 0.06);
+    else if (e.t === "lit") noise(0.25, 0.12, 3200);
+    else if (e.t === "wake") tone(150, 0.2, { type: "sawtooth", vol: 0.2, vary: 0.1 });
+    else if (e.t === "spring") chime(660, 4, 0.07);
+    else if (e.t === "whirl") noise(0.18, 0.18, 1800);
   }
   if (hurt) {
     tone(90, 0.18, { type: "sawtooth", vol: 0.25 });
@@ -483,7 +517,7 @@ pointer(sh.canvas, {
         return;
       }
       const m = monAt(r, t.x, t.y);
-      if (m) {
+      if (m && !hidden(m)) {
         ui.info = ui.info === m ? null : m;
         kick();
         return;

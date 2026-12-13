@@ -1,9 +1,9 @@
 import { roundRect, shortNum, type View } from "../core/canvas";
-import { ACTS, HEROES, ITEMS, MONS, PERKS, RELICS, type ItemId } from "./content";
-import { GH, GW, WALL, abyssTier, actIndex, idx, monDmg, type Ev, type Mon, type Pt, type Run } from "./state";
-import { abilityCd } from "./logic";
+import { ACTS, HEROES, ITEMS, MONS, OMENS, PERKS, RELICS, type ItemId } from "./content";
+import { FOUNTAIN, GH, GW, SHRINE, WALL, abyssTier, actIndex, hidden, idx, monDmg, type Ev, type Mon, type Pt, type Run } from "./state";
+import { abilityCd, kegDmg } from "./logic";
 import { glowSprite } from "../core/fx";
-import { MON_COLOR, bonesSprite, heroSprite, itemIcon, lootSprite, monSprite, resetArt, tileSprite } from "./art";
+import { MON_COLOR, bonesSprite, featureSprite, heroSprite, itemIcon, lootSprite, monSprite, resetArt, tileSprite } from "./art";
 
 /**
  * Drawing and effects for Deepwell. The board is a fixed 7 by 9 grid scaled
@@ -118,9 +118,23 @@ export function feed(r: Run, ev: Ev[]): void {
       if (fx.pops.length < 12) fx.pops.push({ x: e.x, y: e.y, kind: e.kind, elite: !!e.elite, life: 0.32 });
       if (MONS[e.kind].boss) fx.shake = 14;
     } else if (e.t === "boom") {
-      for (let y = e.y - 1; y <= e.y + 1; y++) for (let x = e.x - 1; x <= e.x + 1; x++) fx.flashes.push({ x, y, color: "#ff9a4b", life: 0.45 });
-      burst(e.x, e.y, 18, "#ffb36b", 5);
-      fx.shake = Math.min(12, fx.shake + 7);
+      for (let y = e.y - 1; y <= e.y + 1; y++) for (let x = e.x - 1; x <= e.x + 1; x++) fx.flashes.push({ x, y, color: e.keg ? "#ffd36b" : "#ff9a4b", life: e.keg ? 0.6 : 0.45 });
+      burst(e.x, e.y, e.keg ? 28 : 18, "#ffb36b", e.keg ? 6 : 5);
+      if (e.keg) burst(e.x, e.y, 10, "#5a4030", 4);
+      fx.shake = Math.min(14, fx.shake + (e.keg ? 9 : 7));
+    } else if (e.t === "lit") {
+      float(e.x, e.y, "Hiss!", "#ffb36b");
+      burst(e.x, e.y - 0.3, 6, "#ffd36b", 2);
+    } else if (e.t === "wake") {
+      float(e.x, e.y, "It bites!", "#e86a7a");
+      fx.flashes.push({ x: e.x, y: e.y, color: "#e86a7a", life: 0.5 });
+      fx.shake = Math.max(fx.shake, 4);
+    } else if (e.t === "spring") {
+      burst(e.x, e.y, 16, "#9fe8ff", 3);
+      fx.flashes.push({ x: e.x, y: e.y, color: "#58c7e6", life: 0.6 });
+    } else if (e.t === "whirl") {
+      for (let y = r.p.y - 1; y <= r.p.y + 1; y++) for (let x = r.p.x - 1; x <= r.p.x + 1; x++) if (x !== r.p.x || y !== r.p.y) fx.flashes.push({ x, y, color: "#e58f6b", life: 0.3 });
+      burst(r.p.x, r.p.y, 12, "#efe6d2", 5);
     } else if (e.t === "zap") {
       fx.flashes.push({ x: e.x, y: e.y, color: "#cfe8ff", life: 0.4 });
       burst(e.x, e.y, 6, "#cfe8ff", 3);
@@ -243,6 +257,8 @@ export function danger(r: Run): Danger {
     const it = m.intent;
     if (it.t === "hit" || it.t === "charge") add(it.tiles, it.dmg);
     else if (it.t === "fuse" && it.n <= 1) {
+      // With the Powder Horn a keg's blast spares you anywhere, so it marks no tile.
+      if (MONS[m.kind].prop && r.relics.includes("keg")) continue;
       const pts: Pt[] = [];
       for (let y = m.y - 1; y <= m.y + 1; y++) for (let x = m.x - 1; x <= m.x + 1; x++) pts.push([x, y]);
       add(pts, it.dmg);
@@ -285,6 +301,7 @@ export function draw(c: CanvasRenderingContext2D, r: Run | null, ui: UiState, fr
     for (let x = 0; x < GW; x++) {
       const t = r.tiles[idx(x, y)]!;
       c.drawImage(tileSprite(act, t, t === WALL ? variant(r, x, y) % 2 : variant(r, x, y) % 4, T), tx(x), ty(y), T, T);
+      if (t === FOUNTAIN || t === SHRINE) c.drawImage(featureSprite(t, T), tx(x), ty(y), T, T);
     }
 
   // Telegraphs: everything that will happen after your next step.
@@ -336,10 +353,17 @@ export function draw(c: CanvasRenderingContext2D, r: Run | null, ui: UiState, fr
   // Monsters breathe on their own beat; a hit flashes them white and squashes them.
   for (const m of r.mons) {
     const v = fx.vis.get(m.id) ?? { x: m.x, y: m.y, hit: 0 };
+    // A sleeping mimic is drawn as the chest it pretends to be, with nothing to give it away.
+    if (hidden(m)) {
+      c.drawImage(lootSprite("chest", T), tx(v.x), ty(v.y), T, T);
+      continue;
+    }
+    const prop = !!MONS[m.kind].prop;
     const boss = !!MONS[m.kind].boss;
     const big = boss ? 1.3 : 1;
     const S = Math.round(T * big);
-    const beat = Math.sin(fx.t * (m.kind === "bat" || m.kind === "ghost" ? 5 : 2.6) + m.id * 1.7);
+    const lit = prop && m.intent.t === "fuse";
+    const beat = prop ? (lit ? Math.sin(fx.t * 18) * 0.8 : 0) : Math.sin(fx.t * (m.kind === "bat" || m.kind === "ghost" ? 5 : 2.6) + m.id * 1.7);
     const fly = m.kind === "bat" || m.kind === "ghost" || m.kind === "wraith";
     const hitK = v.hit > 0 ? v.hit / 0.18 : 0;
     const sx = S * (1 + beat * 0.03 + hitK * 0.12);
@@ -354,13 +378,13 @@ export function draw(c: CanvasRenderingContext2D, r: Run | null, ui: UiState, fr
       c.globalCompositeOperation = "source-over";
       c.globalAlpha = 1;
     }
-    c.drawImage(monSprite(m.kind, m.elite, S, v.hit > 0.06, v.x > fx.px), px, py, sx, sy);
+    c.drawImage(monSprite(m.kind, m.elite || lit, S, v.hit > 0.06, !prop && v.x > fx.px), px, py, sx, sy);
     if (frozenTint && r.frozen > 0) {
       c.fillStyle = "rgba(159,224,255,0.35)";
       roundRect(c, tx(v.x) + 3, ty(v.y) + 3, T - 6, T - 6, 6);
       c.fill();
     }
-    hpPips(c, m, tx(v.x), ty(v.y) + T - 5, T);
+    if (!prop) hpPips(c, m, tx(v.x), ty(v.y) + T - 5, T);
     intentMark(c, m, tx(v.x), ty(v.y), T);
   }
 
@@ -450,7 +474,7 @@ export function draw(c: CanvasRenderingContext2D, r: Run | null, ui: UiState, fr
   hud(c, r, a.accent);
   bar(c, r);
   if (L.side) side(c, r, ui);
-  const card = ui.info ?? (ui.hover ? r.mons.find((m) => m.x === ui.hover![0] && m.y === ui.hover![1]) ?? null : null);
+  const card = pointed(r, ui);
   if (card && !L.side) infoCard(c, card, r);
   if (ui.hint && !(card && !L.side)) hintLine(c, ui.hint);
 }
@@ -588,7 +612,12 @@ function hud(c: CanvasRenderingContext2D, r: Run, accent: string): void {
       text(c, `D${r.pressure}`, x0 + w + 23, 41.5, 11, "#ff9a9a", "center", 900);
     }
     if (r.frozen > 0) text(c, `Frozen ${r.frozen}`, x1, 41, 12, "#9fe0ff", "right");
-    else {
+    else if (r.omen) {
+      // The floor's omen replaces the kill count: it changes how this floor plays.
+      const name = OMENS[r.omen].name;
+      c.font = `800 12px ${FONT}`;
+      if (x0 + w + (r.pressure > 0 ? 38 : 0) + 10 + c.measureText(name).width <= x1) text(c, name, x1, 41, 12, "#f2c35c", "right", 800);
+    } else {
       // The kill count is the first thing to go when a narrow board leaves no room beside the floor name.
       const kills = `${r.kills} kills`;
       c.font = `700 12px ${FONT}`;
@@ -699,8 +728,15 @@ function infoCard(c: CanvasRenderingContext2D, m: Mon, r: Run): void {
   lines.forEach((l, i) => text(c, l, x + 12, y + 36 + i * 17, 13, "#cfc4b8", "left", 600));
 }
 
+/** The monster the info card is about: the tapped one, else the one under the cursor. A sleeping mimic is just a chest. */
+function pointed(r: Run, ui: UiState): Mon | null {
+  const m = ui.info ?? (ui.hover ? (r.mons.find((o) => o.x === ui.hover![0] && o.y === ui.hover![1]) ?? null) : null);
+  return m && !hidden(m) && m.hp > 0 ? m : null;
+}
+
 function monHit(r: Run, m: Mon): number {
   const it = m.intent;
+  if (MONS[m.kind].prop) return kegDmg(r);
   if (it.t === "hit" || it.t === "charge" || it.t === "fuse") return it.dmg;
   return monDmg(r, m);
 }
@@ -760,7 +796,7 @@ function side(c: CanvasRenderingContext2D, r: Run, ui: UiState): void {
 
   x = L.ox + L.T * GW + 24;
   y = L.oy + 4;
-  const m = ui.info ?? (ui.hover ? r.mons.find((o) => o.x === ui.hover![0] && o.y === ui.hover![1]) ?? null : null);
+  const m = pointed(r, ui);
   if (!m) {
     text(c, "Point at a monster", x, y + 8, 15, "#f3ead8", "left", 900);
     c.font = `600 12px ${FONT}`;

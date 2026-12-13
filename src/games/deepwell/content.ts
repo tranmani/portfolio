@@ -4,7 +4,7 @@
  * menus in main.ts read from one place.
  */
 
-export type HeroId = "knight" | "rogue" | "mystic";
+export type HeroId = "knight" | "rogue" | "mystic" | "berserker";
 export type MonKind =
   | "rat"
   | "bat"
@@ -18,6 +18,8 @@ export type MonKind =
   | "spore"
   | "mage"
   | "wraith"
+  | "mimic"
+  | "barrel"
   | "ratking"
   | "boneknight"
   | "sporemother"
@@ -37,6 +39,8 @@ export interface Hero {
   abilityText: string;
   cd: number;
   color: string;
+  /** A feat that unlocks this hero; heroes without one are open from the start. */
+  unlock?: string;
 }
 
 export const HEROES: Hero[] = [
@@ -79,6 +83,20 @@ export const HEROES: Hero[] = [
     cd: 5,
     color: "#c9a2f0",
   },
+  {
+    id: "berserker",
+    name: "Berserker",
+    text: "Brawler. Hits hard, carries little.",
+    hp: 12,
+    atk: 3,
+    slots: 3,
+    items: ["potion"],
+    ability: "Whirl",
+    abilityText: "Spin the axe: ATK damage to all eight tiles around you.",
+    cd: 5,
+    color: "#e58f6b",
+    unlock: "b1",
+  },
 ];
 
 export interface MonInfo {
@@ -90,6 +108,8 @@ export interface MonInfo {
   weight: number;
   text: string;
   boss?: boolean;
+  /** Not a creature: barrels. Kept out of the bestiary, kills and feats. */
+  prop?: boolean;
 }
 
 export const MONS: Record<MonKind, MonInfo> = {
@@ -105,6 +125,8 @@ export const MONS: Record<MonKind, MonInfo> = {
   spore: { name: "Sporecap", hp: 3, dmg: 2, act: 3, weight: 1.2, text: "Stationary. Fires a cross-shaped AoE every few turns." },
   mage: { name: "Mage", hp: 3, dmg: 2, act: 4, weight: 1.2, text: "Caster. Casts AoE lightning around you." },
   wraith: { name: "Wraith", hp: 4, dmg: 3, act: 4, weight: 1.2, text: "Teleports right next to you." },
+  mimic: { name: "Mimic", hp: 6, dmg: 3, act: 0, weight: 0, text: "Looks like a chest until you come close, then bites. Drops a real chest." },
+  barrel: { name: "Powder keg", hp: 1, dmg: 3, act: 0, weight: 0, prop: true, text: "Hit it to light the fuse. Next turn it blows up the 3x3 tiles around it, enemies and you alike." },
   ratking: { name: "The Rat King", hp: 20, dmg: 2, act: 0, weight: 0, boss: true, text: "Summons adds and slams all tiles around him." },
   boneknight: { name: "The Bone Knight", hp: 28, dmg: 3, act: 0, weight: 0, boss: true, text: "Charges in a line and spins when you are close, then is stunned for a turn." },
   sporemother: { name: "The Spore Mother", hp: 34, dmg: 2, act: 0, weight: 0, boss: true, text: "Stationary. Fills the room with ring and cross AoE." },
@@ -196,7 +218,20 @@ export const RELICS: Relic[] = [
   { id: "lantern", name: "Hunter's Lantern", text: "+2 DMG against elites and bosses." },
   { id: "satchel", name: "Satchel", text: "+1 item slot." },
   { id: "idol", name: "Golden Idol", text: "2x Gold, but -33% healing." },
+  { id: "keg", name: "Powder Horn", text: "Barrel blasts and Firebombs deal +2 DMG. Barrel blasts do not hurt you." },
+  { id: "rod", name: "Dowsing Rod", text: "A healing fountain on every floor; fountains heal 2 more." },
 ];
+
+/** Floor omens: some floors from floor 3 on carry a twist, named when you arrive. */
+export type OmenId = "vault" | "swarm" | "den" | "cursed" | "powder";
+
+export const OMENS: Record<OmenId, { name: string; text: string }> = {
+  vault: { name: "Treasure vault", text: "Extra gold and a second chest." },
+  swarm: { name: "Swarm", text: "Three more enemies. Every enemy that starts here drops gold." },
+  den: { name: "Elite den", text: "Two extra elites guard a chest." },
+  cursed: { name: "Cursed ground", text: "More spikes, but gold here is doubled." },
+  powder: { name: "Powder store", text: "Kegs everywhere. Light them near enemies." },
+};
 
 /** Each level of pressure keeps the ones before it. */
 export const PRESSURE: string[] = [
@@ -229,6 +264,10 @@ export const FEATS: Feat[] = [
   { id: "wknight", name: "Knight of the well", text: "Win as the Knight." },
   { id: "wrogue", name: "Light feet", text: "Win as the Rogue." },
   { id: "wmystic", name: "Storm caller", text: "Win as the Mystic." },
+  { id: "wberserker", name: "Axe to grind", text: "Win as the Berserker." },
+  { id: "mimic", name: "Not today", text: "Defeat a Mimic." },
+  { id: "demo", name: "Demolition", text: "Kill an enemy with a powder keg." },
+  { id: "pilgrim", name: "Pilgrim", text: "Use three shrines in one run." },
   { id: "p5", name: "Under pressure", text: "Win on Difficulty 5." },
   { id: "p10", name: "Diamond", text: "Win on Difficulty 10." },
   { id: "abyss", name: "Bottomless", text: "Reach floor 40 in the Abyss." },

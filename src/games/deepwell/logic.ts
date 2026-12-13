@@ -1,7 +1,7 @@
 import { Rand, hashString } from "../core/rng";
 import { planAll } from "./ai";
+import { addFountain, buildBossFloor, buildCaveFloor, eliteChance, freshGen, makeMon, pickKind } from "./floors";
 import {
-  BOSS_BY_ACT,
   FINAL_FLOOR,
   HEROES,
   ITEMS,
@@ -10,7 +10,6 @@ import {
   RELICS,
   type HeroId,
   type ItemId,
-  type MonKind,
   type Perk,
   type Relic,
 } from "./content";
@@ -18,14 +17,16 @@ import {
   DIRS,
   DIRS8,
   FLOOR,
+  FOUNTAIN,
   GH,
   GW,
+  SHRINE,
   SPIKES,
   STAIRS,
   WALL,
   abyssTier,
   actIndex,
-  bfs,
+  hidden,
   idx,
   inside,
   isBossFloor,
@@ -65,142 +66,17 @@ export function attack(r: Run): number {
 
 // ---- Building floors ----
 
-function makeMon(r: Run, kind: MonKind, x: number, y: number, elite = false): Mon {
-  const info = MONS[kind];
-  let hp: number;
-  if (info.boss) {
-    hp = info.hp;
-    if (r.pressure >= 5) hp = Math.round(hp * 1.5);
-    if (r.depth > FINAL_FLOOR) hp = Math.round(hp * (1 + (r.depth - FINAL_FLOOR) / 20));
-  } else {
-    hp = info.hp + Math.min(5, actIndex(r.depth)) + abyssTier(r.depth) + (r.pressure >= 1 ? 1 : 0);
-    if (kind === "slimelet") hp = 1 + Math.floor(actIndex(r.depth) / 2);
-    if (elite) hp = Math.ceil(hp * 1.5) + 1;
-  }
-  if (!r.seen.includes(kind)) r.seen.push(kind);
-  return { id: r.nextId++, kind, x, y, hp, max: hp, intent: { t: "idle" }, cd: 0, elite, t: 0, flag: false };
-}
-
-function pickKind(r: Run, rng: Rand): MonKind {
-  const act = actIndex(r.depth) + 1;
-  const pool = (Object.keys(MONS) as MonKind[]).filter((k) => MONS[k].act > 0 && MONS[k].act <= act);
-  // Fresh monsters of the current act turn up more often, so each act feels new.
-  return rng.weighted(pool.map((k): [MonKind, number] => [k, MONS[k].weight * (MONS[k].act === Math.min(act, 5) ? 1.6 : 1)]));
-}
-
-function eliteChance(r: Run): number {
-  const a = actIndex(r.depth);
-  const tier = abyssTier(r.depth);
-  if (tier > 0) return Math.min(0.6, 0.3 + 0.04 * tier) * (r.pressure >= 4 ? 1.3 : 1);
-  return a === 0 ? 0 : 0.06 * a * (r.pressure >= 4 ? 2 : 1);
-}
-
-const PILLARS: Pt[][] = [
-  [],
-  [
-    [1, 2],
-    [5, 2],
-    [1, 6],
-    [5, 6],
-  ],
-  [
-    [2, 3],
-    [4, 3],
-    [2, 5],
-    [4, 5],
-  ],
-  [
-    [0, 4],
-    [6, 4],
-    [3, 5],
-  ],
-];
-
-function buildBossFloor(r: Run, rng: Rand): void {
-  const kind = BOSS_BY_ACT[(r.depth / 5 - 1) % 5]!;
-  r.tiles = new Array<number>(GW * GH).fill(FLOOR);
-  const layout = kind === "heart" ? [] : rng.pick(PILLARS);
-  for (const [x, y] of layout) r.tiles[idx(x, y)] = WALL;
-  r.p.x = 3;
-  r.p.y = GH - 1;
-  const at: Pt = kind === "heart" ? [3, 4] : kind === "sporemother" ? [3, 2] : [3, 1];
-  r.tiles[idx(at[0], at[1])] = FLOOR;
-  r.mons.push(makeMon(r, kind, at[0], at[1]));
-  if (kind === "ratking") {
-    r.mons.push({ ...makeMon(r, "rat", 1, 1), bare: true }, { ...makeMon(r, "rat", 5, 1), bare: true });
-  }
-}
-
-function buildCaveFloor(r: Run, rng: Rand): void {
-  let tiles: number[] = [];
-  let start: Pt = [3, GH - 1];
-  let dist: number[] = [];
-  for (let tries = 0; tries < 40; tries++) {
-    tiles = new Array<number>(GW * GH).fill(FLOOR);
-    const density = Math.min(0.26, 0.13 + r.depth * 0.005);
-    for (let i = 0; i < tiles.length; i++) if (rng.chance(density)) tiles[i] = WALL;
-    start = [rng.int(1, GW - 2), GH - 1];
-    tiles[idx(start[0], start[1])] = FLOOR;
-    dist = bfs(tiles, start[0], start[1]);
-    let reach = 0;
-    let far = 0;
-    for (let i = 0; i < tiles.length; i++) {
-      if (dist[i]! >= 0) reach++;
-      far = Math.max(far, dist[i]!);
-    }
-    if (reach >= GW * GH * 0.62 && far >= 9) break;
-  }
-  for (let i = 0; i < tiles.length; i++) if (dist[i]! < 0) tiles[i] = WALL;
-  let far = 0;
-  for (let i = 0; i < tiles.length; i++) if (dist[i]! > dist[far]!) far = i;
-  tiles[far] = STAIRS;
-  r.tiles = tiles;
-  r.p.x = start[0];
-  r.p.y = start[1];
-
-  const free = (minDist: number): Pt | null => {
-    for (let k = 0; k < 80; k++) {
-      const x = rng.int(0, GW - 1);
-      const y = rng.int(0, GH - 1);
-      const i = idx(x, y);
-      if (tiles[i] !== FLOOR || dist[i]! < minDist) continue;
-      if (monAt(r, x, y) || r.loot.some((l) => l.x === x && l.y === y)) continue;
-      return [x, y];
-    }
-    return null;
-  };
-
-  if (r.depth >= 2) {
-    const spikes = rng.int(1, Math.min(5, 1 + Math.floor(r.depth / 3)));
-    for (let i = 0; i < spikes; i++) {
-      const pt = free(2);
-      if (pt) tiles[idx(pt[0], pt[1])] = SPIKES;
-    }
-  }
-  const count = Math.min(12, 4 + Math.floor(r.depth * 0.3)) + Math.min(4, abyssTier(r.depth)) + (r.pressure >= 3 ? 1 : 0);
-  for (let i = 0; i < count; i++) {
-    const pt = free(3);
-    if (pt) r.mons.push(makeMon(r, pickKind(r, rng), pt[0], pt[1], rng.chance(eliteChance(r))));
-  }
-  const coins = rng.int(1, 3);
-  for (let i = 0; i < coins; i++) {
-    const pt = free(1);
-    if (pt) r.loot.push({ x: pt[0], y: pt[1], kind: "coin", n: rng.int(2, 4 + r.depth) });
-  }
-  if (rng.chance(0.45)) {
-    const pt = free(2);
-    if (pt) r.loot.push({ x: pt[0], y: pt[1], kind: "chest", n: 0 });
-  }
-}
-
 export function buildFloor(r: Run): void {
   const rng = new Rand(r.rng);
   const lay = r.seed === undefined ? rng : new Rand(hashString(`${r.seed}:${r.abyss ? "abyss" : "well"}:${r.depth}`));
   r.mons = [];
   r.loot = [];
   r.bones = [];
+  r.omen = null;
+  r.shrineDeal = null;
   if (isBossFloor(r.depth)) buildBossFloor(r, lay);
   else buildCaveFloor(r, lay);
+  if (relic(r, "rod")) addFountain(r, rng);
   if (perk(r, "pockets") && r.p.items.length < r.p.slots) r.p.items.push(randomItem(rng));
   if (relic(r, "mirror")) r.p.ward = Math.max(r.p.ward, 1);
   r.floorTurns = 0;
@@ -255,6 +131,9 @@ export function newRun(seed: number, heroId: HeroId, pressure: number): Run {
     phoenixUsed: false,
     seen: [],
     bossesBeaten: 0,
+    gen: 2,
+    omen: null,
+    shrines: 0,
   };
   buildFloor(r);
   return r;
@@ -306,6 +185,34 @@ function hurtPlayer(r: Run, n: number, from: Mon | null, ev: Ev[], rng: Rand): v
   r.phase = "dead";
 }
 
+/** Relics added with the second floor generation; saved runs from before it never see them. */
+const NEW_RELICS = new Set(["keg", "rod"]);
+
+/** The relics this run can still find. */
+const relicsLeft = (r: Run): Relic[] => RELICS.filter((x) => !r.relics.includes(x.id) && (freshGen(r) || !NEW_RELICS.has(x.id)));
+
+/**
+ * The nearest open tile to (x, y) that holds no loot and is not the hero's: where a drop lands.
+ * `bare` asks for an empty plain tile instead, for moving a feature; `spiky` lets that fall back to spikes.
+ */
+function dropSpot(r: Run, x: number, y: number, bare = false, spiky = false): Pt | null {
+  let best: Pt | null = null;
+  let bestD = 99;
+  for (let ty = 0; ty < GH; ty++)
+    for (let tx = 0; tx < GW; tx++) {
+      const t = r.tiles[idx(tx, ty)];
+      if ((t !== FLOOR && ((bare && !spiky) || t !== SPIKES)) || (r.p.x === tx && r.p.y === ty) || r.loot.some((l) => l.x === tx && l.y === ty)) continue;
+      // A moved feature needs a tile nobody stands on.
+      if (bare && (monAt(r, tx, ty) || (tx === x && ty === y))) continue;
+      const d = Math.max(Math.abs(tx - x), Math.abs(ty - y));
+      if (d < bestD) {
+        bestD = d;
+        best = [tx, ty];
+      }
+    }
+  return best;
+}
+
 function freeAround(r: Run, x: number, y: number): Pt[] {
   return DIRS8.map(([dx, dy]): Pt => [x + dx, y + dy]).filter(
     ([nx, ny]) => inside(nx, ny) && r.tiles[idx(nx, ny)] !== WALL && r.tiles[idx(nx, ny)] !== STAIRS && !monAt(r, nx, ny) && !(r.p.x === nx && r.p.y === ny),
@@ -327,12 +234,26 @@ function bossDown(r: Run, m: Mon, ev: Ev[]): void {
     if (r.phase !== "dead") r.phase = "won";
     return;
   }
+  // A boss that falls on the Dowsing Rod's fountain pushes it aside rather than drowning it in the stairs.
+  if (r.tiles[idx(m.x, m.y)] === FOUNTAIN) {
+    const at = dropSpot(r, m.x, m.y, true) ?? dropSpot(r, m.x, m.y, true, true);
+    if (at) r.tiles[idx(at[0], at[1])] = FOUNTAIN;
+  }
   r.tiles[idx(m.x, m.y)] = STAIRS;
   ev.push({ t: "stairs", x: m.x, y: m.y });
 }
 
 export function hurtMon(r: Run, m: Mon, n: number, ev: Ev[], rng: Rand): void {
   if (m.hp <= 0) return;
+  if (MONS[m.kind].prop) {
+    // A keg never just breaks: any blow lights it, and it blows up after the next turn.
+    if (m.intent.t !== "fuse") {
+      m.intent = { t: "fuse", n: 2, dmg: kegDmg(r) };
+      ev.push({ t: "lit", x: m.x, y: m.y });
+    }
+    return;
+  }
+  if (hidden(m)) wake(r, m, ev);
   m.hp -= n;
   ev.push({ t: "dmg", x: m.x, y: m.y, n, who: "m" });
   if (m.hp > 0) return;
@@ -361,19 +282,54 @@ export function hurtMon(r: Run, m: Mon, n: number, ev: Ev[], rng: Rand): void {
   }
   if (m.kind === "skeleton" && !m.flag) r.bones.push({ x: m.x, y: m.y, t: 4 });
   const onFloor = r.tiles[idx(m.x, m.y)] === FLOOR || r.tiles[idx(m.x, m.y)] === SPIKES;
-  if (onFloor && !m.bare && rng.chance(m.elite ? 1 : 0.55) && !r.loot.some((l) => l.x === m.x && l.y === m.y)) {
-    r.loot.push({ x: m.x, y: m.y, kind: "coin", n: rng.int(1, 2 + Math.floor(r.depth / 3)) * (m.elite ? 3 : 1) });
+  if (m.kind === "mimic") {
+    // The mimic was guarding the real thing; it lands on the nearest open tile if this one is taken.
+    const at = dropSpot(r, m.x, m.y);
+    if (at) r.loot.push({ x: at[0], y: at[1], kind: "chest", n: 0 });
+    if (r.omen !== "swarm") return;
+  }
+  const here = r.loot.find((l) => l.x === m.x && l.y === m.y);
+  if (r.omen === "swarm" && !m.bare) {
+    // Swarm promises gold for every kill, so a taken tile adds to its pile or pushes the drop next door.
+    const n = rng.int(1, 2 + Math.floor(r.depth / 3)) * (m.elite ? 3 : 1);
+    if (here?.kind === "coin") here.n += n;
+    else {
+      const at = onFloor && !here && !(r.p.x === m.x && r.p.y === m.y) ? ([m.x, m.y] as Pt) : dropSpot(r, m.x, m.y);
+      if (at) r.loot.push({ x: at[0], y: at[1], kind: "coin", n });
+    }
+  } else {
+    // Fountains and shrines hold no loot, so a kill on one drops its gold beside it.
+    const feature = r.tiles[idx(m.x, m.y)] === FOUNTAIN || r.tiles[idx(m.x, m.y)] === SHRINE;
+    if ((onFloor || feature) && !m.bare && rng.chance(m.elite ? 1 : 0.55) && !here) {
+      const at = feature ? dropSpot(r, m.x, m.y) : ([m.x, m.y] as Pt);
+      if (at) r.loot.push({ x: at[0], y: at[1], kind: "coin", n: rng.int(1, 2 + Math.floor(r.depth / 3)) * (m.elite ? 3 : 1) });
+    }
   }
 }
 
+/** Wakes a sleeping mimic: from now on it is drawn, planned and counted as the monster it is. */
+export function wake(r: Run, m: Mon, ev: Ev[]): void {
+  m.flag = true;
+  if (!r.seen.includes("mimic")) r.seen.push("mimic");
+  ev.push({ t: "wake", x: m.x, y: m.y });
+}
+
+export function kegDmg(r: Run): number {
+  return 3 + Math.floor(actIndex(r.depth) / 2) + (relic(r, "keg") ? 2 : 0);
+}
+
 function explode(r: Run, cx: number, cy: number, dmg: number, ev: Ev[], rng: Rand, self: Mon | null): void {
-  ev.push({ t: "boom", x: cx, y: cy });
+  const keg = !!self && !!MONS[self.kind].prop;
+  ev.push({ t: "boom", x: cx, y: cy, keg });
+  const from = ev.length;
   for (let y = cy - 1; y <= cy + 1; y++)
     for (let x = cx - 1; x <= cx + 1; x++) {
-      if (r.p.x === x && r.p.y === y) hurtPlayer(r, dmg, null, ev, rng);
+      if (r.p.x === x && r.p.y === y && !(keg && relic(r, "keg"))) hurtPlayer(r, dmg, null, ev, rng);
       const m = monAt(r, x, y);
       if (m && m !== self) hurtMon(r, m, dmg, ev, rng);
     }
+  // Tag the kills this keg made, so Demolition knows what the blast did.
+  if (keg) for (let i = from; i < ev.length; i++) if (ev[i]!.t === "die") (ev[i] as Extract<Ev, { t: "die" }>).keg = true;
 }
 
 // ---- The player's turn ----
@@ -384,7 +340,7 @@ function pickup(r: Run, ev: Ev[], rng: Rand): void {
   const l = r.loot[i]!;
   r.loot.splice(i, 1);
   if (l.kind === "coin") {
-    const n = Math.round(l.n * (1 + 0.5 * perk(r, "greed")) * (relic(r, "idol") ? 2 : 1));
+    const n = Math.round(l.n * (1 + 0.5 * perk(r, "greed")) * (relic(r, "idol") ? 2 : 1) * (r.omen === "cursed" ? 2 : 1));
     r.p.coins += n;
     addScore(r, n);
     ev.push({ t: "coin", x: l.x, y: l.y, n });
@@ -392,7 +348,7 @@ function pickup(r: Run, ev: Ev[], rng: Rand): void {
   }
   const finds = perk(r, "scout") ? 2 : 1;
   for (let k = 0; k < finds; k++) {
-    const left = RELICS.filter((x) => !r.relics.includes(x.id));
+    const left = relicsLeft(r);
     if (r.depth >= 6 && left.length && rng.chance(0.15)) {
       const rel = rng.pick(left);
       takeRelic(r, rel.id);
@@ -402,7 +358,7 @@ function pickup(r: Run, ev: Ev[], rng: Rand): void {
       r.p.items.push(it);
       ev.push({ t: "item", item: it });
     } else {
-      const n = 8 + r.depth;
+      const n = (8 + r.depth) * (r.omen === "cursed" ? 2 : 1);
       r.p.coins += n;
       addScore(r, n);
       ev.push({ t: "coin", x: l.x, y: l.y, n });
@@ -420,6 +376,12 @@ function enter(r: Run, x: number, y: number, ev: Ev[], rng: Rand): void {
     // Spiked boots shrug off ordinary spikes, and halve the Abyss's sharper ones.
     const dealt = relic(r, "boots") ? Math.floor(sting / 2) : sting;
     if (dealt > 0) hurtPlayer(r, dealt, null, ev, rng);
+  }
+  if (t === FOUNTAIN && r.p.hp < r.p.max) {
+    // A fountain is a full drink: it dries up only once it has healed someone.
+    heal(r, Math.max(3, Math.ceil(r.p.max * 0.3)) + (relic(r, "rod") ? 2 : 0), ev);
+    r.tiles[idx(x, y)] = FLOOR;
+    ev.push({ t: "spring", x, y });
   }
   r.bones = r.bones.filter((b) => b.x !== x || b.y !== y);
   pickup(r, ev, rng);
@@ -478,9 +440,21 @@ function dash(r: Run, dx: number, dy: number, ev: Ev[], rng: Rand): boolean {
   return true;
 }
 
+/** A real foe: not a keg, not a mimic still pretending to be a chest. */
+const foe = (m: Mon) => m.hp > 0 && !MONS[m.kind].prop && !hidden(m);
+
+function whirl(r: Run, ev: Ev[], rng: Rand): void {
+  ev.push({ t: "whirl" });
+  // One swing, one damage: a kill that heals past Berserk's line mid-spin does not soften the rest.
+  const n = attack(r);
+  // Pick the targets first, so slimelets split off mid-spin are not hit by the same swing.
+  const ring = DIRS8.map(([dx, dy]) => monAt(r, r.p.x + dx, r.p.y + dy)).filter((m): m is Mon => !!m);
+  for (const m of ring) hurtMon(r, m, n + (relic(r, "lantern") && (m.elite || MONS[m.kind].boss) ? 2 : 0), ev, rng);
+}
+
 function spark(r: Run, ev: Ev[], rng: Rand): void {
   const near = r.mons
-    .filter((m) => m.hp > 0 && Math.max(Math.abs(m.x - r.p.x), Math.abs(m.y - r.p.y)) <= 3)
+    .filter((m) => foe(m) && Math.max(Math.abs(m.x - r.p.x), Math.abs(m.y - r.p.y)) <= 3)
     .sort((a, b) => Math.abs(a.x - r.p.x) + Math.abs(a.y - r.p.y) - (Math.abs(b.x - r.p.x) + Math.abs(b.y - r.p.y)))
     .slice(0, 2);
   for (const m of near) {
@@ -497,7 +471,7 @@ function useItem(r: Run, it: ItemId, ev: Ev[], rng: Rand): void {
     ev.push({ t: "boom", x: p.x, y: p.y });
     for (const [dx, dy] of DIRS8) {
       const m = monAt(r, p.x + dx, p.y + dy);
-      if (m) hurtMon(r, m, strong ? 6 : 4, ev, rng);
+      if (m) hurtMon(r, m, (strong ? 6 : 4) + (relic(r, "keg") ? 2 : 0), ev, rng);
     }
   } else if (it === "storm") {
     for (const m of r.mons.slice())
@@ -507,15 +481,21 @@ function useItem(r: Run, it: ItemId, ev: Ev[], rng: Rand): void {
       }
   } else if (it === "blink") {
     let best: Pt = [p.x, p.y];
-    let bestD = -1;
+    // A new run always lands somewhere, even if every tile is bad; old runs keep the old floor.
+    let bestD = freshGen(r) ? -1000 : -1;
     for (let y = 0; y < GH; y++)
       for (let x = 0; x < GW; x++) {
         const t = r.tiles[idx(x, y)];
-        if ((t !== FLOOR && t !== STAIRS) || monAt(r, x, y)) continue;
+        if ((t !== FLOOR && t !== STAIRS && t !== FOUNTAIN && t !== SHRINE) || monAt(r, x, y)) continue;
         let d = 99;
-        for (const m of r.mons) if (m.hp > 0) d = Math.min(d, Math.abs(m.x - x) + Math.abs(m.y - y));
-        for (const m of r.mons)
-          if ((m.intent.t === "hit" || m.intent.t === "charge") && m.intent.tiles.some(([hx, hy]) => hx === x && hy === y)) d -= 5;
+        for (const m of r.mons) if (foe(m)) d = Math.min(d, Math.abs(m.x - x) + Math.abs(m.y - y));
+        for (const m of r.mons) {
+          const it = m.intent;
+          if ((it.t === "hit" || it.t === "charge") && it.tiles.some(([hx, hy]) => hx === x && hy === y)) d -= 5;
+          // New runs never blink into a blast about to go off, unless the Powder Horn makes that keg harmless.
+          // Old saved runs keep the old choice, so their Daily scores stay comparable.
+          else if (freshGen(r) && it.t === "fuse" && it.n <= 1 && Math.max(Math.abs(m.x - x), Math.abs(m.y - y)) <= 1 && !(MONS[m.kind].prop && relic(r, "keg"))) d -= 100;
+        }
         if (d > bestD) {
           bestD = d;
           best = [x, y];
@@ -550,6 +530,7 @@ export function act(r: Run, a: Action, ev: Ev[]): boolean {
   if (a.t === "ability" && abilityAims(r) && (a.dx === undefined || a.dy === undefined)) return false;
 
   const before = { guard: p.guard, cd: p.cd };
+  const from = idx(p.x, p.y);
   p.guard = false;
   if (p.cd > 0) p.cd--;
   if (a.t === "move") {
@@ -569,6 +550,7 @@ export function act(r: Run, a: Action, ev: Ev[]): boolean {
   } else if (a.t === "ability") {
     if (r.hero === "knight") p.guard = true;
     else if (r.hero === "mystic") spark(r, ev, rng);
+    else if (r.hero === "berserker") whirl(r, ev, rng);
     else if (!dash(r, a.dx!, a.dy!, ev, rng)) {
       // A blocked dash costs nothing: no turn, no cooldown.
       p.guard = before.guard;
@@ -582,6 +564,8 @@ export function act(r: Run, a: Action, ev: Ev[]): boolean {
   const regen = perk(r, "regen");
   if (regen && r.turns % (regen >= 2 ? 5 : 8) === 0) heal(r, 1, ev);
   if (r.phase === "play") monstersAct(r, ev, rng);
+  // A shrine speaks once the monsters have answered the step, so stepping on it never skips their turn.
+  if (r.phase === "play" && r.tiles[idx(p.x, p.y)] === SHRINE && idx(p.x, p.y) !== from) openShrine(r, rng);
   r.rng = rng.s;
   return true;
 }
@@ -591,9 +575,11 @@ function monstersAct(r: Run, ev: Ev[], rng: Rand): void {
   r.mons = r.mons.filter((m) => m.hp > 0);
   if (r.frozen > 0) {
     r.frozen--;
-    if (r.frozen === 0) planAll(r, rng);
+    if (r.frozen === 0) planAll(r, rng, ev);
     return;
   }
+  // Fuses lit during this phase (a keg caught in another blast) start ticking next turn, whatever their place in the list.
+  const armed = new Set(r.mons.filter((m) => m.intent.t === "fuse"));
   for (const m of r.mons.slice()) {
     if (m.hp <= 0 || r.phase !== "play") continue;
     const it = m.intent;
@@ -625,15 +611,23 @@ function monstersAct(r: Run, ev: Ev[], rng: Rand): void {
         r.mons.push({ ...makeMon(r, it.kind, x, y), bare: true });
         ev.push({ t: "spawn", x, y });
       }
-    } else if (it.t === "fuse") {
+    } else if (it.t === "fuse" && armed.has(m)) {
       it.n--;
       if (it.n <= 0) {
         m.hp = 0;
-        explode(r, m.x, m.y, it.dmg, ev, rng, m);
+        const keg = !!MONS[m.kind].prop;
+        // A keg's damage is counted when it blows, so a Powder Horn found mid-fuse still adds its bonus.
+        explode(r, m.x, m.y, keg ? kegDmg(r) : it.dmg, ev, rng, m);
+        if (r.omen === "swarm" && !keg && !m.bare) {
+          // A Swarm bomber that blows itself up still pays out, though it is not a kill.
+          const at = dropSpot(r, m.x, m.y);
+          if (at) r.loot.push({ x: at[0], y: at[1], kind: "coin", n: rng.int(1, 2 + Math.floor(r.depth / 3)) * (m.elite ? 3 : 1) });
+        }
       }
     }
   }
   r.mons = r.mons.filter((m) => m.hp > 0);
+  for (const m of r.mons) if (m.intent.t === "fuse" && !armed.has(m)) m.intent.n = 1;
   if (r.phase !== "play") return;
 
   for (const b of r.bones) b.t--;
@@ -673,7 +667,7 @@ function monstersAct(r: Run, ev: Ev[], rng: Rand): void {
       ev.push({ t: "crack", x, y });
     }
   }
-  planAll(r, rng);
+  planAll(r, rng, ev);
 }
 
 // ---- Between floors ----
@@ -690,7 +684,7 @@ function reachStairs(r: Run, rng: Rand): void {
 }
 
 function offerRelics(r: Run, rng: Rand): void {
-  const pool = RELICS.filter((x) => !r.relics.includes(x.id));
+  const pool = relicsLeft(r);
   r.offers = rng.shuffle(pool.slice()).slice(0, 3).map((x) => x.id);
   r.phase = "relic";
 }
@@ -734,6 +728,63 @@ function afterOffer(r: Run): void {
   else nextFloor(r);
 }
 
+// ---- Shrines ----
+
+export const bloodCost = (r: Run) => Math.max(2, Math.ceil(r.p.max * 0.25));
+export const goldCost = (r: Run) => Math.round(40 * priceScale(r));
+
+/** Rolls the shrine's bargains: a perk for blood, a relic for gold, and a free prayer. */
+function openShrine(r: Run, rng: Rand): void {
+  if (!r.shrineDeal) {
+    const offers: string[] = [];
+    const perks = PERKS.filter((x) => perk(r, x.id) < x.max);
+    if (perks.length) offers.push("blood:" + rng.pick(perks).id);
+    const rels = relicsLeft(r);
+    offers.push("gold:" + (rels.length ? rng.pick(rels).id : "whet"));
+    offers.push("pray");
+    r.shrineDeal = offers;
+  }
+  // Coming back keeps the same bargains; one gone stale in between (a perk maxed, a relic found) drops or turns to a whetstone.
+  r.offers = r.shrineDeal.flatMap((o) => {
+    const [kind, id] = o.split(":");
+    if (kind === "blood" && perk(r, id!) >= (PERKS.find((x) => x.id === id)?.max ?? 0)) return [];
+    if (kind === "gold" && id !== "whet" && r.relics.includes(id!)) return ["gold:whet"];
+    return [o];
+  });
+  r.phase = "shrine";
+}
+
+export function canStrike(r: Run, id: string): boolean {
+  if (id.startsWith("blood:")) return r.p.hp > bloodCost(r);
+  if (id.startsWith("gold:")) return r.p.coins >= goldCost(r);
+  return id === "pray";
+}
+
+/** Strikes a shrine bargain, or walks away with null. A struck bargain uses the shrine up. */
+export function chooseShrine(r: Run, id: string | null, ev: Ev[] = []): boolean {
+  if (r.phase !== "shrine") return false;
+  if (id !== null) {
+    if (!r.offers.includes(id) || !canStrike(r, id)) return false;
+    if (id.startsWith("blood:")) {
+      r.p.hp -= bloodCost(r);
+      takePerk(r, id.slice(6));
+    } else if (id.startsWith("gold:")) {
+      r.p.coins -= goldCost(r);
+      const rel = id.slice(5);
+      if (rel === "whet") r.p.atk++;
+      else takeRelic(r, rel);
+    } else {
+      heal(r, 3, ev);
+      r.p.ward++;
+    }
+    r.tiles[idx(r.p.x, r.p.y)] = FLOOR;
+    r.shrines = (r.shrines ?? 0) + 1;
+  }
+  r.offers = [];
+  r.phase = "play";
+  return true;
+}
+
 /** After the Well Heart falls: carry on into the endless Abyss. */
 export function enterAbyss(r: Run): void {
   r.abyss = true;
@@ -761,7 +812,7 @@ function openShop(r: Run): void {
   const grow = (id: string) => Math.pow(1.6, r.bought?.[id] ?? 0);
   wares.push({ id: "heart", name: "Heart fruit", text: "+2 Max HP.", cost: Math.round(30 * s * grow("heart")), sold: false });
   wares.push({ id: "whet", name: "Whetstone", text: "+1 ATK.", cost: Math.round(60 * s * grow("whet")), sold: false });
-  const left = RELICS.filter((x) => !r.relics.includes(x.id));
+  const left = relicsLeft(r);
   if (left.length && rng.chance(0.6)) {
     const rel = rng.pick(left);
     wares.push({ id: "relic:" + rel.id, name: rel.name, text: rel.text, cost: Math.round(75 * s), sold: false });

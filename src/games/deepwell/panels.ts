@@ -2,7 +2,7 @@ import { shortNum } from "../core/canvas";
 import { load, save } from "../core/store";
 import { h, showPanel, toast, track, type Action, type Shell } from "../core/ui";
 import { FEATS, HEROES, ITEMS, MAX_PRESSURE, MONS, PERKS, PRESSURE, RELICS, type HeroId, type MonKind } from "./content";
-import { canBuy, healSize, offeredPerks, offeredRelics } from "./logic";
+import { bloodCost, canBuy, canStrike, goldCost, healSize, offeredPerks, offeredRelics } from "./logic";
 import { monSprite } from "./art";
 import type { Ev, Phase, Run } from "./state";
 
@@ -38,6 +38,15 @@ export function saveMeta(m: Meta): void {
   save(`${G}:meta`, m);
 }
 
+/** The bestiary lists monsters only; powder kegs are part of the floor. */
+export const DEX = (Object.keys(MONS) as MonKind[]).filter((k) => !MONS[k].prop);
+
+/** A hero with an unlock feat stays locked until that feat is earned. */
+export const heroOpen = (meta: Meta, id: HeroId) => {
+  const need = HEROES.find((x) => x.id === id)?.unlock;
+  return !need || meta.feats.includes(need);
+};
+
 // ---- Feats ----
 
 /** Checks a turn's outcome for feats and returns the names of any newly earned. */
@@ -52,9 +61,12 @@ export function checkFeats(meta: Meta, r: Run, ev: Ev[], before: Phase): string[
   for (const k of r.seen) if (!meta.dex.includes(k)) meta.dex.push(k);
   meta.bestDepth = Math.max(meta.bestDepth, r.depth);
   if (r.depth >= 5) earn("f5");
-  const deaths = ev.filter((e) => e.t === "die");
+  const deaths = ev.filter((e) => e.t === "die" && !MONS[e.kind].prop);
+  if (deaths.some((e) => e.t === "die" && e.keg)) earn("demo");
+  if ((r.shrines ?? 0) >= 3) earn("pilgrim");
   for (const e of deaths) {
     if (e.t !== "die") continue;
+    if (e.kind === "mimic") earn("mimic");
     if (e.kind === "ratking") earn("b1");
     if (e.kind === "boneknight") earn("b2");
     if (e.kind === "sporemother") earn("b3");
@@ -70,19 +82,26 @@ export function checkFeats(meta: Meta, r: Run, ev: Ev[], before: Phase): string[
     if (r.pressure >= 5) earn("p5");
     if (r.pressure >= 10) earn("p10");
   }
-  if (Object.keys(MONS).every((k) => meta.dex.includes(k as MonKind))) earn("dex");
+  if (DEX.every((k) => meta.dex.includes(k))) earn("dex");
   return got;
 }
 
 // ---- Run setup ----
 
 export function heroPanel(sh: Shell, meta: Meta, onPick: (id: HeroId) => void, onBack: () => void): void {
-  const actions: Action[] = HEROES.map((x, i) => ({
-    label: `${x.name}${meta.wins[x.id] ? ` · ${meta.wins[x.id]} ${meta.wins[x.id] === 1 ? "win" : "wins"}` : ""}`,
-    sub: `${x.text} ${x.hp} HP, ${x.atk} ATK. ${x.ability}: ${x.abilityText}`,
-    primary: i === 0,
-    onClick: () => onPick(x.id),
-  }));
+  const actions: Action[] = HEROES.map((x, i) => {
+    const open = heroOpen(meta, x.id);
+    const need = FEATS.find((f) => f.id === x.unlock)?.name;
+    return {
+      label: open ? `${x.name}${meta.wins[x.id] ? ` · ${meta.wins[x.id]} ${meta.wins[x.id] === 1 ? "win" : "wins"}` : ""}` : `${x.name} · locked`,
+      sub: open ? `${x.text} ${x.hp} HP, ${x.atk} ATK. ${x.ability}: ${x.abilityText}` : `Earn the feat "${need ?? x.unlock}" to unlock. ${x.text}`,
+      primary: i === 0,
+      disabled: !open,
+      onClick: () => {
+        if (open) onPick(x.id);
+      },
+    };
+  });
   actions.push({ label: "Back", onClick: onBack });
   showPanel(sh, { kicker: "New Game", title: "Choose your hero", actions });
 }
@@ -172,6 +191,29 @@ export function shopPanel(sh: Shell, r: Run, onBuy: (i: number) => void, onLeave
   (ware ?? sh.panel.querySelector<HTMLButtonElement>(".gx-primary"))?.focus();
 }
 let shopPick = -1;
+
+/** A shrine on the floor: trade blood for a perk, gold for a relic, or pray for a little help. */
+export function shrinePanel(sh: Shell, r: Run, onChoose: (id: string | null) => void): void {
+  const actions: Action[] = r.offers.map((id) => {
+    const ok = canStrike(r, id);
+    if (id.startsWith("blood:")) {
+      const x = PERKS.find((o) => o.id === id.slice(6));
+      return { label: `${x?.name ?? "Perk"} · ${bloodCost(r)} HP`, sub: `Blood bargain. ${x?.text ?? ""}${ok ? "" : " You are too hurt to pay."}`, disabled: !ok, onClick: () => onChoose(id) };
+    }
+    if (id.startsWith("gold:")) {
+      const x = RELICS.find((o) => o.id === id.slice(5));
+      return { label: `${x?.name ?? "Whetstone"} · ${goldCost(r)} gold`, sub: `Gold offering. ${x?.text ?? "+1 ATK."}${ok ? "" : " Not enough gold."}`, disabled: !ok, onClick: () => onChoose(id) };
+    }
+    return { label: "Pray", sub: "Heal 3 and gain 1 ward. Uses up the shrine.", onClick: () => onChoose(id) };
+  });
+  actions.push({ label: "Leave it", primary: true, sub: "The shrine stays; step on it again later.", onClick: () => onChoose(null) });
+  showPanel(sh, {
+    kicker: `Shrine · floor ${r.depth}`,
+    title: "Make an offering",
+    body: [h("p", { class: "gx-blurb" }, `HP ${Math.max(0, r.p.hp)}/${r.p.max} · ${r.p.coins} gold. One bargain per shrine.`)],
+    actions,
+  });
+}
 let shopAt = 0;
 
 export function wonPanel(sh: Shell, r: Run, onAbyss: () => void, onEnd: () => void): void {
@@ -219,7 +261,7 @@ export function buildPanel(sh: Shell, r: Run, onBack: () => void): void {
 
 export function dexPanel(sh: Shell, meta: Meta, onBack: () => void): void {
   const items: Node[] = [];
-  for (const k of Object.keys(MONS) as MonKind[]) {
+  for (const k of DEX) {
     const m = MONS[k];
     const known = meta.dex.includes(k);
     const icon = monSprite(k, false, 40);
@@ -235,9 +277,9 @@ export function dexPanel(sh: Shell, meta: Meta, onBack: () => void): void {
       ),
     );
   }
-  const seen = meta.dex.length;
+  const seen = DEX.filter((k) => meta.dex.includes(k)).length;
   showPanel(sh, {
-    kicker: `${seen} of ${Object.keys(MONS).length} met`,
+    kicker: `${seen} of ${DEX.length} met`,
     title: "Bestiary",
     body: [h("ul", { class: "dw-list" }, ...items)],
     actions: [{ label: "Back", primary: true, onClick: onBack }],

@@ -17,6 +17,7 @@ import {
   monDmg,
   open,
   ring,
+  type Ev,
   type Intent,
   type Mon,
   type Pt,
@@ -36,6 +37,7 @@ interface Ctx {
   dist: number[];
   /** Tiles that a monster has already claimed for its move this turn. */
   taken: Set<number>;
+  ev: Ev[];
 }
 
 function blocked(c: Ctx, x: number, y: number, m: Mon): boolean {
@@ -173,6 +175,17 @@ function plain(c: Ctx, m: Mon): Intent {
       if (man < 3) return step(c, m, true);
       if (man > 4) return step(c, m);
       return { t: "idle" };
+    case "mimic":
+      // Asleep it is a chest. Come next to it and it wakes with a bite you can still step away from.
+      if (!m.flag) {
+        if (man !== 1) return { t: "idle" };
+        m.flag = true;
+        if (!r.seen.includes("mimic")) r.seen.push("mimic");
+        c.ev.push({ t: "wake", x: m.x, y: m.y });
+        return { t: "hit", tiles: me, dmg };
+      }
+      if (man === 1) return { t: "hit", tiles: me, dmg };
+      return step(c, m);
     case "wraith": {
       if (man === 1) return { t: "hit", tiles: me, dmg };
       if (man > 2 && c.rng.chance(0.5)) {
@@ -308,8 +321,8 @@ function boss(c: Ctx, m: Mon): Intent {
 }
 
 /** Every living monster picks and shows its next move. Fuses keep burning. */
-export function planAll(r: Run, rng: Rand): void {
-  const c: Ctx = { r, rng, dist: bfs(r.tiles, r.p.x, r.p.y), taken: new Set() };
+export function planAll(r: Run, rng: Rand, ev: Ev[] = []): void {
+  const c: Ctx = { r, rng, dist: bfs(r.tiles, r.p.x, r.p.y), taken: new Set(), ev };
   for (const m of r.mons) {
     if (m.hp <= 0 || m.intent.t === "fuse") continue;
     m.intent = MONS[m.kind].boss ? boss(c, m) : plain(c, m);

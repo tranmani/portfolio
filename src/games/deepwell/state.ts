@@ -1,4 +1,4 @@
-import type { HeroId, ItemId, MonKind } from "./content";
+import type { HeroId, ItemId, MonKind, OmenId } from "./content";
 import { FINAL_FLOOR, FLOORS_PER_ACT, MONS } from "./content";
 
 /**
@@ -13,6 +13,10 @@ export const FLOOR = 0;
 export const WALL = 1;
 export const STAIRS = 2;
 export const SPIKES = 3;
+/** Heals once when stepped on, then dries up into plain floor. */
+export const FOUNTAIN = 4;
+/** Offers a bargain when stepped on; used up once a bargain is struck. */
+export const SHRINE = 5;
 
 export type Pt = [number, number];
 
@@ -82,7 +86,7 @@ export interface Ware {
   sold: boolean;
 }
 
-export type Phase = "play" | "perk" | "relic" | "shop" | "won" | "dead";
+export type Phase = "play" | "perk" | "relic" | "shop" | "shrine" | "won" | "dead";
 
 export interface Run {
   v: 1;
@@ -117,13 +121,25 @@ export interface Run {
   /** How many of each lasting upgrade the shops have sold this run. */
   bought?: Record<string, number>;
   bossesBeaten: number;
+  /**
+   * Floor generation version. Runs started before omens, shrines, fountains,
+   * kegs and mimics existed keep building floors the old way, so a daily
+   * dungeon stays the same for everyone who began it on the old rules.
+   */
+  gen?: number;
+  /** This floor's omen, if it has one. */
+  omen?: OmenId | null;
+  /** Shrine bargains struck this run, for the Pilgrim feat. */
+  shrines?: number;
+  /** The bargains this floor's shrine first offered, kept so leaving and returning cannot reroll them. */
+  shrineDeal?: string[] | null;
 }
 
 export type Ev =
   | { t: "dmg"; x: number; y: number; n: number; who: "p" | "m" }
   | { t: "block"; x: number; y: number }
-  | { t: "die"; x: number; y: number; kind: MonKind; elite: boolean }
-  | { t: "boom"; x: number; y: number }
+  | { t: "die"; x: number; y: number; kind: MonKind; elite: boolean; keg?: boolean }
+  | { t: "boom"; x: number; y: number; keg?: boolean }
   | { t: "zap"; x: number; y: number }
   | { t: "coin"; x: number; y: number; n: number }
   | { t: "item"; item: ItemId }
@@ -134,7 +150,11 @@ export type Ev =
   | { t: "stairs"; x: number; y: number }
   | { t: "phoenix" }
   | { t: "crack"; x: number; y: number }
-  | { t: "bump" };
+  | { t: "bump" }
+  | { t: "lit"; x: number; y: number }
+  | { t: "whirl" }
+  | { t: "wake"; x: number; y: number }
+  | { t: "spring"; x: number; y: number };
 
 export const DIRS: Pt[] = [
   [0, -1],
@@ -160,6 +180,9 @@ export function monAt(r: Run, x: number, y: number): Mon | null {
   for (const m of r.mons) if (m.hp > 0 && m.x === x && m.y === y) return m;
   return null;
 }
+
+/** A mimic that has not woken yet: drawn and treated as a chest. */
+export const hidden = (m: Mon) => m.kind === "mimic" && !m.flag;
 
 /** Walking distance from (sx,sy) to every tile; -1 where unreachable. Ghosts ignore walls. */
 export function bfs(tiles: number[], sx: number, sy: number, ghost = false): number[] {
