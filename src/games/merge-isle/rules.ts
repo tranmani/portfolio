@@ -4,9 +4,12 @@
  * the DOM, so tests and the balance bot run the same code as the game.
  */
 import { Rand } from "../core/rng";
-import { MAX_PLOTS, NAMED, OPEN_ORDER, PERKS, SHOP, START_PLOTS, crateGap, crewGap, islandDef, perkDef, shopDef, startCoins, type PerkId, type ShopId } from "./content";
+import { MAX_PLOTS, NAMED, OPEN_ORDER, PERKS, SHOP, crateGap, crewGap, islandDef, perkDef, shopDef, startCoins, type PerkId, type ShopId } from "./content";
 import { FEST_TIERS, ORDER_SECONDS, ORDER_SLOTS, ORDER_WAIT, ORDERS_FROM, SHIP_FIRST, SHIP_GAP, festNow, longMult, mergePoints, newOrder, ORDER_POINTS, starsFor, tierText, validLong, type Tier } from "./endgame";
+import { CHAIN_MAX, CHAIN_PAY, DIG_COINS, chainLink, coolBeside, emptyPlot, iceAt, isOpen, newIce, openCount, sunMult, validMechanics, takeDig, thawBeside, tickIsle } from "./islands";
 import { noPerks, noShop, type Fx, type Game, type Isle } from "./state";
+
+export { emptyPlot, iceAt, isOpen, lavaPlots, openCount, plotNote } from "./islands";
 
 /** Effects for the view since it last looked. */
 export const fx: Fx[] = [];
@@ -20,7 +23,7 @@ export const MAX_QUEUE = 4;
 export const AWAY_SHARE = 0.5;
 
 export function newIsle(g: Pick<Game, "perks" | "mode">, idx: number): Isle {
-  return {
+  const i: Isle = {
     idx,
     plots: Array.from({ length: MAX_PLOTS }, () => 0),
     coins: g.mode === "run" ? startCoins(g.perks.start) : 0,
@@ -39,6 +42,9 @@ export function newIsle(g: Pick<Game, "perks" | "mode">, idx: number): Isle {
     shipT: SHIP_FIRST,
     delivered: 0,
   };
+  const ice = newIce(i);
+  if (ice) i.ice = ice;
+  return i;
 }
 
 export function newGame(mode: "run" | "daily", seed: number, now = Date.now()): Game {
@@ -60,36 +66,6 @@ function rand(g: Game): Rand {
 
 // ---- Plots ----
 
-/** How many plots are open on this island. */
-export function openCount(i: Isle): number {
-  const fewer = islandDef(i.idx).fewer ?? 0;
-  return Math.max(6, Math.min(MAX_PLOTS - fewer, START_PLOTS + 2 * i.shop.land - fewer));
-}
-
-export function isOpen(i: Isle, p: number): boolean {
-  const n = openCount(i);
-  for (let k = 0; k < n; k++) if (OPEN_ORDER[k] === p) return true;
-  return false;
-}
-
-/** Lava plots on an island with fewer plots: the next ones out from the open land. */
-export function lavaPlots(i: Isle): number[] {
-  const fewer = islandDef(i.idx).fewer ?? 0;
-  if (!fewer) return [];
-  const n = openCount(i);
-  return OPEN_ORDER.slice(n, n + fewer);
-}
-
-/** The first empty open plot, nearest the middle, or -1. */
-export function emptyPlot(i: Isle): number {
-  const n = openCount(i);
-  for (let k = 0; k < n; k++) {
-    const p = OPEN_ORDER[k]!;
-    if (!i.plots[p]) return p;
-  }
-  return -1;
-}
-
 // ---- Income ----
 
 export function levelIncome(lv: number): number {
@@ -105,14 +81,14 @@ export function boostMult(i: Isle): number {
   return i.boost > 0 ? 2 : 1;
 }
 
-/** Coins a second from one plot, gull included. */
+/** Coins a second from one plot, gull and sun included. */
 export function plotIncome(g: Game, p: number): number {
-  return levelIncome(g.isle.plots[p] ?? 0) * incomeMult(g) * boostMult(g.isle);
+  return levelIncome(g.isle.plots[p] ?? 0) * sunMult(g.isle, p) * incomeMult(g) * boostMult(g.isle);
 }
 
 export function income(g: Game, withBoost = true): number {
   let sum = 0;
-  for (const lv of g.isle.plots) sum += levelIncome(lv);
+  g.isle.plots.forEach((lv, p) => (sum += levelIncome(lv) * sunMult(g.isle, p)));
   return sum * incomeMult(g) * (withBoost ? boostMult(g.isle) : 1);
 }
 
@@ -221,13 +197,8 @@ export function merge(g: Game, a: number, b: number, crew = false): boolean {
   i.plots[a] = 0;
   i.plots[b] = lv;
   fx.push({ k: "merge", at: b, from: a, lv });
-  const pay = islandDef(i.idx).mergePay;
-  if (pay) {
-    const n = levelIncome(lv) * incomeMult(g) * boostMult(i) * pay;
-    earn(g, n);
-    fx.push({ k: "coins", at: b, n });
-  }
   reached(g, lv);
+  islandMerge(g, b, lv, crew);
   if (g.mode === "run") {
     master(g, lv);
     festAdd(g, mergePoints(festNow(g).week, lv, crew));
@@ -239,12 +210,47 @@ export function merge(g: Game, a: number, b: number, crew = false): boolean {
 /** Moves a building to an empty plot, or swaps two different buildings. */
 export function move(g: Game, a: number, b: number): boolean {
   const i = g.isle;
-  if (a === b || !isOpen(i, a) || !isOpen(i, b) || !i.plots[a]) return false;
+  if (a === b || !isOpen(i, a) || !isOpen(i, b) || !i.plots[a] || iceAt(i, b)) return false;
   if (i.plots[a] === i.plots[b]) return merge(g, a, b);
   [i.plots[a], i.plots[b]] = [i.plots[b]!, i.plots[a]!];
   fx.push({ k: "move", at: b, from: a });
   if (i.plots[a]) fx.push({ k: "move", at: a, from: b });
   return true;
+}
+
+/** What a merge does on this island beyond the merge itself: chains, thaws, digs and cooling lava. */
+function islandMerge(g: Game, b: number, lv: number, crew: boolean): void {
+  const i = g.isle;
+  const links = chainLink(i, crew);
+  if (links >= 2) {
+    const n = levelIncome(lv) * incomeMult(g) * boostMult(i) * CHAIN_PAY * Math.min(links, CHAIN_MAX);
+    earn(g, n);
+    fx.push({ k: "chain", at: b, links, n });
+  }
+  for (const c of thawBeside(i, b, fx)) reached(g, c.lv);
+  coolBeside(i, b, fx);
+  if (takeDig(i, b)) dig(g, b, lv);
+}
+
+/** Digs up a Pearl or two, a crate one level above Build, or a good handful of coins. */
+function dig(g: Game, b: number, lv: number): void {
+  const r = rand(g);
+  const roll = r.next();
+  g.rng = r.s;
+  if (roll < 0.35 && g.mode === "run") {
+    const n = 1 + Math.floor(g.isle.idx / 3);
+    g.pearls += n;
+    g.fame += n;
+    fx.push({ k: "dig", at: b, what: "pearls", n });
+  } else if (roll < 0.7) {
+    // A gift crate: it waits like a festival gift when the island is full.
+    g.gifts = (g.gifts ?? 0) + 1;
+    fx.push({ k: "dig", at: b, what: "crate", n: buildLevel(g.isle) + 1 });
+  } else {
+    const n = Math.max(income(g), levelIncome(lv) * incomeMult(g)) * DIG_COINS;
+    earn(g, n);
+    fx.push({ k: "dig", at: b, what: "coins", n });
+  }
 }
 
 /** A pair to merge, lowest level first, or null. */
@@ -347,6 +353,7 @@ export function tick(g: Game, dt: number): void {
       if (pair) merge(g, pair[0], pair[1], true);
     }
   }
+  tickIsle(g, dt, fx);
   if (g.mode === "run") harbor(g, dt);
   if (i.gull > 0) i.gull = Math.max(0, i.gull - dt);
   else {
@@ -430,7 +437,8 @@ export function validGame(x: unknown): x is Game {
     Number.isFinite(s.pearls) &&
     Number.isFinite(s.fame) &&
     Number.isFinite(s.seen) &&
-    validLong(s)
+    validLong(s) &&
+    validMechanics(i)
   );
 }
 

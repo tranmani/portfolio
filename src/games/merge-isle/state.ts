@@ -36,6 +36,27 @@ export interface Isle {
   orders?: Order[];
   shipT?: number;
   delivered?: number;
+  // Island mechanics, each only on the islands that have it.
+  /** Frozen buildings: the plot, the level inside, and merges beside it still needed to thaw it. */
+  ice?: Ice[];
+  /** Dig spots, and seconds to the next one. */
+  digs?: number[];
+  digT?: number;
+  /** The sunlit plots, and seconds before the sun moves. */
+  sun?: number[];
+  sunT?: number;
+  /** Links in the current merge chain, and seconds left to extend it. */
+  chain?: number;
+  chainT?: number;
+  /** Lava plots cooled into land, and merges beside the lava toward the next one. */
+  cooled?: number;
+  heat?: number;
+}
+
+export interface Ice {
+  p: number;
+  lv: number;
+  hp: number;
 }
 
 /** A ship at the dock that wants one building, and the Pearls it adds to the coins it pays. */
@@ -92,7 +113,14 @@ export type Fx =
   | { k: "sailed"; lv: number }
   | { k: "order"; at: number; lv: number; n: number; pearls: number }
   | { k: "star"; lv: number; stars: number }
-  | { k: "fest"; tier: number; text: string };
+  | { k: "fest"; tier: number; text: string }
+  | { k: "chain"; at: number; links: number; n: number }
+  | { k: "crack"; at: number; hp: number }
+  | { k: "thaw"; at: number; lv: number }
+  | { k: "dig"; at: number; what: "pearls" | "crate" | "coins"; n: number }
+  | { k: "cool"; at: number }
+  | { k: "sun" }
+  | { k: "marks"; dig?: number };
 
 export const noShop = (): Shop => ({ tools: 0, builder: 0, harbor: 0, land: 0, crew: 0 });
 export const noPerks = (): Perks => ({ gold: 0, quick: 0, lucky: 0, start: 0, nap: 0, merchant: 0 });

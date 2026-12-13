@@ -127,6 +127,49 @@ export class Effects {
         chime(659, done ? 6 : 4, 0.08);
         return true;
       }
+      case "chain":
+        pops.pop(f.at, `Chain ×${f.links}  +${shortCoins(f.n)}`, "#ffb347", 16 + Math.min(6, f.links), 0, 28);
+        if (view) hud.fly(view.project(f.at), Math.min(5, f.links));
+        tone(523 * Math.pow(1.0595, Math.min(f.links, 12) * 2), 0.08, { type: "triangle", vol: 0.06 });
+        return false;
+      case "crack":
+        noise(0.06, 0.1, 3200);
+        tone(1760, 0.05, { type: "sine", vol: 0.04, to: 1320 });
+        pops.pop(f.at, "Crack!", "#d8f3ff", 15);
+        say("The ice cracked. One more merge beside it sets the building free.");
+        return true;
+      case "thaw":
+        noise(0.12, 0.14, 2400);
+        chime(880, 4, 0.06);
+        buzz(20);
+        toast(sh, `${buildingName(f.lv)} thawed out of the ice!`, 1800);
+        say(`${buildingName(f.lv)} thawed out of the ice.`);
+        return true;
+      case "dig": {
+        const text = f.what === "pearls" ? `+${f.n} Pearl${f.n > 1 ? "s" : ""}` : f.what === "crate" ? `A crate with ${aBuilding(f.n)}!` : `+${shortCoins(f.n)}`;
+        noise(0.1, 0.1, 500);
+        chime(698, 3, 0.07);
+        pops.pop(f.at, text, f.what === "pearls" ? "#bfe9ff" : "#ffe27a", 17, 0, 28);
+        if (f.what === "coins" && view) hud.fly(view.project(f.at), 5);
+        say(`Treasure dug up: ${f.what === "pearls" ? `${f.n} Pearl${f.n > 1 ? "s" : ""}` : f.what === "crate" ? `a crate with ${aBuilding(f.n)}` : `${shortCoins(f.n)} coins`}.`);
+        return true;
+      }
+      case "cool":
+        noise(0.4, 0.1, 700);
+        toast(sh, "The lava cooled into new land!", 1800);
+        say("A lava plot cooled into new land.");
+        return true;
+      case "marks":
+        if (f.dig !== undefined) {
+          pops.pop(f.dig, "Dig spot!", "#f3d9a4", 14);
+          tone(392, 0.12, { type: "triangle", vol: 0.04, to: 523 });
+          say("A new dig spot appeared.");
+        }
+        return true;
+      case "sun":
+        tone(784, 0.2, { type: "sine", vol: 0.04, to: 988 });
+        say("The sun moved. Two new plots are sunlit and earn five times as much.");
+        return true;
     }
   }
 }

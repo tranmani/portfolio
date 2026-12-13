@@ -11,6 +11,7 @@ interface Pop {
   t: number;
   delay: number;
   size: number;
+  lift: number;
 }
 
 const calm = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : ({ matches: false } as MediaQueryList);
@@ -41,11 +42,12 @@ export class Pops {
   }
 
   /** A number that rises off plot `plot`; -1 puts it in the middle of the island. */
-  pop(plot: number, text: string, color = "#ffe27a", size = 16, delay = 0): void {
+  /** `lift` raises the number by that many pixels, to sit one line above a merge's building name. */
+  pop(plot: number, text: string, color = "#ffe27a", size = 16, delay = 0, lift = 0): void {
     // Many taps on one roof would pile up: keep only the last few per plot.
     const same = this.pops.filter((p) => p.plot === plot);
     if (same.length > 4) this.pops.splice(this.pops.indexOf(same[0]!), 1);
-    this.pops.push({ plot, text, color, t: 0, delay, size });
+    this.pops.push({ plot, text, color, t: 0, delay, size, lift });
   }
 
   clear(): void {
@@ -83,7 +85,7 @@ export class Pops {
       const grow = k < 0.12 ? 0.6 + (k / 0.12) * 0.55 : k < 0.24 ? 1.15 - ((k - 0.12) / 0.12) * 0.15 : 1;
       c.font = `900 ${Math.round(p.size * (calm.matches ? 1 : grow))}px Nunito, system-ui, sans-serif`;
       c.globalAlpha = k < 0.7 ? 1 : (1 - k) / 0.3;
-      const y = at.y - (calm.matches ? 8 : 6 + k * 34);
+      const y = at.y - p.lift - (calm.matches ? 8 : 6 + k * 34);
       c.lineWidth = Math.max(3, p.size / 4);
       c.strokeStyle = "rgb(30 20 8 / 0.8)";
       c.strokeText(p.text, at.x, y);

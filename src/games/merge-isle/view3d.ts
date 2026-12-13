@@ -5,6 +5,7 @@ import type { Fx, Game } from "./state";
 import { buildingModel, coinModel, crateModel, treeModel, type Model } from "./models";
 import { Gull } from "./gull3d";
 import { Juice } from "./juice";
+import { IsleMarks } from "./marks3d";
 
 /** How far the foam ring floats above the sea. */
 const FOAM_LIFT = 0.02;
@@ -65,6 +66,7 @@ export class View {
   private cursorMesh: THREE.Mesh;
   private matchRings: THREE.Mesh[] = [];
   private juice: Juice;
+  private marks: IsleMarks;
   private def: IslandDef | null = null;
   private isleKey = "";
   private open: boolean[] = [];
@@ -139,6 +141,8 @@ export class View {
     this.cursorMesh.visible = false;
     this.root.add(this.cursorMesh);
     this.juice = new Juice(this.root, coinModel());
+    this.marks = new IsleMarks({ size: S, centre: (p, out) => this.centre(p, out), model: (lv) => this.model(lv), scaleFor });
+    this.root.add(this.marks.group);
   }
 
   // ---- Layout ----
@@ -243,6 +247,8 @@ export class View {
     if (key !== this.isleKey) {
       this.isleKey = key;
       this.def = def;
+      // The marks share building shapes with the old island's models, so they go first.
+      this.marks.reset();
       for (const m of this.models.values()) {
         m.body.dispose();
         m.spin?.g.dispose();
@@ -367,6 +373,7 @@ export class View {
       this.open[p] = open;
     }
     for (const [p, b] of this.blds) this.centre(p, b.group.position);
+    this.marks.update(g, true);
     // The grid may have turned: the rings follow their plots.
     this.setMarks(this.sel, this.matches, this.cursor);
     this.renderer.shadowMap.needsUpdate = true;
@@ -421,6 +428,7 @@ export class View {
       if (b) this.unplace(p);
       if (lv > 0) this.place(p, lv);
     });
+    this.marks.update(g);
     this.renderer.shadowMap.needsUpdate = true;
     this.busy = Math.max(this.busy, 0.05);
   }
@@ -496,6 +504,28 @@ export class View {
         this.juice.puff(at, 0xffffff, 8);
         break;
       }
+      case "thaw": {
+        // The ice bursts and the building inside pops up warm.
+        this.centre(f.at, at);
+        const b = this.blds.get(f.at);
+        if (b) {
+          b.pop = 0;
+          b.delay = 0;
+        }
+        this.juice.puff(at.clone().setY(0.4), 0xd8f3ff, quiet ? 6 : 16);
+        this.shake = quiet ? 0 : 0.1;
+        break;
+      }
+      case "crack":
+        this.juice.puff(this.centre(f.at, at).setY(0.5), 0xeefaff, quiet ? 3 : 8);
+        break;
+      case "dig":
+        this.juice.puff(this.centre(f.at, at), 0x8a5a2b, quiet ? 4 : 12);
+        if (!quiet) this.juice.coins(at.clone().setY(0.6), 4);
+        break;
+      case "cool":
+        this.juice.puff(this.centre(f.at, at).setY(0.2), 0xb8b0a8, quiet ? 6 : 18);
+        break;
       default:
         break;
     }
@@ -540,7 +570,7 @@ export class View {
     this.busy = Math.max(this.busy, 0.1);
     // A tall building under the pointer wins over the ground behind it.
     const bodies = [...this.blds.entries()].filter(([p, b]) => p !== this.sel && b.group.visible).map(([, b]) => b.body);
-    const over = this.ray.intersectObjects(bodies, false)[0];
+    const over = this.ray.intersectObjects(bodies, false)[0] ?? this.ray.intersectObjects(this.marks.ice, false)[0];
     if (over) return over.object.userData.plot as number;
     return this.plotAt(hit.x, hit.z);
   }
@@ -550,11 +580,14 @@ export class View {
     return this.ray.ray.intersectPlane(this.plane, new THREE.Vector3());
   }
 
-  /** Plot under a CSS pixel: a building's body first, then the ground. -1 for none. */
+  /**
+   * Plot under a CSS pixel: what the player sees there wins. A building's body first, then an ice
+   * block (a drop on it is refused and explained), then the ground. -1 for none.
+   */
   pick(x: number, y: number): number {
     this.ray.setFromCamera(new THREE.Vector2((x / this.w) * 2 - 1, -(y / this.h) * 2 + 1), this.camera);
     const bodies = [...this.blds.values()].filter((b) => b.group.visible).map((b) => b.body);
-    const hit = this.ray.intersectObjects(bodies, false)[0];
+    const hit = this.ray.intersectObjects(bodies, false)[0] ?? this.ray.intersectObjects(this.marks.ice, false)[0];
     if (hit) return hit.object.userData.plot as number;
     const g = this.ray.ray.intersectPlane(this.plane, new THREE.Vector3());
     return g ? this.plotAt(g.x, g.z) : -1;

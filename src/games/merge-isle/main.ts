@@ -8,7 +8,7 @@ import { forControl, pointer } from "../core/input";
 import { h, shell, boot, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, recordRun, renderPageBoards, toast, focusStage, worldBox, track, runStart, type Mode } from "../core/ui";
 import { online } from "../core/online";
 import { NAMED, RUSH_SECONDS, buildingName, islandDef, shortCoins, shortRate, startCoins } from "./content";
-import { build, buildCost, canShop, catchGull, deliver, emptyPlot, fx, goalMet, income, isOpen, move, newGame, plotIncome, sail, settleAway, tap, tick, validGame } from "./rules";
+import { build, buildCost, canShop, catchGull, deliver, emptyPlot, fx, goalMet, iceAt, income, isOpen, lavaPlots, move, newGame, plotIncome, plotNote, sail, settleAway, tap, tick, validGame } from "./rules";
 import { SHOP } from "./content";
 import type { Game } from "./state";
 import { View } from "./view3d";
@@ -64,6 +64,8 @@ let endedAt = -1e9;
 /** Picked plot (by tap or drag), and the keyboard cursor. */
 let sel = -1;
 let cursor = -1;
+/** The last plot mark explained on a pick-up, so tapping a sunlit building for coins does not repeat it. */
+let noted = "";
 let shownIsle = -1;
 let hudT = 0;
 let popT = 0;
@@ -355,8 +357,8 @@ function doGull(): void {
 
 function doMove(a: number, b: number): void {
   if (!g) return;
-  if (!isOpen(g.isle, b)) {
-    toast(sh, "That land is still wild. Buy More Land in the Shop.", 1500);
+  if (!isOpen(g.isle, b) || iceAt(g.isle, b)) {
+    toast(sh, plotNote(g.isle, b) || "That land is still wild. Buy More Land in the Shop.", 2000);
     return;
   }
   // The festival week is read from the game clock; set it now so a merge just after Monday 00:00 UTC counts for the new week.
@@ -371,26 +373,19 @@ function doMove(a: number, b: number): void {
 function usePlot(p: number, withCoins: boolean): void {
   if (!g || !playing()) return;
   const i = g.isle;
-  if (p < 0) {
-    sel = -1;
-    marks();
-    refresh();
-    return;
-  }
-  if (sel >= 0) {
+  if (p < 0 || sel >= 0) {
     const from = sel;
     sel = -1;
-    if (p !== from) doMove(from, p);
+    if (p >= 0 && p !== from) doMove(from, p);
     marks();
     refresh();
     return;
   }
-  if (!isOpen(i, p)) {
-    toast(sh, "Wild land. Buy More Land in the Shop to open it.", 1500);
-    return;
-  }
+  if (!isOpen(i, p)) return void toast(sh, plotNote(i, p) || "Wild land. Buy More Land in the Shop to open it.", 2000);
+  const note = plotNote(i, p);
   if (!i.plots[p]) {
-    if (withCoins) say("Empty plot.");
+    if (note) toast(sh, note, 2400);
+    else if (withCoins) say("Empty plot.");
     return;
   }
   if (withCoins) {
@@ -399,6 +394,8 @@ function usePlot(p: number, withCoins: boolean): void {
   }
   sel = p;
   say(`${buildingName(i.plots[p]!)} picked up. ${matches(p).length} matches.`);
+  if (note && `${p} ${note}` !== noted) toast(sh, note, 2400);
+  noted = `${p} ${note}`;
   marks();
   refresh();
   kick();
@@ -921,7 +918,8 @@ pointer(sh.canvas, {
 /** The open plot nearest the cursor in a screen direction, so arrows match what the player sees. */
 function step(dx: number, dy: number): void {
   if (!g || !view) return;
-  const open = g.isle.plots.flatMap((_, p) => (isOpen(g!.isle, p) ? [p] : []));
+  const lava = lavaPlots(g.isle); // the cursor visits lava too, to read how it cools
+  const open = g.isle.plots.flatMap((_, p) => (isOpen(g!.isle, p) || lava.includes(p) ? [p] : []));
   if (!open.length) return;
   if (cursor < 0 || !open.includes(cursor)) {
     cursor = sel >= 0 ? sel : open[0]!;
@@ -931,8 +929,9 @@ function step(dx: number, dy: number): void {
   }
   const lv = g.isle.plots[cursor] ?? 0;
   const at = view.cell(cursor);
-  const what = lv ? `${buildingName(lv)}${sel >= 0 && matches(sel).includes(cursor) ? ", a match" : ""}` : "Empty plot";
-  say(`${what}, row ${at.row}, column ${at.col}`);
+  const note = plotNote(g.isle, cursor);
+  const what = lv ? `${buildingName(lv)}${sel >= 0 && matches(sel).includes(cursor) ? ", a match" : ""}` : note ? "Plot" : "Empty plot";
+  say(`${what}, row ${at.row}, column ${at.col}${note ? `. ${note}` : ""}`);
   marks();
   kick();
 }

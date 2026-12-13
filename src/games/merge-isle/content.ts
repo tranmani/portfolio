@@ -45,6 +45,22 @@ export const OPEN_ORDER: readonly number[] = Array.from({ length: MAX_PLOTS }, (
 
 export type Tree = "oak" | "palm" | "pine" | "shroom" | "ember" | "cloud";
 
+/**
+ * Island mechanics that change how an island plays, not just its numbers.
+ * chain: quick merges link into chains that pay more. ice: buildings start frozen
+ * and thaw from merges beside them. dig: merges onto marked spots dig up treasure.
+ * sun: two sunlit plots multiply their building's income and move every minute.
+ * Lava (the `fewer` plots) cools into land from merges beside it on every island that has it.
+ */
+export type Feature = "chain" | "ice" | "dig" | "sun";
+
+export const FEATURE_TEXT: Record<Feature, string> = {
+  chain: "Quick merges chain, and every link pays more.",
+  ice: "Buildings lie frozen: merge beside a block twice to free one.",
+  dig: "Merge onto an X to dig up treasure.",
+  sun: "Sunlit plots earn five times as much. The sun moves each minute.",
+};
+
 export interface IslandDef {
   name: string;
   /** Building level that lets the player sail on. */
@@ -61,11 +77,11 @@ export interface IslandDef {
   wall: number;
   /** Crates come this much more often (0.5 = twice as often). */
   crate?: number;
-  /** Every merge pays this many seconds of the new building's income. */
-  mergePay?: number;
+  /** The island's own mechanics. */
+  features?: readonly Feature[];
   /** Crates hold buildings this many levels higher. */
   crateUp?: number;
-  /** Income multiplier, and plots taken away. */
+  /** Income multiplier, and plots under lava that merges beside them cool into land. */
   income?: number;
   fewer?: number;
   /** Taps pay this many times as much. */
@@ -74,21 +90,46 @@ export interface IslandDef {
 
 export const ISLANDS: readonly IslandDef[] = [
   { name: "Meadow Isle", goal: 10, twist: "A gentle start. Build a Lighthouse to sail on.", tree: "oak", grass: 0x7cc35a, sand: 0xf0d79a, sea: 0x3fb8d8, sky: [0x8fd3ff, 0xe8f7ff], roof: 0xd9534f, wall: 0xfbf1dc },
-  { name: "Palm Cove", goal: 11, twist: "Crates wash ashore twice as fast.", tree: "palm", grass: 0x9bd067, sand: 0xf6dc8e, sea: 0x2fc7c9, sky: [0x7fd6f2, 0xfff1d0], roof: 0x2f9e8f, wall: 0xfff6e2, crate: 0.5 },
-  { name: "Frost Isle", goal: 12, twist: "Every merge pays 30 seconds of the new building's income.", tree: "pine", grass: 0xe8f2f7, sand: 0xc9d8e2, sea: 0x4a8fc0, sky: [0xa9c8e8, 0xf2f7fb], roof: 0x3b6fb6, wall: 0xf4efe6, mergePay: 30 },
-  { name: "Shroom Hollow", goal: 12, twist: "Crates hold a Hut instead of a Tent.", tree: "shroom", grass: 0x8bbf6a, sand: 0xe6c89a, sea: 0x5aa6b8, sky: [0xb6a6e8, 0xfde6f0], roof: 0xc0406a, wall: 0xfdf0e0, crateUp: 1 },
-  { name: "Ember Isle", goal: 13, twist: "Buildings earn three times as much, but four plots are lava.", tree: "ember", grass: 0x6b5a52, sand: 0x3d3438, sea: 0x2b5f7a, sky: [0xf4a06a, 0x5a3c5e], roof: 0x9c3d2a, wall: 0xe0b48a, income: 3, fewer: 4 },
-  { name: "Cloud Isle", goal: 13, twist: "A tap on a building pays four times as much.", tree: "cloud", grass: 0xbfe7c8, sand: 0xffffff, sea: 0x9fd8f5, sky: [0xffd6ec, 0xd8f0ff], roof: 0xf2b84b, wall: 0xffffff, tapPay: 4 },
+  { name: "Palm Cove", goal: 11, twist: "Crates wash ashore twice as fast. Merge quickly: merges within three seconds chain, and every link pays more.", tree: "palm", grass: 0x9bd067, sand: 0xf6dc8e, sea: 0x2fc7c9, sky: [0x7fd6f2, 0xfff1d0], roof: 0x2f9e8f, wall: 0xfff6e2, crate: 0.5, features: ["chain"] },
+  { name: "Frost Isle", goal: 12, twist: "Big buildings lie frozen in ice. Merge on a plot beside a block twice to set one free.", tree: "pine", grass: 0xe8f2f7, sand: 0xc9d8e2, sea: 0x4a8fc0, sky: [0xa9c8e8, 0xf2f7fb], roof: 0x3b6fb6, wall: 0xf4efe6, features: ["ice"] },
+  { name: "Shroom Hollow", goal: 12, twist: "Crates hold a Hut. Merge onto an X to dig up Pearls, crates or coins.", tree: "shroom", grass: 0x8bbf6a, sand: 0xe6c89a, sea: 0x5aa6b8, sky: [0xb6a6e8, 0xfde6f0], roof: 0xc0406a, wall: 0xfdf0e0, crateUp: 1, features: ["dig"] },
+  { name: "Ember Isle", goal: 13, twist: "Buildings earn three times as much, but lava covers four plots. Three merges beside the lava cool a plot into land.", tree: "ember", grass: 0x6b5a52, sand: 0x3d3438, sea: 0x2b5f7a, sky: [0xf4a06a, 0x5a3c5e], roof: 0x9c3d2a, wall: 0xe0b48a, income: 3, fewer: 4 },
+  { name: "Cloud Isle", goal: 13, twist: "Two sunlit plots make their building earn five times as much, and the sun moves every minute. Taps pay four times as much.", tree: "cloud", grass: 0xbfe7c8, sand: 0xffffff, sea: 0x9fd8f5, sky: [0xffd6ec, 0xd8f0ff], roof: 0xf2b84b, wall: 0xffffff, tapPay: 4, features: ["sun"] },
 ];
 
-/** Islands past the charted six repeat their looks with a goal that keeps rising. */
+/** Far isles mix two mechanics, a different pair for each of the six looks. */
+const FAR_MIX: readonly (readonly Feature[])[] = [["sun", "dig"], ["chain", "ice"], ["ice", "dig"], ["dig", "sun"], ["chain"], ["sun", "ice"]];
+
+/** The island's twist rebuilt from its rules, for islands past the charted six. */
+function farTwist(d: IslandDef): string {
+  const parts: string[] = [];
+  if (d.crate) parts.push("Crates wash ashore twice as fast.");
+  if (d.crateUp) parts.push(`Crates hold ${aBuilding(1 + d.crateUp)}.`);
+  if (d.income) parts.push(`Buildings earn ${d.income} times as much.`);
+  if (d.fewer) parts.push(`Lava covers ${d.fewer} plots: three merges beside it cool one into land.`);
+  if (d.tapPay) parts.push(`Taps pay ${d.tapPay} times as much.`);
+  for (const f of d.features ?? []) parts.push(FEATURE_TEXT[f]);
+  return parts.join(" ");
+}
+
+/** Islands past the charted six repeat their looks with mixed mechanics and a goal that keeps rising. */
+const farDefs = new Map<number, IslandDef>();
+
 export function islandDef(i: number): IslandDef {
   if (i < ISLANDS.length) return ISLANDS[i]!;
+  const known = farDefs.get(i);
+  if (known) return known;
   const base = ISLANDS[i % ISLANDS.length]!;
   const k = i - ISLANDS.length + 1;
   const goal = 13 + Math.ceil(k / 2);
-  return { ...base, name: `Far Isle ${k}`, goal, twist: `${base.twist} Uncharted waters: build ${aBuilding(goal)} to sail on.` };
+  const d: IslandDef = { ...base, name: `Far Isle ${k}`, goal, features: FAR_MIX[i % ISLANDS.length]! };
+  const done = { ...d, twist: `${farTwist(d)} Uncharted waters: build ${aBuilding(goal)} to sail on.` };
+  farDefs.set(i, done);
+  return done;
 }
+
+/** True when the island has mechanic f. */
+export const hasFeature = (i: number, f: Feature): boolean => islandDef(i).features?.includes(f) ?? false;
 
 export type ShopId = "tools" | "builder" | "harbor" | "land" | "crew";
 
