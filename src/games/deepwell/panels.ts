@@ -1,6 +1,6 @@
 import { shortNum } from "../core/canvas";
 import { load, save } from "../core/store";
-import { h, showPanel, toast, type Action, type Shell } from "../core/ui";
+import { h, showPanel, toast, track, type Action, type Shell } from "../core/ui";
 import { FEATS, HEROES, ITEMS, MAX_PRESSURE, MONS, PERKS, PRESSURE, RELICS, type HeroId, type MonKind } from "./content";
 import { canBuy, healSize, offeredPerks, offeredRelics } from "./logic";
 import { monSprite } from "./art";
@@ -46,6 +46,7 @@ export function checkFeats(meta: Meta, r: Run, ev: Ev[], before: Phase): string[
   const earn = (id: string) => {
     if (meta.feats.includes(id)) return;
     meta.feats.push(id);
+    track("feat", { id });
     got.push(FEATS.find((f) => f.id === id)?.name ?? id);
   };
   for (const k of r.seen) if (!meta.dex.includes(k)) meta.dex.push(k);

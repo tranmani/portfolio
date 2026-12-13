@@ -6,6 +6,7 @@
 import { load, save } from "./store";
 import { chime } from "./audio";
 import { h, showPanel, toast, type Shell } from "./ui";
+import { track } from "./telemetry";
 
 export interface Feat<C> {
   id: string;
@@ -93,7 +94,10 @@ export class Journal<C> {
     this.sync();
     const fresh = this.feats.filter((f) => !this.has(f.id) && f.test(c));
     if (!fresh.length) return fresh;
-    for (const f of fresh) this.data.feats.push(f.id);
+    for (const f of fresh) {
+      this.data.feats.push(f.id);
+      track("feat", { id: f.id });
+    }
     this.persist();
     const f = fresh[0]!;
     toast(sh, fresh.length > 1 ? `Achievements: ${fresh.map((x) => x.name).join(", ")}` : `Achievement: ${f.name}${f.opens ? `. ${f.opens} unlocked` : ""}`, 2400);

@@ -6,7 +6,7 @@ import { load, save, remove, buzz } from "../core/store";
 import { tone, chime, noise } from "../core/audio";
 import { best, type Result } from "../core/scores";
 import { forControl, pointer } from "../core/input";
-import { shell, boot, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, recordRun, renderPageBoards, toast, focusStage, type EndOpts, type Mode } from "../core/ui";
+import { shell, boot, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, recordRun, renderPageBoards, toast, focusStage, runStart, type EndOpts, type Mode } from "../core/ui";
 import { ACTS, CHARMS, KITS, POTIONS, ROOM_INFO, ROOMS_PER_ACT, handById, modInfo, type HandId } from "./content";
 import { RULES, bestScore, faceOf, intentOf, enter, ensureMap, nextNodes, goEndless, moveOn, newRun, reroll, rest, shrine, skip, strike, take, toggleHold, usePotion, actName, type Ev, type Pick, type Run } from "./logic";
 import { A, draw, hitTest, layout, potionRect, resetAnim, startRoll, tick } from "./draw";
@@ -237,6 +237,7 @@ function savedRun(id: string): Saved | null {
 
 // ---- Run lifecycle ----
 function begin(m: Mode, r: Run): void {
+  runStart(m.id);
   mode = m;
   r.uid ??= randomSeed() || 1;
   run = r;
@@ -288,6 +289,7 @@ function play(m: Mode): void {
 
 function resume(s: Saved): void {
   mode = info.modes.find((x) => x.id === s.mode) ?? info.modes[0]!;
+  runStart(mode.id, { resumed: true });
   // Saves from before run ids get one from their seed, the same in every tab.
   s.run.uid ??= (s.run.seed ^ 0x51ed270b) >>> 0 || 1;
   run = s.run;
@@ -544,6 +546,8 @@ function result(r: Run, won: boolean): Omit<EndOpts, "onAgain" | "onMenu"> {
     score: r.score,
     seconds,
     detail: `${kit} · ${actName(r)}${r.peril ? ` · A${r.peril}` : ""}`,
+    // The Endless comes only after the last boss: a run that reached it was won.
+    outcome: won || r.endless ? "win" : "loss",
     title: won ? "You won!" : r.endless ? `Game Over · ${actName(r)}` : `Game Over · ${actName(r)}, room ${r.room + 1}`,
     facts: [
       ["Class", kit],

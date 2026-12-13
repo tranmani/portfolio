@@ -6,7 +6,7 @@ import { load, save, remove, buzz } from "../core/store";
 import { tone, chime, noise } from "../core/audio";
 import { best } from "../core/scores";
 import { forControl, pointer } from "../core/input";
-import { shell, boot, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, renderPageBoards, toast, focusStage, type Mode } from "../core/ui";
+import { shell, boot, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, renderPageBoards, toast, focusStage, runStart, type Mode } from "../core/ui";
 import {
   COLS,
   ROWS,
@@ -172,6 +172,7 @@ const dropY = () => L.by - L.cell * 1.1;
 
 // ---- Run lifecycle ----
 function fresh(m: Mode): void {
+  runStart(m.id);
   mode = m;
   bestFor = "";
   rng = new Rand(m.id === "daily" ? dailySeed(GAME) : randomSeed());
@@ -244,6 +245,7 @@ function savedRun(id: string): Saved | null {
 
 function resume(s: Saved): void {
   mode = info.modes.find((m) => m.id === s.mode) ?? info.modes[0]!;
+  runStart(mode.id, { resumed: true });
   bestFor = "";
   rng = new Rand(1);
   restore(s);

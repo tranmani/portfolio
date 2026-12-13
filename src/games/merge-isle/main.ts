@@ -5,7 +5,7 @@ import { load, save, remove, buzz } from "../core/store";
 import { tone, chime, noise } from "../core/audio";
 import { best, getBoard, type Result } from "../core/scores";
 import { forControl, pointer } from "../core/input";
-import { h, shell, boot, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, recordRun, renderPageBoards, toast, focusStage, worldBox, type Mode } from "../core/ui";
+import { h, shell, boot, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, recordRun, renderPageBoards, toast, focusStage, worldBox, track, runStart, type Mode } from "../core/ui";
 import { online } from "../core/online";
 import { NAMED, RUSH_SECONDS, buildingName, islandDef, shortCoins, shortRate, startCoins } from "./content";
 import { build, buildCost, canShop, catchGull, emptyPlot, fx, goalMet, income, isOpen, move, newGame, plotIncome, sail, settleAway, tap, tick, validGame } from "./rules";
@@ -526,6 +526,7 @@ function doSail(): void {
   if (!n) return;
   journal.add("sails");
   journal.max("farthest", g.isle.idx + 1);
+  track("sail", { island: g.isle.idx + 1, pearls: n });
   sel = -1;
   cursor = -1;
   fx.length = 0;
@@ -582,6 +583,7 @@ function islandDetail(): string {
 
 // ---- Run lifecycle ----
 function begin(m: Mode, game: Game, date = todayKey()): void {
+  runStart(m.id);
   mode = m;
   fx.length = 0;
   g = game;
@@ -613,6 +615,7 @@ function start(): void {
 
 function resume(s: Saved): void {
   mode = info.modes.find((m) => m.id === s.mode) ?? info.modes[0]!;
+  runStart(mode.id, { resumed: true });
   fx.length = 0;
   g = s.g;
   seconds = s.seconds || 0;
@@ -637,16 +640,10 @@ function resume(s: Saved): void {
 }
 
 function play(m: Mode): void {
-  if (m.id === "daily") {
-    begin(m, newGame("daily", dailySeed(GAME)));
-    return;
-  }
+  if (m.id === "daily") return begin(m, newGame("daily", dailySeed(GAME)));
   const s = savedRun("run");
   const fresh = () => begin(m, newGame("run", randomSeed() || 1));
-  if (!s) {
-    fresh();
-    return;
-  }
+  if (!s) return fresh();
   showPanel(sh, {
     kicker: `${islandDef(s.g.isle.idx).name} · ${s.g.pearls} Pearls`,
     title: "Start a new island game?",
@@ -699,6 +696,7 @@ function finishRush(): void {
     seconds,
     detail: `${islandDef(cg.isle.idx).name} · ${buildingName(cg.isle.best)}`,
     title: "Time's up!",
+    outcome: "win",
     facts: [
       ["Island", islandDef(cg.isle.idx).name],
       ["Coins earned", shortCoins(cg.isle.earned)],

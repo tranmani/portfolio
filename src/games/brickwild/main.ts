@@ -7,7 +7,7 @@ import { load, save, remove, buzz } from "../core/store";
 import { tone, chime, noise } from "../core/audio";
 import { best } from "../core/scores";
 import { pointer, Keys } from "../core/input";
-import { shell, boot, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, renderPageBoards, toast, focusStage, h, type Mode } from "../core/ui";
+import { shell, boot, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, renderPageBoards, toast, focusStage, h, runStart, type Mode } from "../core/ui";
 import {
   W,
   H,
@@ -132,6 +132,7 @@ const toWorldX = (x: number) => (x - L.ox) / L.s;
 
 // ---- Run lifecycle ----
 function fresh(m: Mode, ht = 0): void {
+  runStart(m.id);
   mode = m;
   heat = m.id === "daily" ? 0 : Math.max(0, Math.min(ht, journal.stat("heat")));
   bossesBeat = logged = 0;
@@ -233,8 +234,10 @@ function savedRun(id: string): Saved | null {
   return s;
 }
 
-function resume(s: Saved): void {
+/** `restart` replays the current stage of a run that is still going, so it is not a new run. */
+function resume(s: Saved, restart = false): void {
   mode = info.modes.find((m) => m.id === s.mode) ?? info.modes[0]!;
+  if (!restart) runStart(mode.id, { resumed: true });
   rng = new Rand(1);
   rng.s = s.rng;
   runSeed = s.seed;
@@ -429,7 +432,7 @@ const setLive = bindPause(sh, () => {
       // Once the wall is down the save already holds the reward, so a restart would pay it twice.
       ...(phase === "clear"
         ? []
-        : [{ label: "Restart stage", sub: "Upgrades kept", onClick: () => { const s = savedRun(mode.id); if (s) resume({ ...s, pick: false }); } }]),
+        : [{ label: "Restart stage", sub: "Upgrades kept", onClick: () => { const s = savedRun(mode.id); if (s) resume({ ...s, pick: false }, true); } }]),
       { label: "Menu", sub: phase === "clear" ? "Run saved, upgrade pick next" : "Run saved at the start of this stage", onClick: showMenu },
     ],
   });

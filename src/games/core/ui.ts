@@ -4,6 +4,8 @@ import { settings, setSettings, load, save, remove } from "./store";
 import { unlock, chime } from "./audio";
 import { artImg, preloadEach, shortNum } from "./canvas";
 import { todayKey } from "./rng";
+import { startTelemetry, track } from "./telemetry";
+export { track, runStart } from "./telemetry";
 
 /**
  * The DOM around a game: the menu, pause and game-over cards that sit over the
@@ -124,6 +126,7 @@ export function shell(): Shell {
   window.addEventListener("keydown", unlock, { once: true });
   bindFull(sh, q<HTMLButtonElement>(".gx-full"));
   guardTouch(root);
+  startTelemetry(sh.game);
   return sh;
 }
 
@@ -564,6 +567,9 @@ export interface EndOpts {
   started?: Date;
   /** Set when recordRun() already saved this run, so it is not counted twice. */
   recorded?: Result;
+  /** How the run ended, for the anonymous play counts. A game over is a loss. */
+  /** Beacon's run outcomes. A run with no way to fail, such as a timed score attack, ends in a win. */
+  outcome?: "win" | "loss" | "abandon";
 }
 
 /**
@@ -584,6 +590,7 @@ export function recordRun(sh: Shell, o: Pick<EndOpts, "mode" | "score" | "detail
 export function endRun(sh: Shell, o: EndOpts): Result {
   const when = o.started ?? new Date();
   const res = o.recorded ?? recordRun(sh, o);
+  track("run_end", { mode: o.mode.id, outcome: o.outcome ?? "loss", score: o.score, duration_s: Math.round(o.seconds), record: res.record });
   if (res.record) chime(660, 4);
 
   const body: Child[] = [

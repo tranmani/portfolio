@@ -6,7 +6,7 @@ import { load, save, remove, buzz } from "../core/store";
 import { tone, chime, noise } from "../core/audio";
 import { best } from "../core/scores";
 import { forControl, pointer } from "../core/input";
-import { shell, boot, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, recordRun, renderPageBoards, toast, focusStage, type EndOpts, type Mode } from "../core/ui";
+import { shell, boot, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, recordRun, renderPageBoards, toast, focusStage, runStart, type EndOpts, type Mode } from "../core/ui";
 import type { Result } from "../core/scores";
 import { FEATS, HEROES, MAX_PRESSURE, MONS } from "./content";
 import { DIRS, GH, GW, bfs, idx, monAt, type Ev, type Phase, type Run } from "./state";
@@ -110,6 +110,7 @@ function savedRun(id: string): Saved | null {
 
 // ---- Run lifecycle ----
 function begin(m: Mode, r: Run): void {
+  runStart(m.id);
   mode = m;
   run = r;
   seconds = 0;
@@ -147,6 +148,7 @@ function play(m: Mode): void {
 
 function resume(s: Saved): void {
   mode = info.modes.find((x) => x.id === s.mode) ?? info.modes[0]!;
+  runStart(mode.id, { resumed: true });
   run = s.run;
   run.bought ??= {};
   seconds = s.seconds || 0;
@@ -223,6 +225,8 @@ function result(r: Run, won: boolean): Omit<EndOpts, "onAgain" | "onMenu"> {
     score: r.score,
     seconds,
     detail: `${hero.name} · floor ${r.depth}${r.pressure ? ` · P${r.pressure}` : ""}`,
+    // The Abyss opens only after the Well Heart falls: a run that reached it was won.
+    outcome: won || r.abyss ? "win" : "loss",
     title: won ? "You won!" : r.abyss ? `Game Over · Abyss floor ${r.depth}` : `Game Over · floor ${r.depth}`,
     facts: [
       ["Hero", hero.name],

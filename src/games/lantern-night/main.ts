@@ -6,7 +6,7 @@ import { load, save, remove, buzz } from "../core/store";
 import { tone, chime, noise } from "../core/audio";
 import { best } from "../core/scores";
 import { pointer, Keys } from "../core/input";
-import { shell, boot, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, renderPageBoards, toast, focusStage, h, type Action, type Mode } from "../core/ui";
+import { shell, boot, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, renderPageBoards, toast, focusStage, h, runStart, track, type Action, type Mode } from "../core/ui";
 import {
   KEEPERS,
   WEAPONS,
@@ -113,6 +113,7 @@ void loadArt().then(() => loop.wake());
 
 // ---- Run lifecycle ----
 function begin(m: Mode, keeper: KeeperId, moon: number): void {
+  runStart(m.id);
   mode = m;
   runDate = todayKey();
   const seed = m.id === "daily" ? dailySeed(GAME) : randomSeed();
@@ -159,6 +160,7 @@ function resume(s: Saved): void {
   ended = false;
   fitView(w);
   mode = info.modes.find((m) => m.id === s.w.mode) ?? info.modes[0]!;
+  runStart(mode.id, { resumed: true });
   runDate = s.date;
   // Same order as live play: the boss relic first, then any level-ups.
   if (w.relicOffer.length) {
@@ -429,6 +431,7 @@ function finish(): void {
     seconds: t,
     started: dayOf(runDate),
     detail: `${keeper.name} · ${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}${ww.dawn ? " · win" : ""}`,
+    outcome: ww.dawn ? "win" : "loss",
     title: ww.dawn ? "Victory!" : "Game Over",
     facts: [
       ["Hero", `${keeper.name}, ${keeper.title}`],
@@ -451,6 +454,7 @@ function checkFeats(end = false): void {
   const give = (id: string, ok: boolean) => {
     if (ok && !meta.feats.includes(id)) {
       meta.feats.push(id);
+      track("feat", { id });
       got.push(FEATS.find((f) => f.id === id)?.name ?? id);
     }
   };

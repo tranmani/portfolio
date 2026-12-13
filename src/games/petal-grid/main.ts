@@ -8,7 +8,7 @@ import { best } from "../core/scores";
 import { forControl, pointer } from "../core/input";
 import { Journal } from "../core/journal";
 import { GARDENS, GOLD, garden, goldLeft, starsFor, FEATS, RECORDS, type Ctx } from "./trail";
-import { shell, boot, h, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, renderPageBoards, toast, focusStage, type Mode, type Action } from "../core/ui";
+import { shell, boot, h, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, renderPageBoards, toast, focusStage, runStart, track, type Mode, type Action } from "../core/ui";
 import { N, type Grid, type Piece, type Cells, emptyGrid, size, rotate, fits, fitsAnywhere, fitsTurned, place, gain, deal, isEmpty, makePiece } from "./logic";
 import { Fx } from "../core/fx";
 import { backdrop, loadArt, tileArt } from "./paint";
@@ -211,6 +211,7 @@ function slotCenter(i: number): [number, number] {
 
 // ---- Run lifecycle ----
 function fresh(m: Mode, n = 0): void {
+  runStart(m.id);
   mode = m;
   level = m.id === "trail" ? Math.max(1, Math.min(GARDENS, n || 1)) : 0;
   // A trail garden deals the same shapes to everyone, so its stars compare fairly.
@@ -297,6 +298,7 @@ function savedRun(id: string): Saved | null {
 
 function resume(s: Saved): void {
   mode = info.modes.find((m) => m.id === s.mode) ?? info.modes[0]!;
+  runStart(mode.id, { resumed: true });
   rng = new Rand(1);
   restore(s);
   seconds = s.seconds || 0;
@@ -403,6 +405,7 @@ function trailEnd(won: boolean, delay = 0): void {
   const n = level;
   const st = trailStars();
   const stars = won ? starsFor(placed, par) : 0;
+  track("run_end", { mode: mode.id, outcome: won ? "win" : "loss", score: stars, duration_s: Math.round(seconds), level: n });
   if (won) {
     st[n - 1] = Math.max(st[n - 1] ?? 0, stars);
     save(TRAIL_KEY, st);
