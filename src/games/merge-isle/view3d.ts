@@ -484,6 +484,18 @@ export class View {
       case "gull":
         this.gull.caught(this.juice, quiet);
         break;
+      case "order": {
+        // The building lifts off its plot and away to the ship, leaving a puff and coins behind.
+        this.centre(f.at, at);
+        if (!quiet) {
+          const ghost = new THREE.Mesh(this.model(f.lv).body, this.mat);
+          ghost.scale.setScalar(scaleFor(f.lv));
+          this.juice.slide(ghost, at, at.clone().setY(3.2), 0.45);
+          this.juice.coins(at.clone().setY(0.6), 5);
+        }
+        this.juice.puff(at, 0xffffff, 8);
+        break;
+      }
       default:
         break;
     }

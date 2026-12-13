@@ -32,6 +32,25 @@ export interface Isle {
   crewT: number;
   /** Seconds played on this island. */
   time: number;
+  /** Harbor orders waiting at the dock, seconds to the next ship, and orders filled here. */
+  orders?: Order[];
+  shipT?: number;
+  delivered?: number;
+}
+
+/** A ship at the dock that wants one building, and the Pearls it adds to the coins it pays. */
+export interface Order {
+  lv: number;
+  pearls: number;
+  /** Seconds before the ship gives up and sails off. Older saves have none and wait a full spell. */
+  t?: number;
+}
+
+/** The weekly festival: its Monday, the points earned and the reward tiers reached. */
+export interface Fest {
+  week: string;
+  pts: number;
+  got: number;
 }
 
 export interface Game {
@@ -50,6 +69,13 @@ export interface Game {
   sails: number;
   /** Wall-clock time of the last update, for earnings while away. */
   seen: number;
+  /** Lifetime merges into each building level (index = level), for mastery stars. */
+  mastery?: number[];
+  fest?: Fest;
+  /** Festival relics: each one raises all income for good. */
+  relics?: number;
+  /** Festival gift crates still waiting for an empty plot. Kept on the game, so sailing never loses them. */
+  gifts?: number;
 }
 
 export type Fx =
@@ -61,7 +87,12 @@ export type Fx =
   | { k: "goal" }
   | { k: "gull" }
   | { k: "gullIn" }
-  | { k: "full" };
+  | { k: "full" }
+  | { k: "ship"; lv: number }
+  | { k: "sailed"; lv: number }
+  | { k: "order"; at: number; lv: number; n: number; pearls: number }
+  | { k: "star"; lv: number; stars: number }
+  | { k: "fest"; tier: number; text: string };
 
 export const noShop = (): Shop => ({ tools: 0, builder: 0, harbor: 0, land: 0, crew: 0 });
 export const noPerks = (): Perks => ({ gold: 0, quick: 0, lucky: 0, start: 0, nap: 0, merchant: 0 });

@@ -5,8 +5,8 @@
  * tap or the gull fly up into the counter.
  */
 import { h } from "../core/ui";
-import { buildingName, islandDef, shortCoins, shortRate } from "./content";
-import { buildCost, buildLevel, emptyPlot, findPair, goalMet, income, sailPearls } from "./rules";
+import { aBuilding, buildingName, islandDef, shortCoins, shortRate } from "./content";
+import { buildCost, buildLevel, canDeliver, emptyPlot, findPair, goalMet, income, sailPearls } from "./rules";
 import type { Game } from "./state";
 
 /** Writes text only when it changed, so a steady HUD costs no style or layout work. */
@@ -24,8 +24,10 @@ export function tipFor(g: Game, held: number, firstMerge: boolean): string {
   const pair = findPair(i);
   if (pair) return `Two ${buildingName(i.plots[pair[0]]!)}s! Drag one onto the other.`;
   if (g.mode === "run" && goalMet(g)) return "Goal reached! Sail on for Pearls, or stay and earn more.";
+  const k = (i.orders ?? []).findIndex((_, n) => canDeliver(g, n));
+  if (k >= 0) return `A ship wants your ${buildingName(i.orders![k]!.lv)}. Open Orders to ship it.`;
   if (emptyPlot(i) < 0) return "The island is full. Merge, or open land in the Shop.";
-  if (i.coins >= buildCost(i)) return `Build a ${buildingName(buildLevel(i))}. Tap a building for bonus coins.`;
+  if (i.coins >= buildCost(i)) return `Build ${aBuilding(buildLevel(i))}. Tap a building for bonus coins.`;
   return `Next free crate in ${Math.max(1, Math.ceil(i.crateT))} s. Tap buildings for bonus coins.`;
 }
 
@@ -40,6 +42,7 @@ export interface HudCallbacks {
   gull: () => void;
   perks: () => void;
   book: () => void;
+  orders: () => void;
 }
 
 export class Hud {
@@ -60,6 +63,8 @@ export class Hud {
   private buildCost = h("span", { class: "mi-bcost" });
   private buildBtn = h("button", { type: "button", class: "mi-btn mi-build", "aria-keyshortcuts": "B" }, this.buildPic, h("span", { class: "mi-bstack" }, this.buildName, this.buildCost)) as HTMLButtonElement;
   private shopBtn = h("button", { type: "button", class: "mi-btn mi-shop", "aria-keyshortcuts": "U" }, "Shop") as HTMLButtonElement;
+  private ordersN = h("span", { class: "mi-badge", "aria-hidden": "true" });
+  private ordersBtn = h("button", { type: "button", class: "mi-btn mi-orders", "aria-keyshortcuts": "O", hidden: "" }, "Orders", this.ordersN) as HTMLButtonElement;
   private sailBtn = h("button", { type: "button", class: "mi-chip mi-sail", "aria-keyshortcuts": "S", hidden: "" }) as HTMLButtonElement;
   // Off screen until it takes keyboard focus, so it never moves the island; screen readers and switch users still reach it.
   private gullBtn = h("button", { type: "button", class: "mi-gullbtn", "aria-keyshortcuts": "G", hidden: "" }, "Catch the golden gull") as HTMLButtonElement;
@@ -79,11 +84,12 @@ export class Hud {
       h("div", { class: "mi-goal" }, this.ladder, this.goalPic, this.goalText, this.sailBtn),
       this.gullBtn,
     );
-    this.bottom = h("div", { class: "mi-bottom" }, this.tip, h("div", { class: "mi-acts" }, this.shopBtn, this.buildBtn));
+    this.bottom = h("div", { class: "mi-bottom" }, this.tip, h("div", { class: "mi-acts" }, this.shopBtn, this.ordersBtn, this.buildBtn));
     stage.insertBefore(this.top, before);
     stage.insertBefore(this.bottom, before);
     this.buildBtn.addEventListener("click", () => cb.build());
     this.shopBtn.addEventListener("click", () => cb.shop());
+    this.ordersBtn.addEventListener("click", () => cb.orders());
     this.sailBtn.addEventListener("click", () => cb.sail());
     this.gullBtn.addEventListener("click", () => cb.gull());
     this.pearls.addEventListener("click", () => cb.perks());
@@ -146,8 +152,7 @@ export class Hud {
     }
   }
 
-  /** A quick squash of the coin counter when coins land in it. */
-  /** A pop on the income rate, for the gull's doubling. */
+  /** A pop on the income rate, for the gull's doubling and new mastery stars. */
   pulseRate(): void {
     if (this.calm.matches) return;
     this.rate.classList.remove("mi-bump");
@@ -155,6 +160,15 @@ export class Hud {
     this.rate.classList.add("mi-bump");
   }
 
+  /** A bounce of the Orders button when a ship docks. */
+  ordersNews(): void {
+    if (this.calm.matches || this.ordersBtn.hidden) return;
+    this.ordersBtn.classList.remove("mi-bump");
+    void this.ordersBtn.offsetWidth;
+    this.ordersBtn.classList.add("mi-bump");
+  }
+
+  /** A quick squash of the coin counter when coins land in it. */
   private bump(): void {
     if (this.calm.matches) return;
     for (const el of [this.coinIcon, this.coins]) {
@@ -208,8 +222,16 @@ export class Hud {
     set(this.buildCost, full ? "No room" : shortCoins(cost));
     this.buildCost.classList.toggle("mi-nocoin", full);
     this.buildBtn.classList.toggle("mi-poor", full || i.coins < cost);
-    attr(this.buildBtn, `Build a ${buildingName(lv)} for ${shortCoins(cost)} coins${full ? ". No empty plot." : i.coins < cost ? ". Not enough coins." : ""}`);
+    attr(this.buildBtn, `Build ${aBuilding(lv)} for ${shortCoins(cost)} coins${full ? ". No empty plot." : i.coins < cost ? ". Not enough coins." : ""}`);
     this.shopBtn.classList.toggle("mi-ready", canAffordShop);
+    // Island Rush has no orders; on the long game the button stays put from the start, so it never moves the others.
+    this.ordersBtn.hidden = g.mode !== "run";
+    const orders = i.orders ?? [];
+    const ready = orders.some((_, n) => canDeliver(g, n));
+    set(this.ordersN, orders.length ? String(orders.length) : "");
+    this.ordersN.hidden = !orders.length;
+    this.ordersBtn.classList.toggle("mi-ready", ready);
+    attr(this.ordersBtn, `Orders. ${orders.length ? `${orders.length} ship${orders.length > 1 ? "s" : ""} waiting${ready ? ", one you can fill now" : ""}.` : "No ships yet."}`);
     this.gullBtn.hidden = !(i.gull > 0);
     const sailing = g.mode === "run" && met;
     this.sailBtn.hidden = !sailing;

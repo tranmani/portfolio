@@ -1,19 +1,21 @@
 import { gameBySlug } from "../catalog";
 import { Loop, onLeave } from "../core/loop";
 import { dailySeed, dailyStillOpen, dayOf, randomSeed, todayKey } from "../core/rng";
-import { load, save, remove, buzz } from "../core/store";
-import { tone, chime, noise } from "../core/audio";
+import { load, save, remove } from "../core/store";
+import { tone, chime } from "../core/audio";
 import { best, getBoard, type Result } from "../core/scores";
 import { forControl, pointer } from "../core/input";
 import { h, shell, boot, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, recordRun, renderPageBoards, toast, focusStage, worldBox, track, runStart, type Mode } from "../core/ui";
 import { online } from "../core/online";
 import { NAMED, RUSH_SECONDS, buildingName, islandDef, shortCoins, shortRate, startCoins } from "./content";
-import { build, buildCost, canShop, catchGull, emptyPlot, fx, goalMet, income, isOpen, move, newGame, plotIncome, sail, settleAway, tap, tick, validGame } from "./rules";
+import { build, buildCost, canShop, catchGull, deliver, emptyPlot, fx, goalMet, income, isOpen, move, newGame, plotIncome, sail, settleAway, tap, tick, validGame } from "./rules";
 import { SHOP } from "./content";
 import type { Game } from "./state";
 import { View } from "./view3d";
 import { Pops } from "./pops";
 import { Hud, tipFor } from "./hud";
+import { Effects } from "./effects";
+import { ordersPanel } from "./orders-panel";
 import { journal, type FeatCtx } from "./feats";
 import { awayPanel, bookPanel, forgetPanel, howPanel, panelKind, perksPanel, refreshPanel, sailPanel, shopPanel } from "./panels";
 
@@ -41,6 +43,8 @@ interface Saved {
   counted?: number;
   /** True once this run added one to the library's play count. */
   played?: boolean;
+  /** The Fame total on the scoreboard row, so a resumed run only writes the board when it has more. */
+  recorded?: number;
 }
 
 let mode: Mode = info.modes[0]!;
@@ -63,7 +67,6 @@ let shownIsle = -1;
 let hudT = 0;
 let popT = 0;
 let popAt = 0;
-let fullToastAt = -1e9;
 
 const key = (id: string) => `save:${GAME}:${id}`;
 
@@ -97,7 +100,8 @@ const hud = new Hud(
     sail: () => askSail(),
     gull: () => doGull(),
     perks: () => openPerks(),
-    book: () => side((back) => bookPanel(sh, bookFound(), thumb, back)),
+    book: () => side((back) => bookPanel(sh, bookFound(), thumb, back, runMastery())),
+    orders: () => openOrders(),
   },
   thumb,
 );
@@ -222,7 +226,7 @@ function say(text: string): void {
 function persist(): void {
   if (!g || !live || stale) return;
   if (!document.hidden) g.seen = Date.now();
-  save(key(mode.id), { g, mode: mode.id, date: runDate, seconds, entry, counted, played } satisfies Saved);
+  save(key(mode.id), { g, mode: mode.id, date: runDate, seconds, entry, counted, played, recorded: recordedFame } satisfies Saved);
   save(`last:${GAME}`, mode.id);
 }
 
@@ -257,6 +261,11 @@ function marks(): void {
   view?.setMarks(sel, matches(sel), live ? cursor : -1);
 }
 
+/** Mastery belongs to the Island run: the live one, else its save. The menu island and Island Rush have none of their own. */
+function runMastery(): number[] | undefined {
+  return live && g?.mode === "run" ? g.mastery : savedRun("run")?.g.mastery;
+}
+
 function bookFound(): number {
   return Math.max(g?.found ?? 0, journal.stat("bestFound"));
 }
@@ -279,6 +288,19 @@ function idlePop(): void {
 }
 
 // ---- Rule effects: pictures, sounds, words ----
+const effects = new Effects({
+  sh,
+  pops,
+  hud,
+  view: () => view,
+  say,
+  sr,
+  thumbs,
+  merged: (a, b) => {
+    if (sel === a || sel === b) sel = -1;
+  },
+});
+
 function drain(): void {
   if (!g) {
     fx.length = 0;
@@ -286,72 +308,13 @@ function drain(): void {
   }
   if (!fx.length) return;
   view?.sync(g);
-  const list = fx.splice(0);
-  let merged = false;
-  for (const f of list) {
+  let keep = false;
+  for (const f of fx.splice(0)) {
     view?.fx(f);
-    switch (f.k) {
-      case "spawn":
-        tone(f.how === "crate" ? 440 : 520, 0.09, { type: "triangle", vol: 0.08, to: f.how === "crate" ? 660 : 780 });
-        break;
-      case "merge": {
-        merged = true;
-        journal.add("merges");
-        const base = 260 * Math.pow(1.06, Math.min(f.lv, 30));
-        chime(base, Math.min(5, 2 + Math.floor(f.lv / 3)), 0.05);
-        noise(0.08, 0.12, 900);
-        buzz(f.lv >= 8 ? [20, 30, 30] : 15);
-        if (f.lv >= 3) pops.pop(f.at, `${buildingName(f.lv)}!`, "#ffffff", f.lv >= 10 ? 20 : 16, 0.12);
-        if (sel === f.at || sel === f.from) sel = -1;
-        break;
-      }
-      case "move":
-        tone(330, 0.06, { type: "sine", vol: 0.06 });
-        break;
-      case "coins":
-        pops.pop(f.at, `+${shortCoins(f.n)}`, "#ffe27a", 15);
-        if (view) hud.fly(view.project(f.at), Math.min(5, 1 + Math.floor(Math.log10(Math.max(1, f.n)))));
-        tone(988, 0.05, { type: "sine", vol: 0.05, vary: 0.1 });
-        break;
-      case "new":
-        journal.max("bestFound", f.lv);
-        if (f.lv > 2) {
-          toast(sh, `New building: ${buildingName(f.lv)}!`, 1800);
-          say(`New building found: ${buildingName(f.lv)}.`);
-          chime(523, 4, 0.08);
-        }
-        thumbs.clear();
-        break;
-      case "goal":
-        toast(sh, `${buildingName(islandDef(g.isle.idx).goal)} built! You can sail on.`, 2400);
-        say("Goal reached. You can sail on to the next island.");
-        chime(660, 5, 0.09);
-        break;
-      case "gull":
-        journal.add("gulls");
-        toast(sh, "Golden gull! Double income for 30 s", 1800);
-        chime(988, 3, 0.06);
-        // The gull pays no lump sum; it doubles the rate, so the rate is what lights up.
-        hud.pulseRate();
-        break;
-      case "gullIn":
-        tone(1320, 0.08, { type: "sine", vol: 0.05, to: 1760 });
-        tone(1480, 0.1, { type: "sine", vol: 0.04, to: 1980, delay: 0.12 });
-        // Clear first: the live region stays quiet when the same line is set twice, and every gull should be heard.
-        sr.textContent = "";
-        requestAnimationFrame(() =>
-          say(`A golden gull is flying over the island.${panelOpen(sh) ? " Close this panel, then" : ""} Tap it, or press G, for double income.`),
-        );
-        break;
-      case "full":
-        if (performance.now() - fullToastAt > 8000) {
-          fullToastAt = performance.now();
-          toast(sh, "No room for the crate. Merge to make space!", 1800);
-        }
-        break;
-    }
+    if (effects.play(g, f)) keep = true;
   }
-  if (merged) persist();
+  if (keep) persist();
+  if (g.mode === "run" && g.fame > 0 && g.fame !== recordedFame) recordSoon();
   marks();
   refresh();
   feats();
@@ -360,7 +323,7 @@ function drain(): void {
 
 function feats(): void {
   if (!g) return;
-  journal.check(sh, { g, gulls: journal.stat("gulls"), merges: journal.stat("merges") } satisfies FeatCtx);
+  journal.check(sh, { g, gulls: journal.stat("gulls"), merges: journal.stat("merges"), orders: journal.stat("orders"), festivals: journal.stat("festivals") } satisfies FeatCtx);
 }
 
 // ---- Actions ----
@@ -395,6 +358,8 @@ function doMove(a: number, b: number): void {
     toast(sh, "That land is still wild. Buy More Land in the Shop.", 1500);
     return;
   }
+  // The festival week is read from the game clock; set it now so a merge just after Monday 00:00 UTC counts for the new week.
+  if (!document.hidden) g.seen = Date.now();
   if (move(g, a, b)) {
     drain();
     persist();
@@ -497,6 +462,23 @@ function openShop(): void {
   );
 }
 
+function openOrders(): void {
+  if (g?.mode !== "run") return;
+  side((back) =>
+    g &&
+    ordersPanel(
+      sh,
+      g,
+      (k) => {
+        if (!g) return;
+        g.seen = Date.now();
+        if (deliver(g, k)) drain();
+      },
+      back,
+    ),
+  );
+}
+
 function openPerks(): void {
   if (g?.mode !== "run") return;
   side((back) =>
@@ -564,12 +546,39 @@ function doSail(): void {
   if (label) label.textContent = `+${n} Pearls · ${g.pearls} to spend`;
 }
 
+/**
+ * Orders and festival rewards add Fame between sails. Record it on the board at most every few
+ * minutes, so a stream of rewards makes one update (and, with auto-post on, one world post)
+ * instead of one per ship; the world board allows a player only so many posts an hour.
+ */
+const RECORD_GAP = 180_000;
+let recordTimer = 0;
+/** The Fame total last written to the board; -1 when unknown (a new run, or a save from before this was kept). */
+let recordedFame = -1;
+/** Writes a waiting Fame update now: the player is leaving the island, closing the tab or hiding it. */
+function flushRecord(): void {
+  if (!recordTimer) return;
+  clearTimeout(recordTimer);
+  recordTimer = 0;
+  if (live && g?.mode === "run" && g.fame !== recordedFame) recordIsland();
+}
+
+function recordSoon(): void {
+  if (recordTimer) return;
+  const run = g;
+  recordTimer = window.setTimeout(() => {
+    recordTimer = 0;
+    if (g === run && live && g?.mode === "run" && g.fame !== recordedFame) recordIsland();
+  }, RECORD_GAP);
+}
+
 /** Island mode keeps one scoreboard row that grows with its Fame. */
 function recordIsland(): Result | null {
-  if (!g || g.mode !== "run" || g.fame <= 0) return null;
+  if (!g || g.mode !== "run" || g.fame <= 0 || stale) return null;
   const res = recordRun(sh, { mode, score: g.fame, detail: islandDetail(), seconds: seconds - counted }, entry, !played);
   counted = seconds;
   played = true;
+  recordedFame = g.fame;
   if (res.id) entry = res.id;
   renderPageBoards(GAME, info.modes);
   if (res.posted) void res.posted.then(() => renderPageBoards(GAME, info.modes, true));
@@ -586,6 +595,7 @@ function begin(m: Mode, game: Game, date = todayKey()): void {
   runStart(m.id);
   mode = m;
   fx.length = 0;
+  recordedFame = -1;
   g = game;
   seconds = 0;
   counted = 0;
@@ -617,6 +627,7 @@ function resume(s: Saved): void {
   mode = info.modes.find((m) => m.id === s.mode) ?? info.modes[0]!;
   runStart(mode.id, { resumed: true });
   fx.length = 0;
+  recordedFame = s.recorded ?? -1;
   g = s.g;
   seconds = s.seconds || 0;
   counted = s.counted ?? seconds;
@@ -710,6 +721,8 @@ function finishRush(): void {
 }
 
 function showMenu(): void {
+  // The board write first: it updates the row id and counted time that the save must keep.
+  flushRecord();
   if (live) persist();
   live = false;
   halted = false;
@@ -749,7 +762,7 @@ function showMenu(): void {
       else play(m);
     },
     extra: [
-      { label: "Building book", sub: `${Math.min(bookFound(), NAMED)} of ${NAMED} found`, onClick: () => bookPanel(sh, bookFound(), thumb, showMenu) },
+      { label: "Building book", sub: `${Math.min(bookFound(), NAMED)} of ${NAMED} found`, onClick: () => bookPanel(sh, bookFound(), thumb, showMenu, runMastery()) },
       { label: "How to play", onClick: () => howPanel(sh, showMenu) },
       { label: "Achievements", sub: `${journal.earned}/${journal.feats.length}`, onClick: () => journal.panel(sh, showMenu) },
     ],
@@ -779,7 +792,7 @@ function showPause(): void {
       title: "Paused",
       actions: [
         { label: "Resume", primary: true, onClick: back },
-        { label: "Building book", onClick: () => bookPanel(sh, bookFound(), thumb, pause) },
+        { label: "Building book", onClick: () => bookPanel(sh, bookFound(), thumb, pause, runMastery()) },
         { label: "How to play", onClick: () => howPanel(sh, pause) },
         { label: "Achievements", onClick: () => journal.panel(sh, pause) },
         ...(cg.mode === "run" && cg.fame > 0 && online() ? [{ label: "World board", sub: `Post your ${cg.fame} Fame`, onClick: () => postPanel(cg, pause) }] : []),
@@ -803,6 +816,7 @@ onLeave(() => {
 document.addEventListener("visibilitychange", () => {
   if (!g || !live) return;
   if (document.hidden) {
+    flushRecord();
     persist();
     return;
   }
@@ -813,7 +827,10 @@ document.addEventListener("visibilitychange", () => {
   }
   kick();
 });
-window.addEventListener("pagehide", () => persist());
+window.addEventListener("pagehide", () => {
+  flushRecord();
+  persist();
+});
 
 // Another tab saved this island: its copy is newer, so this one stops and never writes over it.
 window.addEventListener("storage", (e) => {
@@ -937,9 +954,9 @@ function step(dx: number, dy: number): void {
 }
 
 window.addEventListener("keydown", (e) => {
-  // G catches the gull even with a game button focused (HUD or top bar): the arrival line tells players to press it.
+  // G (gull) and O (orders) work even with a game button focused (HUD or top bar): the arrival lines tell players to press them.
   const t = e.target;
-  const hudKey = e.code === "KeyG" && t instanceof HTMLButtonElement && !!t.closest('.gx[data-game="merge-isle"]');
+  const hudKey = (e.code === "KeyG" || e.code === "KeyO") && t instanceof HTMLButtonElement && !!t.closest('.gx[data-game="merge-isle"]');
   if (e.metaKey || e.ctrlKey || e.altKey || !g || !live || halted || panelOpen(sh) || (forControl(e) && !hudKey)) return;
   const c = e.code;
   const dirs: Record<string, [number, number]> = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1], KeyA: [-1, 0], KeyD: [1, 0], KeyW: [0, -1] };
@@ -969,6 +986,9 @@ window.addEventListener("keydown", (e) => {
   } else if (c === "KeyS" && g.mode === "run" && goalMet(g)) {
     e.preventDefault();
     askSail();
+  } else if (c === "KeyO") {
+    e.preventDefault();
+    openOrders();
   } else if (c === "KeyK") {
     e.preventDefault();
     openPerks();

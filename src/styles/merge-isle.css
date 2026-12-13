@@ -268,6 +268,30 @@
   background: radial-gradient(circle at 35% 35%, #fff3b0, #f5b820 55%, #c98a0a);
   box-shadow: 0 1px 1px rgb(0 0 0 / 0.3);
 }
+.mi-orders {
+  position: relative;
+  background: #2b5f7a;
+}
+.mi-badge {
+  position: absolute;
+  top: -7px;
+  right: -7px;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 5px;
+  border-radius: 11px;
+  background: #c2410c;
+  border: 2px solid #fff;
+  font: 900 12px/18px var(--round, system-ui, sans-serif);
+  text-align: center;
+}
+.mi-badge[hidden] {
+  display: none;
+}
+.mi-orders.mi-bump {
+  animation: mi-bump 0.4s ease-out;
+}
+.mi-orders.mi-ready,
 .mi-shop.mi-ready {
   background: #1f7a44;
   box-shadow: inset 0 -4px 0 rgb(0 0 0 / 0.25), 0 0 12px rgb(125 255 160 / 0.6);
@@ -518,5 +542,62 @@
   .mi-buildpic {
     width: 32px;
     height: 32px;
+  }
+}
+
+/* Mastery stars in the building book. */
+.mi-stars {
+  display: block;
+  font-size: 13px;
+  letter-spacing: 1px;
+  color: rgb(255 255 255 / 0.28);
+}
+.mi-stars .on {
+  color: #f5b820;
+  text-shadow: 0 1px 0 rgb(0 0 0 / 0.25);
+}
+
+/* The weekly festival in the Orders panel. */
+.mi-fest {
+  margin: 10px 0 4px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgb(255 214 120 / 0.22), rgb(255 140 170 / 0.16));
+  border: 1px solid rgb(255 214 120 / 0.45);
+}
+.mi-fest p {
+  margin: 0;
+}
+.mi-fest-name {
+  font-weight: 900;
+  font-size: 16px;
+}
+.mi-fest-feat,
+.mi-fest-next,
+.mi-fest-bonus {
+  font-size: 13px;
+  margin-top: 4px !important;
+}
+.mi-fest-bonus {
+  opacity: 0.8;
+}
+.mi-fest-bar {
+  height: 10px;
+  margin-top: 8px;
+  border-radius: 5px;
+  background: rgb(0 0 0 / 0.18);
+  overflow: hidden;
+}
+.mi-fest-fill {
+  display: block;
+  height: 100%;
+  width: 0;
+  border-radius: 5px;
+  background: linear-gradient(90deg, #ffcf4a, #ff8a5c);
+  transition: width 0.3s ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  .mi-fest-fill {
+    transition: none;
   }
 }

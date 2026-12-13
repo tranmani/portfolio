@@ -25,6 +25,12 @@ export function buildingName(level: number): string {
   return level <= NAMED ? BUILDINGS[level - 1]! : `Wonder ${level - NAMED}`;
 }
 
+/** The building's name with "a" or "an" in front: "an Inn", "a Windmill". */
+export function aBuilding(level: number): string {
+  const n = buildingName(level);
+  return `${/^[AEIOU]/.test(n) ? "an" : "a"} ${n}`;
+}
+
 /** Plot grid: 6 columns by 5 rows. Land opens from the middle outwards. */
 export const COLS = 6;
 export const ROWS = 5;
@@ -81,7 +87,7 @@ export function islandDef(i: number): IslandDef {
   const base = ISLANDS[i % ISLANDS.length]!;
   const k = i - ISLANDS.length + 1;
   const goal = 13 + Math.ceil(k / 2);
-  return { ...base, name: `Far Isle ${k}`, goal, twist: `${base.twist} Uncharted waters: build a ${buildingName(goal)} to sail on.` };
+  return { ...base, name: `Far Isle ${k}`, goal, twist: `${base.twist} Uncharted waters: build ${aBuilding(goal)} to sail on.` };
 }
 
 export type ShopId = "tools" | "builder" | "harbor" | "land" | "crew";
@@ -98,7 +104,7 @@ export interface ShopDef {
 
 export const SHOP: readonly ShopDef[] = [
   { id: "tools", name: "Better Tools", text: (lv) => `Every building earns ×${(1.35 ** lv).toFixed(2)}`, max: () => 40, cost: (lv) => 60 * 2.6 ** lv },
-  { id: "builder", name: "Builder", text: (lv) => `Build gives a ${buildingName(lv + 1)}`, max: (isle) => Math.max(1, islandDef(isle).goal - 4), cost: (lv) => 400 * 14 ** lv },
+  { id: "builder", name: "Builder", text: (lv) => `Build gives ${aBuilding(lv + 1)}`, max: (isle) => Math.max(1, islandDef(isle).goal - 4), cost: (lv) => 400 * 14 ** lv },
   {
     id: "harbor",
     name: "Harbor",

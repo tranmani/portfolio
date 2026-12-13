@@ -5,6 +5,7 @@
  */
 import { Rand } from "../core/rng";
 import { MAX_PLOTS, NAMED, OPEN_ORDER, PERKS, SHOP, START_PLOTS, crateGap, crewGap, islandDef, perkDef, shopDef, startCoins, type PerkId, type ShopId } from "./content";
+import { FEST_TIERS, ORDER_SECONDS, ORDER_SLOTS, ORDER_WAIT, ORDERS_FROM, SHIP_FIRST, SHIP_GAP, festNow, longMult, mergePoints, newOrder, ORDER_POINTS, starsFor, tierText, validLong, type Tier } from "./endgame";
 import { noPerks, noShop, type Fx, type Game, type Isle } from "./state";
 
 /** Effects for the view since it last looked. */
@@ -34,6 +35,9 @@ export function newIsle(g: Pick<Game, "perks" | "mode">, idx: number): Isle {
     gull: 0,
     crewT: 0,
     time: 0,
+    orders: [],
+    shipT: SHIP_FIRST,
+    delivered: 0,
   };
 }
 
@@ -94,7 +98,7 @@ export function levelIncome(lv: number): number {
 
 /** Everything that multiplies income except the gull. */
 export function incomeMult(g: Game): number {
-  return 1.35 ** g.isle.shop.tools * (1 + 0.5 * g.perks.gold) * (islandDef(g.isle.idx).income ?? 1);
+  return 1.35 ** g.isle.shop.tools * (1 + 0.5 * g.perks.gold) * (islandDef(g.isle.idx).income ?? 1) * longMult(g);
 }
 
 export function boostMult(i: Isle): number {
@@ -209,8 +213,8 @@ export function canMerge(g: Game, a: number, b: number): boolean {
   return a !== b && isOpen(g.isle, a) && isOpen(g.isle, b) && pl[a]! > 0 && pl[a] === pl[b];
 }
 
-/** Merges the building on plot a into the matching one on plot b. */
-export function merge(g: Game, a: number, b: number): boolean {
+/** Merges the building on plot a into the matching one on plot b. `crew` marks the Merge Crew's merges. */
+export function merge(g: Game, a: number, b: number, crew = false): boolean {
   if (!canMerge(g, a, b)) return false;
   const i = g.isle;
   const lv = i.plots[b]! + 1;
@@ -224,6 +228,10 @@ export function merge(g: Game, a: number, b: number): boolean {
     fx.push({ k: "coins", at: b, n });
   }
   reached(g, lv);
+  if (g.mode === "run") {
+    master(g, lv);
+    festAdd(g, mergePoints(festNow(g).week, lv, crew));
+  }
   drainQueue(g);
   return true;
 }
@@ -277,7 +285,8 @@ export function catchGull(g: Game): boolean {
   const i = g.isle;
   if (i.gull <= 0) return false;
   i.gull = 0;
-  i.boost = BOOST_SECONDS;
+  // A festival gull may already be running longer; a caught gull never cuts it short.
+  i.boost = Math.max(i.boost, BOOST_SECONDS);
   fx.push({ k: "gull" });
   return true;
 }
@@ -290,8 +299,16 @@ function crateLevel(g: Game): number {
   return 1 + up + lucky;
 }
 
-function drainQueue(g: Game): void {
+export function drainQueue(g: Game): void {
   const i = g.isle;
+  // Festival gifts go first, so a stream of ordinary crates can never keep them waiting.
+  // They open one level above what Build makes on the island they land on.
+  while (g.gifts) {
+    const p = emptyPlot(i);
+    if (p < 0) return;
+    g.gifts--;
+    put(g, p, buildLevel(i) + 1, "crate");
+  }
   while (i.queue.length) {
     const p = emptyPlot(i);
     if (p < 0) return;
@@ -327,9 +344,10 @@ export function tick(g: Game, dt: number): void {
     if (i.crewT <= 0) {
       i.crewT = crewGap(i.shop.crew);
       const pair = findPair(i);
-      if (pair) merge(g, pair[0], pair[1]);
+      if (pair) merge(g, pair[0], pair[1], true);
     }
   }
+  if (g.mode === "run") harbor(g, dt);
   if (i.gull > 0) i.gull = Math.max(0, i.gull - dt);
   else {
     i.gullT -= dt;
@@ -384,6 +402,7 @@ export function sail(g: Game): number {
   i.plots[OPEN_ORDER[0]!] = 1;
   i.plots[OPEN_ORDER[1]!] = 1;
   i.best = 1;
+  drainQueue(g);
   return n;
 }
 
@@ -410,6 +429,109 @@ export function validGame(x: unknown): x is Game {
     !!s.perks &&
     Number.isFinite(s.pearls) &&
     Number.isFinite(s.fame) &&
-    Number.isFinite(s.seen)
+    Number.isFinite(s.seen) &&
+    validLong(s)
   );
+}
+
+// ---- The long game: orders, stars, festival ----
+
+/** Ships dock one at a time while there is room at the harbor. */
+function harbor(g: Game, dt: number): void {
+  const i = g.isle;
+  if (i.best < ORDERS_FROM) return;
+  const orders = (i.orders ??= []);
+  for (let k = orders.length - 1; k >= 0; k--) {
+    const o = orders[k]!;
+    o.t = (o.t ?? ORDER_WAIT) - dt;
+    if (o.t <= 0) {
+      orders.splice(k, 1);
+      fx.push({ k: "sailed", lv: o.lv });
+    }
+  }
+  if (orders.length >= ORDER_SLOTS) return;
+  i.shipT = (i.shipT ?? SHIP_GAP) - dt;
+  if (i.shipT > 0) return;
+  i.shipT = SHIP_GAP;
+  const r = rand(g);
+  const o = newOrder(i, r);
+  g.rng = r.s;
+  orders.push(o);
+  fx.push({ k: "ship", lv: o.lv });
+}
+
+/** Coins an order for a level-lv building pays now. */
+export function orderCoins(g: Game, lv: number): number {
+  return levelIncome(lv) * incomeMult(g) * ORDER_SECONDS;
+}
+
+/** The open plot holding level lv farthest from the middle, or -1: the order takes the least central one. */
+export function deliverPlot(i: Isle, lv: number): number {
+  for (let k = openCount(i) - 1; k >= 0; k--) {
+    const p = OPEN_ORDER[k]!;
+    if (i.plots[p] === lv) return p;
+  }
+  return -1;
+}
+
+export function canDeliver(g: Game, k: number): boolean {
+  const o = g.isle.orders?.[k];
+  return g.mode === "run" && !!o && deliverPlot(g.isle, o.lv) >= 0;
+}
+
+/** Hands one building to the ship in slot k for its coins, Pearls and festival points. */
+export function deliver(g: Game, k: number): boolean {
+  if (!canDeliver(g, k)) return false;
+  const i = g.isle;
+  const o = i.orders![k]!;
+  const p = deliverPlot(i, o.lv);
+  const n = orderCoins(g, o.lv);
+  i.plots[p] = 0;
+  i.orders!.splice(k, 1);
+  i.delivered = (i.delivered ?? 0) + 1;
+  earn(g, n);
+  g.pearls += o.pearls;
+  g.fame += o.pearls;
+  fx.push({ k: "order", at: p, lv: o.lv, n, pearls: o.pearls });
+  festAdd(g, ORDER_POINTS);
+  drainQueue(g);
+  return true;
+}
+
+/** Counts a merge toward the new level's mastery stars. */
+function master(g: Game, lv: number): void {
+  const m = (g.mastery ??= []);
+  while (m.length <= lv) m.push(0);
+  const before = starsFor(m[lv]!);
+  m[lv]!++;
+  const after = starsFor(m[lv]!);
+  if (after > before) fx.push({ k: "star", lv, stars: after });
+}
+
+/** Adds festival points and pays every tier they reach. */
+export function festAdd(g: Game, n: number): void {
+  if (g.mode !== "run" || n <= 0) return;
+  const f = festNow(g);
+  f.pts += n;
+  while (f.got < FEST_TIERS.length && f.pts >= FEST_TIERS[f.got]!.at) {
+    const t = FEST_TIERS[f.got]!;
+    f.got++;
+    payTier(g, t);
+    fx.push({ k: "fest", tier: f.got, text: tierText(t) });
+  }
+}
+
+function payTier(g: Game, t: Tier): void {
+  const i = g.isle;
+  if (t.pearls) {
+    g.pearls += t.pearls;
+    g.fame += t.pearls;
+  }
+  // Gift crates never get lost: past a full island they wait, even across a sail.
+  if (t.crates) {
+    g.gifts = (g.gifts ?? 0) + t.crates;
+    drainQueue(g);
+  }
+  if (t.gull) i.boost += t.gull;
+  if (t.relic) g.relics = (g.relics ?? 0) + t.relic;
 }

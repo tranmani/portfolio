@@ -6,16 +6,24 @@
 import { h, showPanel, toast, type Action, type Shell } from "../core/ui";
 import { BUILDINGS, NAMED, PERKS, SHOP, buildingName, islandDef, perkDef, shopDef, shortCoins, type PerkId, type ShopId } from "./content";
 import { buyPerk, buyShop, canPerk, perkCost, sailPearls, shopCost, shopMax } from "./rules";
+import { STAR_AT, STAR_BONUS, starsFor } from "./endgame";
 import type { Game } from "./state";
 
 const blurb = (text: string) => h("p", { class: "gx-blurb" }, text);
 
 /** What the open panel is, so main.ts can refresh the shop and perks in place. */
-let openKind: "shop" | "perks" | "sail" | null = null;
+export type LiveKind = "shop" | "perks" | "sail" | "orders";
+let openKind: LiveKind | null = null;
 let refresher: (() => void) | null = null;
 
-export function panelKind(): "shop" | "perks" | "sail" | null {
+export function panelKind(): LiveKind | null {
   return openKind;
+}
+
+/** Marks a panel from another file as open and live, refreshed in place by refreshPanel(). */
+export function livePanel(kind: LiveKind, refresh: () => void): void {
+  openKind = kind;
+  refresher = refresh;
 }
 
 /** Updates the open shop or perk panel's prices in place, without moving focus. */
@@ -28,7 +36,7 @@ export function forgetPanel(): void {
   refresher = null;
 }
 
-function setSub(b: HTMLButtonElement | undefined, label: string, sub: string, poor: boolean): void {
+export function setSub(b: HTMLButtonElement | undefined, label: string, sub: string, poor: boolean): void {
   if (!b) return;
   const span = b.querySelector("span:not(.gx-ico)");
   if (span && span.textContent !== label) span.textContent = label;
@@ -125,7 +133,7 @@ export function perksPanel(sh: Shell, g: Game, onBuy: (id: PerkId) => void, back
 }
 
 /** The building book: every level found so far with its picture, and what is still hidden. */
-export function bookPanel(sh: Shell, found: number, thumb: (lv: number) => string, back: () => void): void {
+export function bookPanel(sh: Shell, found: number, thumb: (lv: number) => string, back: () => void, mastery: readonly number[] = []): void {
   const shown = Math.max(NAMED, found + 1);
   const cells: HTMLElement[] = [];
   for (let lv = 1; lv <= shown; lv++) {
@@ -136,15 +144,33 @@ export function bookPanel(sh: Shell, found: number, thumb: (lv: number) => strin
         { class: known ? "mi-page" : "mi-page mi-hidden" },
         known ? h("img", { src: thumb(lv), alt: "", width: "72", height: "72" }) : h("span", { class: "mi-q", "aria-hidden": "true" }, "?"),
         h("figcaption", null, known ? `${lv}. ${buildingName(lv)}` : `${lv}. Not found yet`),
+        known && lv > 1 ? starRow(mastery[lv] ?? 0) : null,
       ),
     );
   }
+  const stars = mastery.reduce((n, m) => n + starsFor(m), 0);
   showPanel(sh, {
     kicker: `${Math.min(found, NAMED)} of ${BUILDINGS.length} found${found > NAMED ? ` · ${found - NAMED} Wonders` : ""}`,
     title: "Building book",
-    body: [blurb("Merge two of the same building to make the next one. Past the Palace come Wonders, and they never end."), h("div", { class: "mi-book" }, ...cells)],
+    body: [
+      blurb("Merge two of the same building to make the next one. Past the Palace come Wonders, and they never end."),
+      blurb(`Mastery: ${STAR_AT.join(", ")} merges into a building earn its stars. Every star raises all income ${Math.round(STAR_BONUS * 100)}% for good. ${stars} star${stars === 1 ? "" : "s"} so far: +${Math.round(STAR_BONUS * 100 * stars)}%.`),
+      h("div", { class: "mi-book" }, ...cells),
+    ],
     actions: [{ label: "Back", primary: true, onClick: back }],
   });
+}
+
+/** Three stars, lit for the ones earned, with the count for screen readers. */
+function starRow(merges: number): HTMLElement {
+  const n = starsFor(merges);
+  const next = STAR_AT[n];
+  return h(
+    "span",
+    { class: "mi-stars", title: next ? `${merges} of ${next} merges to the next star` : "All stars earned" },
+    h("span", { "aria-hidden": "true" }, ...STAR_AT.map((_, k) => h("span", { class: k < n ? "on" : "" }, "★"))),
+    h("span", { class: "gx-sr" }, `${n} of ${STAR_AT.length} stars`),
+  );
 }
 
 export function sailPanel(sh: Shell, g: Game, onSail: () => void, back: () => void): void {
@@ -194,6 +220,9 @@ export function howPanel(sh: Shell, back: () => void): void {
     ["Shop", "Better Tools raise all income, Harbor brings crates faster, More Land opens plots, and a Merge Crew merges for you."],
     ["Gull", "A golden gull flies by now and then. Catch it for 30 seconds of double income."],
     ["Sail", "Reach the island's goal building to sail on. Sailing pays Pearls for permanent perks; every island has its own twist."],
+    ["Orders", "Once you build a Cottage, ships come to the island asking for a building. Ship one for a big pile of coins, and Pearls for the bigger ones. The building leaves your island."],
+    ["Stars", "Every 10, 50 and 250 merges into one building earn it a mastery star. Each star raises all income 2% for good."],
+    ["Festival", "Each week has a festival with its own featured building. Your merges and orders fill the festival track and pay Pearls, crates and gulls on the way. The last reward is a Tide Relic: +10% income for good."],
     ["Rush", "Island Rush is the daily: five minutes, one island, no perks. Earn as many coins as you can."],
   ];
   showPanel(sh, {
