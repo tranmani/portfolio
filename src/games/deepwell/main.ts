@@ -13,7 +13,8 @@ import { DIRS, GH, GW, bfs, hidden, idx, monAt, type Ev, type Phase, type Run } 
 import { act, abilityAims, buy, choose, chooseShrine, enterAbyss, leaveShop, newRun, type Action } from "./logic";
 import { actName } from "./ai";
 import { loadArt } from "./art";
-import { L, draw, feed, fx, hitTest, layout, resetFx, tick, type Hit, type Tip, type UiState } from "./draw";
+import { L, draw, hitTest, layout, type Hit, type Tip, type UiState } from "./draw";
+import { calm, feed, fx, fxPending, onCalmChange, resetFx, tick } from "./vfx";
 import {
   announce,
   buildPanel,
@@ -68,7 +69,7 @@ const key = (id: string) => `save:${GAME}:${id}`;
 // ---- Layout and loop ----
 const loop = new Loop(
   (dt) => {
-    busy = tick(dt, run);
+    busy = tick(dt, run, live && inView && !panelOpen(sh) && !document.hidden && !calm());
   },
   () => {
     draw(view.ctx, run, ui, true);
@@ -88,6 +89,15 @@ const view: View = fitCanvas(sh.canvas, (v) => {
   kick();
 });
 adaptive(loop, view);
+/** Whether the board is on screen: scrolled away to the boards below, it stops breathing. */
+let inView = true;
+if (typeof IntersectionObserver === "function")
+  new IntersectionObserver(([e]) => {
+    inView = !!e?.isIntersecting;
+    if (inView) kick();
+  }).observe(sh.canvas);
+// Turning reduced motion off while the board sits idle brings its breathing back at once.
+onCalmChange(kick);
 
 function relayout(): void {
   laidSlots = run?.p.slots ?? 4;
@@ -381,18 +391,36 @@ function doAct(a: Action): void {
     remove(key(mode.id));
     recorded = { r, res: recordRun(sh, result(r, false)) };
   }
-  window.setTimeout(() => {
+  // A blow still winding up (Thorns felling the Well Heart, say) gets its full moment first.
+  // Effects only advance on drawn frames, so a hidden tab waits here until they have played.
+  const finish = () => {
+    if (run === r && live && fx.later.length) {
+      window.setTimeout(finish, 120);
+      return;
+    }
     hold = false;
     // Skipped when the player left for the menu meanwhile; the saved run resumes from there.
     if (run === r && live) sync();
-  }, r.phase === "dead" ? 900 : 380);
+  };
+  window.setTimeout(finish, (r.phase === "dead" ? 900 : 380) + Math.ceil(fxPending() * 1000));
   kick();
 }
 
 function sounds(ev: Ev[], a: Action): void {
   let hurt = false;
+  // One swing sound per kind of attacker, so a crowd does not roar.
+  const swung = new Set<string>();
   for (const e of ev) {
-    if (e.t === "dmg" && e.who === "p") hurt = true;
+    if (e.t === "atk") {
+      const s = e.kind === "archer" ? "shot" : e.kind === "mage" ? "bolt" : e.kind === "spore" || e.kind === "sporemother" ? "puff" : e.kind === "brute" || e.charge || MONS[e.kind].boss ? "heavy" : "swish";
+      if (swung.has(s)) continue;
+      swung.add(s);
+      if (s === "shot") tone(680, 0.09, { type: "triangle", vol: 0.12, vary: 0.1 });
+      else if (s === "bolt") noise(0.14, 0.12, 4200);
+      else if (s === "heavy") noise(0.22, 0.22, 420);
+      else if (s === "puff") noise(0.18, 0.08, 900);
+      else noise(0.07, 0.08, 2600);
+    } else if (e.t === "dmg" && e.who === "p") hurt = true;
     else if (e.t === "dmg") tone(260 + Math.random() * 60, 0.07, { type: "square", vol: 0.14 });
     else if (e.t === "die") tone(MONS[e.kind].boss ? 110 : 520, MONS[e.kind].boss ? 0.5 : 0.1, { type: "triangle", vol: 0.2, vary: 0.1 });
     else if (e.t === "boom") noise(0.35, 0.3, 900);
@@ -410,7 +438,7 @@ function sounds(ev: Ev[], a: Action): void {
   if (hurt) {
     tone(90, 0.18, { type: "sawtooth", vol: 0.25 });
     buzz(40);
-  } else if (a.t === "move" && !ev.length) tone(200, 0.03, { type: "sine", vol: 0.06, vary: 0.2 });
+  } else if (a.t === "move" && !ev.some((e) => e.t !== "atk" && e.t !== "warp")) tone(200, 0.03, { type: "sine", vol: 0.06, vary: 0.2 });
 }
 
 function hint(s: string, ms = 1800): void {

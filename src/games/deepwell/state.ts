@@ -154,7 +154,13 @@ export type Ev =
   | { t: "lit"; x: number; y: number }
   | { t: "whirl" }
   | { t: "wake"; x: number; y: number }
-  | { t: "spring"; x: number; y: number };
+  | { t: "spring"; x: number; y: number }
+  /** A monster swings at, shoots or charges along these tiles; only the look depends on it. */
+  | { t: "atk"; id: number; x: number; y: number; kind: MonKind; tiles: Pt[]; charge?: boolean }
+  /** A wraith left (x, y) for its new tile. */
+  | { t: "warp"; id: number; x: number; y: number }
+  | { t: "use"; item: ItemId }
+  | { t: "skill" };
 
 export const DIRS: Pt[] = [
   [0, -1],

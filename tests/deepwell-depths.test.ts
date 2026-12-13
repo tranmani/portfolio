@@ -310,3 +310,43 @@ describe("Deepwell item tooltips", () => {
     }
   });
 });
+
+describe("Deepwell attack events", () => {
+  it("reports every monster swing, hit or miss, with the tiles it covers", () => {
+    const r = arena();
+    const m = makeMon(r, "rat", 4, 4);
+    m.intent = { t: "hit", tiles: [[3, 4]], dmg: 1 };
+    const far = makeMon(r, "brute", 1, 1);
+    far.intent = { t: "hit", tiles: [[1, 2]], dmg: 3 };
+    r.mons = [m, far];
+    const ev: Ev[] = [];
+    wait(r, ev);
+    const atk = ev.filter((e) => e.t === "atk");
+    expect(atk.map((e) => (e.t === "atk" ? e.id : 0)).sort()).toEqual([m.id, far.id].sort());
+    expect(ev.some((e) => e.t === "dmg" && e.who === "p")).toBe(true);
+  });
+
+  it("reports a charge with the tiles it crossed", () => {
+    const r = arena();
+    const m = makeMon(r, "rat", 3, 0);
+    m.intent = { t: "charge", tiles: [[3, 1], [3, 2], [3, 3], [3, 4], [3, 5]], dmg: 2 };
+    r.mons = [m];
+    const ev: Ev[] = [];
+    wait(r, ev);
+    const a = ev.find((e) => e.t === "atk");
+    expect(a && a.t === "atk" && a.charge).toBe(true);
+    expect(a && a.t === "atk" ? a.tiles : []).toEqual([[3, 1], [3, 2], [3, 3], [3, 4]]);
+  });
+
+  it("reports item use and abilities", () => {
+    const r = arena("berserker");
+    r.p.items = ["ward"];
+    const ev: Ev[] = [];
+    act(r, { t: "item", i: 0 }, ev);
+    expect(ev.some((e) => e.t === "use" && e.item === "ward")).toBe(true);
+    const ev2: Ev[] = [];
+    r.p.cd = 0;
+    act(r, { t: "ability" }, ev2);
+    expect(ev2.some((e) => e.t === "skill")).toBe(true);
+  });
+});

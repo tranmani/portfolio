@@ -564,6 +564,7 @@ export function act(r: Run, a: Action, ev: Ev[]): boolean {
   } else if (a.t === "item") {
     const it = p.items[a.i]!;
     if (!(relic(r, "echo") && rng.chance(1 / 3))) p.items.splice(a.i, 1);
+    ev.push({ t: "use", item: it });
     useItem(r, it, ev, rng);
   } else if (a.t === "ability") {
     if (r.hero === "knight") p.guard = true;
@@ -575,6 +576,7 @@ export function act(r: Run, a: Action, ev: Ev[]): boolean {
       p.cd = before.cd;
       return false;
     }
+    ev.push({ t: "skill" });
     p.cd = abilityCd(r);
   }
   r.turns++;
@@ -604,22 +606,30 @@ function monstersAct(r: Run, ev: Ev[], rng: Rand): void {
     if (it.t === "move" || it.t === "blink") {
       const t = r.tiles[idx(it.x, it.y)];
       if (!monAt(r, it.x, it.y) && !(r.p.x === it.x && r.p.y === it.y) && t !== STAIRS && (t !== WALL || m.kind === "ghost")) {
+        if (it.t === "blink") ev.push({ t: "warp", id: m.id, x: m.x, y: m.y });
         m.x = it.x;
         m.y = it.y;
         if (t === SPIKES && m.kind !== "bat" && m.kind !== "ghost") hurtMon(r, m, relic(r, "boots") ? 2 : 1, ev, rng);
       }
     } else if (it.t === "hit") {
+      ev.push({ t: "atk", id: m.id, x: m.x, y: m.y, kind: m.kind, tiles: it.tiles });
       if (it.tiles.some(([x, y]) => x === r.p.x && y === r.p.y)) hurtPlayer(r, it.dmg, m, ev, rng);
     } else if (it.t === "charge") {
       let stop: Pt = [m.x, m.y];
+      const run: Pt[] = [];
+      let hits = false;
       for (const [x, y] of it.tiles) {
+        if (!monAt(r, x, y)) run.push([x, y]);
         if (r.p.x === x && r.p.y === y) {
-          hurtPlayer(r, it.dmg, m, ev, rng);
+          hits = true;
           break;
         }
         if (monAt(r, x, y)) break;
         stop = [x, y];
       }
+      // The charge is reported before its outcome, so the hit shows when the rush arrives.
+      ev.push({ t: "atk", id: m.id, x: m.x, y: m.y, kind: m.kind, tiles: run, charge: true });
+      if (hits) hurtPlayer(r, it.dmg, m, ev, rng);
       m.x = stop[0];
       m.y = stop[1];
       m.cd = 3;

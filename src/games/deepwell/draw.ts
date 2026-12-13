@@ -1,8 +1,9 @@
 import { roundRect, shortNum, type View } from "../core/canvas";
 import { ACTS, HEROES, ITEMS, MONS, OMENS, PERKS, RELICS, type ItemId } from "./content";
-import { FOUNTAIN, GH, GW, SHRINE, WALL, abyssTier, actIndex, hidden, idx, monDmg, type Ev, type Mon, type Pt, type Run } from "./state";
+import { FOUNTAIN, GH, GW, SHRINE, WALL, abyssTier, actIndex, hidden, idx, monDmg, type Mon, type Pt, type Run } from "./state";
 import { abilityCd, abilityText, itemText, kegDmg } from "./logic";
 import { glowSprite } from "../core/fx";
+import { calm, drawFx, drawScreen, fx, monOffset } from "./vfx";
 import { MON_COLOR, bonesSprite, featureSprite, heroSprite, itemIcon, lootSprite, monSprite, resetArt, tileSprite } from "./art";
 
 /**
@@ -32,209 +33,6 @@ export function layout(v: View, slots: number): void {
   L.bx = Math.round((v.w - (n * L.btn + (n - 1) * L.gap)) / 2);
   L.side = v.w - L.T * GW >= 520 ? Math.min(260, (v.w - L.T * GW) / 2 - 24) : 0;
   resetArt(v.dpr);
-}
-
-// ---- Effects ----
-
-interface Floater {
-  x: number;
-  y: number;
-  text: string;
-  color: string;
-  life: number;
-}
-interface Part {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  life: number;
-  color: string;
-}
-interface Flash {
-  x: number;
-  y: number;
-  color: string;
-  life: number;
-}
-
-export const fx = {
-  shake: 0,
-  hurt: 0,
-  floaters: [] as Floater[],
-  parts: [] as Part[],
-  flashes: [] as Flash[],
-  vis: new Map<number, { x: number; y: number; hit: number }>(),
-  px: -1,
-  py: -1,
-  lunge: { dx: 0, dy: 0, t: 0 },
-  /** Running clock for idle breathing. */
-  t: 0,
-  /** 1 when the hero faces right, -1 when left. */
-  face: 1,
-  pops: [] as { x: number; y: number; kind: Mon["kind"]; elite: boolean; life: number }[],
-};
-
-export function resetFx(r: Run): void {
-  fx.floaters.length = fx.parts.length = fx.flashes.length = fx.pops.length = 0;
-  fx.vis.clear();
-  fx.px = r.p.x;
-  fx.py = r.p.y;
-  fx.shake = fx.hurt = 0;
-  for (const m of r.mons) fx.vis.set(m.id, { x: m.x, y: m.y, hit: 0 });
-}
-
-function burst(x: number, y: number, n: number, color: string, speed = 3): void {
-  for (let i = 0; i < n; i++) {
-    if (fx.parts.length > 200) fx.parts.shift();
-    const a = Math.random() * Math.PI * 2;
-    const v = speed * (0.4 + Math.random());
-    fx.parts.push({ x: x + 0.5, y: y + 0.5, vx: Math.cos(a) * v, vy: Math.sin(a) * v - 1.5, life: 0.5 + Math.random() * 0.3, color });
-  }
-}
-
-function float(x: number, y: number, text: string, color: string): void {
-  fx.floaters.push({ x: x + 0.5, y: y + 0.3, text, color, life: 0.9 });
-}
-
-/** Turns the rule events from one turn into effects. */
-export function feed(r: Run, ev: Ev[]): void {
-  for (const e of ev) {
-    if (e.t === "dmg") {
-      if (e.who === "p") {
-        float(r.p.x, r.p.y, `-${e.n}`, "#ff6b6b");
-        fx.shake = Math.min(10, fx.shake + 4 + e.n);
-        fx.hurt = 0.35;
-      } else {
-        float(e.x, e.y, `-${e.n}`, "#fff4e6");
-        const m = r.mons.find((o) => o.x === e.x && o.y === e.y);
-        const v = m ? fx.vis.get(m.id) : null;
-        if (v) v.hit = 0.18;
-        burst(e.x, e.y, 4, "#fff4e6", 2);
-      }
-    } else if (e.t === "block") float(e.x, e.y, "blocked", "#9fd0ff");
-    else if (e.t === "die") {
-      burst(e.x, e.y, e.elite ? 22 : 14, e.elite ? "#f2c35c" : MON_COLOR[e.kind], 4);
-      if (fx.pops.length < 12) fx.pops.push({ x: e.x, y: e.y, kind: e.kind, elite: !!e.elite, life: 0.32 });
-      if (MONS[e.kind].boss) fx.shake = 14;
-    } else if (e.t === "boom") {
-      for (let y = e.y - 1; y <= e.y + 1; y++) for (let x = e.x - 1; x <= e.x + 1; x++) fx.flashes.push({ x, y, color: e.keg ? "#ffd36b" : "#ff9a4b", life: e.keg ? 0.6 : 0.45 });
-      burst(e.x, e.y, e.keg ? 28 : 18, "#ffb36b", e.keg ? 6 : 5);
-      if (e.keg) burst(e.x, e.y, 10, "#5a4030", 4);
-      fx.shake = Math.min(14, fx.shake + (e.keg ? 9 : 7));
-    } else if (e.t === "lit") {
-      float(e.x, e.y, "Hiss!", "#ffb36b");
-      burst(e.x, e.y - 0.3, 6, "#ffd36b", 2);
-    } else if (e.t === "wake") {
-      float(e.x, e.y, "It bites!", "#e86a7a");
-      fx.flashes.push({ x: e.x, y: e.y, color: "#e86a7a", life: 0.5 });
-      fx.shake = Math.max(fx.shake, 4);
-    } else if (e.t === "spring") {
-      burst(e.x, e.y, 16, "#9fe8ff", 3);
-      fx.flashes.push({ x: e.x, y: e.y, color: "#58c7e6", life: 0.6 });
-    } else if (e.t === "whirl") {
-      for (let y = r.p.y - 1; y <= r.p.y + 1; y++) for (let x = r.p.x - 1; x <= r.p.x + 1; x++) if (x !== r.p.x || y !== r.p.y) fx.flashes.push({ x, y, color: "#e58f6b", life: 0.3 });
-      burst(r.p.x, r.p.y, 12, "#efe6d2", 5);
-    } else if (e.t === "zap") {
-      fx.flashes.push({ x: e.x, y: e.y, color: "#cfe8ff", life: 0.4 });
-      burst(e.x, e.y, 6, "#cfe8ff", 3);
-    } else if (e.t === "coin") float(e.x, e.y, `+${e.n}`, "#f2c35c");
-    else if (e.t === "item") float(r.p.x, r.p.y, ITEMS[e.item].name, "#e7d7ff");
-    else if (e.t === "relic") float(r.p.x, r.p.y, RELICS.find((x) => x.id === e.id)?.name ?? "Relic", "#f2c35c");
-    else if (e.t === "heal") float(r.p.x, r.p.y, `+${e.n}`, "#8fe08b");
-    else if (e.t === "spawn" || e.t === "rise") {
-      burst(e.x, e.y, 10, e.t === "rise" ? "#ece4d2" : "#b58ee8", 2.5);
-      fx.flashes.push({ x: e.x, y: e.y, color: "#b58ee8", life: 0.35 });
-    } else if (e.t === "stairs") fx.flashes.push({ x: e.x, y: e.y, color: ACTS[actIndex(r.depth)]!.accent, life: 0.8 });
-    else if (e.t === "phoenix") {
-      burst(r.p.x, r.p.y, 30, "#ffb36b", 5);
-      float(r.p.x, r.p.y, "Reborn!", "#ffb36b");
-    } else if (e.t === "crack") {
-      fx.flashes.push({ x: e.x, y: e.y, color: "#f2c35c", life: 0.5 });
-      burst(e.x, e.y, 5, "#8a8a94", 2);
-    } else if (e.t === "bump") fx.shake = Math.max(fx.shake, 2);
-  }
-}
-
-/** Advances effects; true while anything still moves. */
-export function tick(dt: number, r: Run | null): boolean {
-  let busy = false;
-  const k = Math.min(1, dt * 16);
-  if (r) {
-    const dx = r.p.x - fx.px;
-    const dy = r.p.y - fx.py;
-    if (Math.abs(dx) > 0.05) fx.face = dx > 0 ? 1 : -1;
-    if (Math.abs(dx) + Math.abs(dy) > 0.01) {
-      fx.px += dx * k;
-      fx.py += dy * k;
-      busy = true;
-    } else {
-      fx.px = r.p.x;
-      fx.py = r.p.y;
-    }
-    const alive = new Set<number>();
-    for (const m of r.mons) {
-      alive.add(m.id);
-      let v = fx.vis.get(m.id);
-      if (!v) {
-        v = { x: m.x, y: m.y, hit: 0 };
-        fx.vis.set(m.id, v);
-      }
-      const ex = m.x - v.x;
-      const ey = m.y - v.y;
-      if (Math.abs(ex) + Math.abs(ey) > 0.01) {
-        v.x += ex * k;
-        v.y += ey * k;
-        busy = true;
-      } else {
-        v.x = m.x;
-        v.y = m.y;
-      }
-      if (v.hit > 0) {
-        v.hit -= dt;
-        busy = true;
-      }
-    }
-    for (const id of fx.vis.keys()) if (!alive.has(id)) fx.vis.delete(id);
-  }
-  fx.t += dt;
-  for (let i = fx.pops.length - 1; i >= 0; i--) {
-    fx.pops[i]!.life -= dt;
-    if (fx.pops[i]!.life <= 0) fx.pops.splice(i, 1);
-  }
-  if (fx.pops.length) busy = true;
-  if (fx.lunge.t > 0) {
-    if (Math.abs(fx.lunge.dx) > 0) fx.face = fx.lunge.dx > 0 ? 1 : -1;
-    fx.lunge.t = Math.max(0, fx.lunge.t - dt);
-    busy = true;
-  }
-  if (fx.shake > 0) {
-    fx.shake = Math.max(0, fx.shake - dt * 40);
-    busy = true;
-  }
-  if (fx.hurt > 0) {
-    fx.hurt = Math.max(0, fx.hurt - dt);
-    busy = true;
-  }
-  for (let i = fx.floaters.length - 1; i >= 0; i--) {
-    const f = fx.floaters[i]!;
-    f.life -= dt;
-    f.y -= dt * 0.9;
-    if (f.life <= 0) fx.floaters.splice(i, 1);
-  }
-  for (let i = fx.parts.length - 1; i >= 0; i--) {
-    const p = fx.parts[i]!;
-    p.life -= dt;
-    p.x += p.vx * dt;
-    p.y += p.vy * dt;
-    p.vy += dt * 6;
-    if (p.life <= 0) fx.parts.splice(i, 1);
-  }
-  for (let i = fx.flashes.length - 1; i >= 0; i--) {
-    fx.flashes[i]!.life -= dt;
-    if (fx.flashes[i]!.life <= 0) fx.flashes.splice(i, 1);
-  }
-  return busy || fx.floaters.length > 0 || fx.parts.length > 0 || fx.flashes.length > 0;
 }
 
 // ---- Danger map ----
@@ -294,8 +92,10 @@ export function draw(c: CanvasRenderingContext2D, r: Run | null, ui: UiState, fr
   c.fillRect(0, 0, L.w, L.h);
   if (!r) return;
 
-  const sx = fx.shake ? (Math.random() - 0.5) * fx.shake : 0;
-  const sy = fx.shake ? (Math.random() - 0.5) * fx.shake : 0;
+  // Shake moves the whole board, so it stays off when the player asked for less motion.
+  const shake = calm() ? 0 : fx.shake;
+  const sx = shake ? (Math.random() - 0.5) * shake : 0;
+  const sy = shake ? (Math.random() - 0.5) * shake : 0;
   c.save();
   c.translate(sx, sy);
   const T = L.T;
@@ -315,7 +115,7 @@ export function draw(c: CanvasRenderingContext2D, r: Run | null, ui: UiState, fr
     const x = i % GW;
     const y = Math.floor(i / GW);
     if (d.dmg[i]! > 0) {
-      c.fillStyle = "rgba(226,56,75,0.32)";
+      c.fillStyle = `rgba(226,56,75,${calm() ? 0.32 : 0.26 + 0.1 * Math.sin(fx.t * 5)})`;
       c.fillRect(tx(x) + 1, ty(y) + 1, T - 2, T - 2);
       c.strokeStyle = "rgba(255,107,107,0.85)";
       c.lineWidth = 2;
@@ -354,7 +154,12 @@ export function draw(c: CanvasRenderingContext2D, r: Run | null, ui: UiState, fr
 
   // Monsters breathe on their own beat; a hit flashes them white and squashes them.
   for (const m of r.mons) {
-    const v = fx.vis.get(m.id) ?? { x: m.x, y: m.y, hit: 0 };
+    const v0 = fx.vis.get(m.id);
+    const [ox, oy] = v0 ? monOffset(v0) : [0, 0];
+    // A monster about to strike leans toward its target and back, a beat you can read.
+    const aim = m.intent.t === "hit" || m.intent.t === "charge" ? m.intent.tiles[0] : undefined;
+    const lean = aim && r.frozen <= 0 && !calm() ? (0.5 + 0.5 * Math.sin(fx.t * 7 + m.id)) * 0.07 : 0;
+    const v = { x: (v0?.x ?? m.x) + ox + (aim ? Math.sign(aim[0] - m.x) * lean : 0), y: (v0?.y ?? m.y) + oy + (aim ? Math.sign(aim[1] - m.y) * lean : 0), hit: v0?.hit ?? 0 };
     // A sleeping mimic is drawn as the chest it pretends to be, with nothing to give it away.
     if (hidden(m)) {
       c.drawImage(lootSprite("chest", T), tx(v.x), ty(v.y), T, T);
@@ -394,15 +199,15 @@ export function draw(c: CanvasRenderingContext2D, r: Run | null, ui: UiState, fr
     const k = 1 - p.life / 0.32;
     const S = Math.round(T * (1 + k * 0.5) * (MONS[p.kind].boss ? 1.3 : 1));
     c.globalAlpha = 1 - k;
-    c.drawImage(monSprite(p.kind, p.elite, S, true), tx(p.x) + (T - S) / 2, ty(p.y) + (T - S) / 2, S, S);
+    c.drawImage(monSprite(p.kind, p.elite, S, p.wait <= 0), tx(p.x) + (T - S) / 2, ty(p.y) + (T - S) / 2, S, S);
   }
   c.globalAlpha = 1;
 
   // The hero.
   const h = HEROES.find((x) => x.id === r.hero)!;
-  const lk = fx.lunge.t > 0 ? Math.sin((fx.lunge.t / 0.14) * Math.PI) * 0.3 : 0;
-  const hx = tx(fx.px + fx.lunge.dx * lk);
-  const hy = ty(fx.py + fx.lunge.dy * lk);
+  const lk = fx.lunge.t > 0 && !calm() ? Math.sin((fx.lunge.t / 0.14) * Math.PI) * 0.3 : 0;
+  const hx = tx(fx.px + fx.lunge.dx * lk + fx.kx);
+  const hy = ty(fx.py + fx.lunge.dy * lk + fx.ky);
   if (d.dmg[idx(r.p.x, r.p.y)]! > 0) {
     c.strokeStyle = "#ff6b6b";
     c.lineWidth = 3;
@@ -438,40 +243,10 @@ export function draw(c: CanvasRenderingContext2D, r: Run | null, ui: UiState, fr
     }
   }
 
-  for (const f of fx.flashes) {
-    c.globalAlpha = Math.min(1, f.life * 2) * 0.6;
-    c.fillStyle = f.color;
-    c.fillRect(tx(f.x), ty(f.y), T, T);
-  }
-  c.globalAlpha = 1;
-  for (const p of fx.parts) {
-    c.globalAlpha = Math.min(1, p.life * 2);
-    c.fillStyle = p.color;
-    const s = Math.max(2, T * 0.06);
-    c.fillRect(tx(p.x) - s / 2, ty(p.y) - s / 2, s, s);
-  }
-  c.globalAlpha = 1;
-  c.textAlign = "center";
-  c.textBaseline = "middle";
-  c.font = `900 ${Math.round(T * 0.32)}px ${FONT}`;
-  for (const f of fx.floaters) {
-    c.globalAlpha = Math.min(1, f.life * 2.2);
-    c.lineWidth = 3;
-    c.strokeStyle = "rgba(0,0,0,0.7)";
-    c.strokeText(f.text, tx(f.x), ty(f.y));
-    c.fillStyle = f.color;
-    c.fillText(f.text, tx(f.x), ty(f.y));
-  }
-  c.globalAlpha = 1;
+  drawFx(c, T, tx, ty, FONT);
   c.restore();
 
-  if (fx.hurt > 0) {
-    const g = c.createRadialGradient(L.w / 2, L.h / 2, Math.min(L.w, L.h) * 0.3, L.w / 2, L.h / 2, Math.max(L.w, L.h) * 0.7);
-    g.addColorStop(0, "rgba(226,56,75,0)");
-    g.addColorStop(1, `rgba(226,56,75,${fx.hurt})`);
-    c.fillStyle = g;
-    c.fillRect(0, 0, L.w, L.h);
-  }
+  drawScreen(c, L.w, L.h);
 
   hud(c, r, a.accent);
   bar(c, r);
