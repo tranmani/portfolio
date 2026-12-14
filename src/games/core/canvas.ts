@@ -94,12 +94,87 @@ export function artSrc(url: string): string {
   return HD ? url.replace(ART, "$1hd/$2") : url;
 }
 
-/** Points an <img> at this device's art; if the HD file fails, it falls back once to the phone file. */
-export function artImg(img: HTMLImageElement, url: string): HTMLImageElement {
+// Waits before each new try of a picture that failed to download. A dropped request on a weak
+// phone connection should not leave the game on plain shapes until the page is reloaded.
+const RETRY_MS = [700, 2500, 6000];
+/** Pictures that failed every try: a function that starts a fresh round, and whether it is still wanted. */
+const failed = new Map<() => void, () => boolean>();
+const artListeners = new Set<() => void>();
+/** Counts every retry on the page, so no retry reuses an address a failure may be cached under. */
+let attempt = 0;
+
+/**
+ * Calls fn each time a game picture finishes loading, including ones that arrive late after a
+ * retry. Games that bake pictures into sprites rebuild them here; others just wake their loop.
+ */
+export function onArt(fn: () => void): () => void {
+  artListeners.add(fn);
+  return () => artListeners.delete(fn);
+}
+
+/** When the browser last came back online; a try sent before then may have failed offline. */
+let onlineAt = 0;
+if (typeof window !== "undefined") {
+  window.addEventListener("online", () => {
+    onlineAt = performance.now();
+    for (const again of [...failed.keys()]) again();
+  });
+}
+
+/**
+ * Loads this device's copy of url into img. A missing hd copy falls back to the phone one at
+ * once; a failed download is tried again a few times, and once more after a reconnect.
+ * settle runs after the first load or the first real failure, so a loading screen never waits
+ * on retries. A page <img> (onPage) stops retrying once its panel is hidden or replaced, so a
+ * closed menu does not keep downloading; the off-page images pic() draws from always keep trying.
+ */
+function fetchArt(img: HTMLImageElement, url: string, settle: () => void, onPage = false): void {
+  const wanted = () => !onPage || (img.isConnected && !img.closest("[hidden]"));
+  // Drop images from closed panels still waiting for a reconnect, so they can be freed.
+  for (const [again, still] of failed) if (!still()) failed.delete(again);
+  const src = artSrc(url);
+  let tries = 0;
+  let sentAt = 0;
+  const send = (to: string) => {
+    sentAt = performance.now();
+    img.src = to;
+  };
+  const fresh = () => `${url}${url.includes("?") ? "&" : "?"}retry=${++attempt}`;
+  const again = () => {
+    failed.delete(again);
+    if (!wanted()) return;
+    tries = 0;
+    send(fresh());
+  };
+  img.addEventListener("load", () => {
+    failed.delete(again);
+    settle();
+    for (const fn of artListeners) fn();
+  });
   img.addEventListener("error", () => {
-    if (img.getAttribute("src") !== url) img.src = url;
-  }, { once: true });
-  img.src = artSrc(url);
+    if (img.src.endsWith(src) && src !== url) {
+      send(url);
+      return;
+    }
+    settle();
+    if (!wanted()) return;
+    if (tries < RETRY_MS.length) {
+      const wait = RETRY_MS[tries++];
+      setTimeout(() => {
+        if (wanted()) send(fresh());
+      }, wait);
+      return;
+    }
+    // Out of tries: start over now if the browser reconnected during the last try, else on the next reconnect.
+    if (onlineAt > sentAt) again();
+    else failed.set(again, wanted);
+  });
+  send(src);
+}
+
+/** Points an <img> at this device's art, with the same fallback and retries as pic(). */
+export function artImg(img: HTMLImageElement, url: string): HTMLImageElement {
+  fetchArt(img, url, () => undefined, true);
   return img;
 }
 
@@ -109,19 +184,7 @@ export function pic(url: string): HTMLImageElement | null {
     const img = new Image();
     im = img;
     img.decoding = "async";
-    const src = artSrc(url);
-    settled.set(
-      url,
-      new Promise<void>((ok) => {
-        img.addEventListener("load", () => ok());
-        img.addEventListener("error", () => {
-          // A missing hd copy falls back to the phone one; a second failure gives up.
-          if (img.src.endsWith(src) && src !== url) img.src = url;
-          else ok();
-        });
-      }),
-    );
-    img.src = src;
+    settled.set(url, new Promise<void>((ok) => fetchArt(img, url, ok)));
     pics.set(url, img);
   }
   return im.complete && im.naturalWidth > 0 ? im : null;

@@ -1,5 +1,5 @@
 import { gameBySlug } from "../catalog";
-import { artImg, fitCanvas, shortNum, adaptive } from "../core/canvas";
+import { artImg, fitCanvas, onArt, shortNum, adaptive } from "../core/canvas";
 import { Loop, onLeave } from "../core/loop";
 import { Rand, dailySeed, randomSeed, todayKey, dailyStillOpen, dayOf } from "../core/rng";
 import { load, save, remove, buzz } from "../core/store";
@@ -112,7 +112,9 @@ const view = fitCanvas(sh.canvas, (v) => {
 });
 // A phone that cannot keep up drops to fewer pixels instead of stuttering.
 adaptive(loop, view);
-void loadArt().then(() => loop.wake());
+// A picture that arrives late (after a retry on a weak connection) shows on the next frame.
+onArt(() => loop.wake());
+void loadArt();
 
 // ---- Run lifecycle ----
 function begin(m: Mode, keeper: KeeperId, moon: number): void {

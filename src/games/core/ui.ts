@@ -382,7 +382,7 @@ export interface PanelOpts {
 export function showPanel(sh: Shell, o: PanelOpts): void {
   const id = `gx-p-${Math.random().toString(36).slice(2, 7)}`;
   const kids: Child[] = [
-    o.hero ? h("img", { class: "gx-hero", src: o.hero, alt: "", width: "600", height: "400", decoding: "async" }) : null,
+    o.hero ? artImg(h("img", { class: "gx-hero", alt: "", width: "600", height: "400", decoding: "async" }), o.hero) : null,
     o.kicker ? h("p", { class: "gx-kicker" }, o.kicker) : null,
     h("h2", { id, class: "gx-h" }, o.title),
     ...(o.body ?? []),

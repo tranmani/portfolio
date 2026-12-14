@@ -1,4 +1,4 @@
-import { pic, preload } from "../core/canvas";
+import { onArt, pic, preload } from "../core/canvas";
 
 /**
  * Painted art for Petal Grid: one tile per petal colour and the garden
@@ -11,6 +11,17 @@ export function loadArt(): Promise<void> {
   const list = [url("bg")];
   for (let i = 1; i <= TILE_ART; i++) list.push(url(`t${i}`));
   return preload(list);
+}
+
+/** Calls fn once on the next frame after any picture finishes loading, however many arrive together. */
+export function onArtFrame(fn: () => void): void {
+  let frame = 0;
+  onArt(() => {
+    if (!frame) frame = requestAnimationFrame(() => {
+      frame = 0;
+      fn();
+    });
+  });
 }
 
 /** The painted tile for colour index i (1 to 8), or null while it loads. */

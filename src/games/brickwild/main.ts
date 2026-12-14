@@ -1,5 +1,5 @@
 import { gameBySlug } from "../catalog";
-import { adaptive, fitCanvas, roundRect, shortNum, type View } from "../core/canvas";
+import { adaptive, fitCanvas, onArt, roundRect, shortNum, type View } from "../core/canvas";
 import { COLORS, spriteFor, ballSprite, setArtScale } from "./art";
 import { Loop, onLeave } from "../core/loop";
 import { Rand, dailySeed, dailyStillOpen, dayOf, hashString, randomSeed, todayKey } from "../core/rng";
@@ -936,6 +936,8 @@ function render(): boolean {
   return live || fx.busy || enterT < 1;
 }
 
-void loadArt().then(() => loop.wake());
+// A picture that arrives late (after a retry on a weak connection) shows on the next frame.
+onArt(() => loop.wake());
+void loadArt();
 renderPageBoards(GAME, info.modes);
 boot(sh, showMenu);

@@ -1,5 +1,5 @@
 import { gameBySlug } from "../catalog";
-import { adaptive, fitCanvas, type View } from "../core/canvas";
+import { adaptive, fitCanvas, onArt, type View } from "../core/canvas";
 import { Loop, onLeave } from "../core/loop";
 import { Rand, dailySeed, dailyStillOpen, dayOf, randomSeed, todayKey } from "../core/rng";
 import { load, save, remove, buzz } from "../core/store";
@@ -98,6 +98,8 @@ if (typeof IntersectionObserver === "function")
   }).observe(sh.canvas);
 // Turning reduced motion off while the board sits idle brings its breathing back at once.
 onCalmChange(kick);
+// A picture that arrives late (after a retry on a weak connection) shows on the next frame.
+onArt(kick);
 
 function relayout(): void {
   laidSlots = run?.p.slots ?? 4;

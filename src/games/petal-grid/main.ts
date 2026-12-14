@@ -11,7 +11,7 @@ import { GARDENS, GOLD, garden, goldLeft, starsFor, FEATS, RECORDS, type Ctx } f
 import { shell, boot, h, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, renderPageBoards, toast, focusStage, runStart, track, type Mode, type Action } from "../core/ui";
 import { N, type Grid, type Piece, type Cells, emptyGrid, size, rotate, fits, fitsAnywhere, fitsTurned, place, gain, deal, isEmpty, makePiece } from "./logic";
 import { Fx } from "../core/fx";
-import { backdrop, loadArt, tileArt } from "./paint";
+import { backdrop, loadArt, onArtFrame, tileArt } from "./paint";
 
 /**
  * Petal Grid: drag shapes from a tray of three onto an 8 by 8 garden; full
@@ -993,4 +993,6 @@ function render(): boolean {
 
 renderPageBoards(GAME, BOARD_MODES);
 boot(sh, showMenu);
-void loadArt().then(() => layout(view));
+// Tile sprites are baked at layout, so each picture that arrives (even late) rebuilds them.
+onArtFrame(() => layout(view));
+void loadArt();
