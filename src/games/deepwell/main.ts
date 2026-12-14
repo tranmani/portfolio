@@ -300,6 +300,7 @@ function showMenu(): void {
   live = false;
   setLive(false);
   menu(sh, {
+    reopen: showMenu,
     blurb: "Turn-based: enemies move when you move. Every enemy telegraphs its next attack: dodge the red tiles, hit first, clear five acts and kill the final boss. Then the endless Abyss.",
     modes: info.modes,
     best: (m) => best(GAME, m.id),

@@ -60,7 +60,7 @@ export const WEAPONS: Weapon[] = [
     ups: [{ area: 8 }, { dmg: 4 }, { cd: -0.12 }, { area: 10 }, { dmg: 5 }, { cd: -0.12 }, { area: 12, dmg: 6 }],
     charm: "glass",
     awake: "Sunrise",
-    awakeText: "Bigger AoE pulse with lifesteal.",
+    awakeText: "Bigger AoE pulse that heals 1 HP each time it fires.",
     color: "#ffd77a",
   },
   {
@@ -115,7 +115,7 @@ export const WEAPONS: Weapon[] = [
     ups: [{ count: 1 }, { dmg: 10 }, { area: 10 }, { cd: -0.4 }, { count: 1 }, { dmg: 14 }, { count: 1, area: 12 }],
     charm: "clover",
     awake: "Meteor Shower",
-    awakeText: "+4 strikes per volley.",
+    awakeText: "+5 strikes per volley.",
     color: "#ffb36b",
   },
   {

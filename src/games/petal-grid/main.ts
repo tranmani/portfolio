@@ -339,6 +339,7 @@ function showMenu(): void {
   live = false;
   setLive(false);
   menu(sh, {
+    reopen: showMenu,
     blurb: "Drag blocks onto the board. Fill a row or column to clear it. Clear lines on back-to-back turns for a combo streak.",
     modes: info.modes,
     best: (m) => (m.id === "trail" ? 0 : best(GAME, m.id)),

@@ -33,8 +33,9 @@ import {
 import { newWorld, step, takeRelic, withRng, snapshot, statsOf, baseScore, type World, type RunMode } from "./sim";
 import { draw, kick, burst, clearFx, type Screen, type Stick } from "./draw";
 import { loadArt, keeperArt, weaponIcon, charmIcon, relicIcon, url as artUrl } from "./art";
-import { BONDS, RELICS, LIMIT_MAX, bondPower, bondsOf, relicById } from "./bonds";
+import { BONDS, RELICS, LIMIT_MAX, bondPower, relicById } from "./bonds";
 import { BOONS, BOON_TIME } from "./omens";
+import { synergyPanel } from "./synergies";
 
 /**
  * Lantern Night: walk, and your lantern's weapons fight on their own. Every
@@ -515,6 +516,7 @@ function showMenu(): void {
       }
     : null;
   menu(sh, {
+    reopen: showMenu,
     blurb: "Move, and your weapons auto-attack. Level up, pick upgrades, evolve weapons, and survive until the final boss.",
     modes: info.modes,
     best: (m) => best(GAME, m.id),
@@ -522,7 +524,7 @@ function showMenu(): void {
     resume: resumeAct,
     extra: [
       { label: "Upgrades", sub: `${meta.embers} gold to spend`, icon: artUrl("w-flare"), onClick: workshopPanel },
-      { label: "Synergies", sub: "Evolutions, bonds and relics", icon: relicIcon("star"), onClick: synergyPanel },
+      { label: "Synergies", sub: "Evolutions, bonds and relics", icon: relicIcon("star"), onClick: () => synergyPanel(sh, showMenu) },
       { label: "Bestiary", sub: "Every enemy you have met", icon: artUrl("shade"), onClick: codexPanel },
       { label: "Achievements", sub: `${meta.feats.length}/${FEATS.length}`, onClick: featsPanel },
     ],
@@ -640,29 +642,6 @@ function codexPanel(): void {
 }
 
 /** The build guide: what evolves each weapon, which pairs bond, and every boss relic. */
-function synergyPanel(): void {
-  const weapons = WEAPONS.map((x) => {
-    const bonds = bondsOf(x.id).map((b) => `${b.name} (${weaponById(b.a === x.id ? b.b : b.a).name})`);
-    return h("li", null, h("b", null, x.name), ` Level 8 + ${CHARMS.find((c) => c.id === x.charm)?.name} evolves into ${x.awake}. Bonds: ${bonds.join(", ")}.`);
-  });
-  const bonds = BONDS.map((b) => h("li", null, h("b", null, `${b.name}: ${weaponById(b.a).name} + ${weaponById(b.b).name}`), ` ${b.text}`));
-  const relics = RELICS.map((r) => h("li", null, h("b", null, r.name), ` ${r.text}`));
-  showPanel(sh, {
-    kicker: "Build guide",
-    title: "Synergies",
-    body: [
-      h("p", { class: "gx-blurb" }, "Bonds wake when both weapons reach level 4 and double in power when both are evolved. Every boss offers a choice of three relics. Evolved weapons keep ranking up with Limit Break, up to +10."),
-      h("h3", { class: "ln-sub" }, "Weapons"),
-      h("ul", { class: "ln-list" }, ...weapons),
-      h("h3", { class: "ln-sub" }, "Bonds"),
-      h("ul", { class: "ln-list" }, ...bonds),
-      h("h3", { class: "ln-sub" }, "Relics"),
-      h("ul", { class: "ln-list" }, ...relics),
-    ],
-    actions: [{ label: "Back", primary: true, onClick: showMenu }],
-  });
-}
-
 function featsPanel(): void {
   const items = FEATS.map((f) => {
     const done = meta.feats.includes(f.id);

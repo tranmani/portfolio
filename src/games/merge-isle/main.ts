@@ -744,6 +744,7 @@ function showMenu(): void {
   marks();
   journal.sync();
   menu(sh, {
+    reopen: showMenu,
     blurb: "A cosy merge-and-idle island builder. Drag two matching buildings together to make a bigger one: Tents become Huts, Huts become Cabins, all the way to Palaces and endless Wonders. Every building earns coins, even while you are away. Reach each island's goal, sail on for Pearls, and buy perks that last forever.",
     modes: info.modes,
     best: (m) => best(GAME, m.id),

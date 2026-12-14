@@ -588,6 +588,7 @@ function showMenu(): void {
   live = false;
   setLive(false);
   menu(sh, {
+    reopen: showMenu,
     blurb: "A dice roguelite. Roll, lock and reroll for poker hands, attack, and read the enemy's next move. Build your dice with relics, enchanted faces and Skill Books across three acts, then the Endless.",
     modes: info.modes,
     best: (m) => best(GAME, m.id),

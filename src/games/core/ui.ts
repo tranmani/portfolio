@@ -511,7 +511,11 @@ export interface Mode {
 /** Fills the leaderboards section under the stage, one table per mode. */
 export function renderPageBoards(game: string, modes: readonly Mode[], fresh = false): void {
   const host = document.getElementById("gx-boards");
-  if (!host) return;
+  // A score just landed: the leaderboard panel inside the game, if open, shows it too.
+  if (!host) {
+    if (fresh) openBoards?.redraw(true);
+    return;
+  }
   shownBoards = { game, modes, day: todayKey() };
   watchDay();
   host.replaceChildren(
@@ -526,6 +530,55 @@ export function renderPageBoards(game: string, modes: readonly Mode[], fresh = f
     ),
     ...(online() ? [autoPostToggle()] : []),
   );
+  // The page tables above just sent the fresh requests; the open panel shares them.
+  if (fresh) openBoards?.redraw();
+}
+
+/**
+ * The leaderboards inside the game, opened from the menu: one mode at a time,
+ * the world board (when online) above this device's board. Same boards as the
+ * section under the stage.
+ */
+export function boardsPanel(sh: Shell, modes: readonly Mode[], back: () => void, start = 0): void {
+  const host = h("div", { class: "gx-board-card gx-in-boards", "aria-live": "polite" });
+  const tabs = modes.map((m, i) => {
+    const b = h("button", { type: "button", class: "gx-act", "aria-pressed": "false" }, h("span", null, m.label));
+    b.addEventListener("click", () => pick(i));
+    return b;
+  });
+  let at = Math.min(Math.max(0, start), modes.length - 1);
+  const pick = (i: number, fresh = false): void => {
+    at = i;
+    const m = modes[i]!;
+    tabs.forEach((t, j) => {
+      t.setAttribute("aria-pressed", String(j === i));
+      t.classList.toggle("gx-primary", j === i);
+    });
+    host.replaceChildren(
+      ...(m.id === "daily" ? [h("p", { class: "gx-empty" }, "Today's board. It resets at midnight UTC.")] : []),
+      ...(online() ? [h("h4", null, "World"), worldHost(sh.game, m.id, fresh), h("h4", null, "This device")] : []),
+      boardTable(sh.game, m.id),
+    );
+  };
+  // Left open past midnight UTC, or while a score lands, the panel draws its boards again; once closed it lets go.
+  const redraw = (fresh = false): void => {
+    openBoards = host.isConnected ? { day: todayKey(), redraw } : null;
+    if (openBoards) pick(at, fresh);
+  };
+  pick(at);
+  openBoards = { day: todayKey(), redraw };
+  watchDay();
+  showPanel(sh, {
+    kicker: modes.length === 1 ? modes[0]!.label : sh.title,
+    title: "Leaderboard",
+    body: [modes.length > 1 ? h("div", { class: "gx-tabs", role: "group", "aria-label": "Mode" }, ...tabs) : null, host],
+    actions: [{ label: "Back", primary: true, onClick: back }],
+  });
+}
+
+/** The modes with a board: the ones the page section shows, else every ranked mode. */
+function rankedOf(game: string, modes: readonly Mode[]): readonly Mode[] {
+  return shownBoards?.game === game ? shownBoards.modes : modes.filter((m) => !m.unranked);
 }
 
 /** The auto-post setting, also under the boards, so it can be turned off before the next run starts. */
@@ -537,6 +590,8 @@ function autoPostToggle(): HTMLElement {
 }
 
 let shownBoards: { game: string; modes: readonly Mode[]; day: string } | null = null;
+/** The leaderboard panel inside the game, while it is open, so a new UTC day redraws it too. */
+let openBoards: { day: string; redraw: (fresh?: boolean) => void } | null = null;
 let watching = false;
 
 /** A tab left open past midnight UTC swaps in the new daily board, also when it comes back into view. */
@@ -545,6 +600,7 @@ function watchDay(): void {
   watching = true;
   const check = () => {
     if (shownBoards && shownBoards.day !== todayKey()) renderPageBoards(shownBoards.game, shownBoards.modes);
+    if (openBoards && openBoards.day !== todayKey()) openBoards.redraw();
   };
   setInterval(check, 60_000);
   document.addEventListener("visibilitychange", () => {
@@ -674,7 +730,7 @@ export function worldBox(sh: Shell, o: Pick<EndOpts, "mode" | "modes" | "score" 
     if (p?.me) posted = true;
     pending = false;
     go.disabled = false;
-    // The page boards were drawn before the score landed; draw them again with it.
+    // The boards were drawn before the score landed; draw them again with it.
     renderPageBoards(sh.game, o.modes, true);
   };
   if (res.posted) {
@@ -731,6 +787,8 @@ export interface MenuOpts {
   saved?: (m: Mode) => string | null;
   onResume?: (m: Mode) => void;
   extra?: Action[];
+  /** Draws the menu again from fresh game state; Back from a menu sub-panel uses it. */
+  reopen?: () => void;
 }
 
 /**
@@ -740,6 +798,7 @@ export interface MenuOpts {
  */
 export function menu(sh: Shell, o: MenuOpts): void {
   setImmersive(false);
+  const again = o.reopen ?? (() => menu(sh, o));
   const actions: Action[] = [];
   if (o.resume) actions.push({ ...o.resume, primary: true });
   let first = !o.resume;
@@ -753,6 +812,13 @@ export function menu(sh: Shell, o: MenuOpts): void {
     }
     first = false;
   }
+  if (rankedOf(sh.game, o.modes).length > 0) {
+    actions.push({
+      label: "Leaderboard",
+      sub: online() ? "World top 20 and your best scores" : "Your best scores",
+      onClick: () => boardsPanel(sh, rankedOf(sh.game, o.modes), again),
+    });
+  }
   showPanel(sh, { hero: sh.cover, kicker: "Free, no ads, nothing to buy", title: sh.title, body: [h("p", { class: "gx-blurb" }, o.blurb)], actions: [...actions, ...(o.extra ?? [])] });
 }
 
@@ -764,7 +830,7 @@ function savedChoice(sh: Shell, o: MenuOpts, m: Mode, summary: string): void {
     actions: [
       { label: "Continue", primary: true, onClick: () => o.onResume?.(m) },
       { label: "New Game", sub: "Overwrites the saved game", onClick: () => o.onPlay(m) },
-      { label: "Back", onClick: () => menu(sh, o) },
+      { label: "Back", onClick: () => (o.reopen ? o.reopen() : menu(sh, o)) },
     ],
   });
 }

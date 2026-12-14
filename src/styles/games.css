@@ -694,6 +694,26 @@ html.gx-immersive .gx-stage {
   text-transform: uppercase;
   color: var(--soft);
 }
+/* The leaderboard panel inside the game: mode buttons in a row, tables read left to right. */
+.gx-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.7rem;
+}
+.gx[data-game] .gx-tabs .gx-act {
+  flex: 1 1 auto;
+  min-height: 2.4rem;
+  padding: 0.3rem 0.5rem;
+  font-size: 0.92rem;
+}
+.gx-in-boards {
+  text-align: left;
+}
+.gx[data-game] .gx-in-boards h4,
+.gx[data-game] .gx-board caption {
+  color: var(--sk-soft);
+}
 .gx-board caption {
   caption-side: bottom;
   padding-top: 0.3rem;

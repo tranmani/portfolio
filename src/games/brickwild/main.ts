@@ -381,6 +381,7 @@ function showMenu(): void {
   keys.enabled = false;
   setLive(false);
   menu(sh, {
+    reopen: showMenu,
     blurb: journal.stat("heat")
       ? `Break every brick, pick an upgrade, and keep going. Difficulty ${journal.stat("heat")} of ${MAX_HEAT} unlocked.`
       : `Break every brick, pick an upgrade, and keep going. Clear stage ${HEAT_GATE} to unlock higher difficulty.`,

@@ -1,0 +1,201 @@
+/*
+ * Larger interactive panels inside one game, kept apart from games.css so
+ * neither file grows past its limit. Colours come from the game skin variables.
+ */
+
+/* ---- Lantern Night build guide: tabs, a detail card, then a grid of tiles ---- */
+.ln-detail {
+  margin-top: 0.7rem;
+  padding: 0.75rem 0.8rem 0.8rem;
+  border: 1px solid var(--sk-line, var(--line));
+  border-radius: 12px;
+  background: var(--sk-well, rgb(0 0 0 / 0.2));
+  text-align: left;
+  font-size: 0.88rem;
+  line-height: 1.45;
+  color: var(--sk-soft, var(--soft));
+  scroll-margin-top: 0.5rem;
+}
+.ln-detail p {
+  margin: 0.45rem 0 0;
+}
+.ln-detail b {
+  color: var(--sk-ink, var(--ink));
+}
+.ln-detail h4 {
+  margin: 0.75rem 0 0.3rem;
+  font: 800 0.72rem/1.3 var(--round);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--sk-kicker, var(--rose));
+}
+.ln-detail .ln-rule {
+  font-size: 0.8rem;
+  font-style: italic;
+}
+.ln-dhead {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+}
+.ln-dhead small {
+  display: block;
+  font: 800 0.68rem/1.2 var(--round);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--sk-kicker, var(--rose));
+}
+.ln-dhead b {
+  font-size: 1.12rem;
+  line-height: 1.2;
+}
+.ln-ico {
+  flex: none;
+  width: 2.4rem;
+  height: 2.4rem;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 3px rgb(0 0 0 / 0.45));
+}
+.ln-ico.ln-big {
+  width: 3.4rem;
+  height: 3.4rem;
+}
+.ln-pair {
+  display: inline-flex;
+  flex: none;
+}
+.ln-pair .ln-ico + .ln-ico {
+  margin-left: -0.9rem;
+}
+.ln-dhead .ln-pair .ln-ico {
+  width: 3rem;
+  height: 3rem;
+}
+.ln-recipe {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.2rem;
+}
+.ln-step {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.15rem;
+  min-width: 0;
+  text-align: center;
+}
+.ln-step small {
+  font-size: 0.72rem;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+.ln-awake .ln-ico {
+  filter: drop-shadow(0 0 6px rgb(255 200 110 / 0.95)) drop-shadow(0 0 14px rgb(255 160 70 / 0.6));
+}
+.ln-awake small {
+  font-weight: 800;
+  color: var(--sk-accent, var(--sea));
+}
+.ln-op {
+  align-self: center;
+  margin-top: -1rem;
+  font-weight: 800;
+  color: var(--sk-kicker, var(--rose));
+}
+.ln-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.ln-chip,
+.ln-tile {
+  display: flex;
+  align-items: center;
+  border: var(--sk-btn-border, 2px solid var(--line));
+  background: var(--sk-btn, #fff);
+  color: var(--sk-btn-ink, var(--ink));
+  font: 700 0.8rem/1.2 var(--round);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform 0.1s ease, border-color 0.15s ease;
+}
+.ln-chip {
+  gap: 0.35rem;
+  padding: 0.2rem 0.6rem 0.2rem 0.3rem;
+  border-radius: 999px;
+}
+.ln-chip .ln-ico {
+  width: 1.7rem;
+  height: 1.7rem;
+}
+.ln-chip .ln-pair .ln-ico + .ln-ico {
+  margin-left: -0.7rem;
+}
+.ln-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(4.6rem, 1fr));
+  gap: 0.4rem;
+  margin-top: 0.6rem;
+}
+.ln-tile {
+  flex-direction: column;
+  justify-content: flex-start;
+  gap: 0.25rem;
+  min-height: 4.9rem;
+  padding: 0.45rem 0.25rem;
+  border-radius: 10px;
+  text-align: center;
+  font-size: 0.72rem;
+}
+.ln-tile .ln-ico {
+  width: 2.3rem;
+  height: 2.3rem;
+}
+.ln-tile .ln-pair .ln-ico {
+  width: 1.9rem;
+  height: 1.9rem;
+}
+.ln-chip:hover,
+.ln-tile:hover {
+  border-color: var(--sk-accent, var(--sea));
+}
+.ln-chip:active,
+.ln-tile:active {
+  transform: scale(0.96);
+}
+.ln-tile[aria-pressed="true"] {
+  border-color: var(--sk-accent, var(--sea));
+  background: var(--sk-me, #fde7dc);
+  box-shadow: 0 0 14px -4px var(--sk-accent, var(--sea));
+}
+.ln-detail:focus-visible,
+.ln-chip:focus-visible,
+.ln-tile:focus-visible {
+  outline: 3px solid var(--sk-focus, var(--sk-accent, var(--sea)));
+  outline-offset: 2px;
+}
+/* Read aloud only: the recipe row above is pictures. */
+.ln-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+/* Back stays in reach while the grid or the score tables scroll. */
+.gx-panel:has(.ln-grid),
+.gx-panel:has(.gx-in-boards) {
+  /* Tabbing scrolls a control clear of the sticky Back bar, not under it. */
+  scroll-padding-bottom: 5.5rem;
+}
+.gx-panel:has(.ln-grid) > .gx-acts,
+.gx-panel:has(.gx-in-boards) > .gx-acts {
+  position: sticky;
+  bottom: -1.1rem;
+  margin: 0.9rem -1.1rem -1.1rem;
+  padding: 0.7rem 1.1rem 1.1rem;
+  background: inherit;
+}

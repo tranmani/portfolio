@@ -285,6 +285,7 @@ function showMenu(): void {
   live = false;
   setLive(false);
   menu(sh, {
+    reopen: showMenu,
     blurb: journal.has("b512")
       ? "Drop tiles into five columns. Matching neighbours merge into a bigger tile, and merges combo."
       : "Drop tiles into five columns. Matching neighbours merge and merges combo. Make a 512 to unlock Hard mode.",
