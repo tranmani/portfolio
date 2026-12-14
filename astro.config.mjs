@@ -14,9 +14,9 @@ export default defineConfig({
   // "always" inlined ~60KB into every page and made it uncacheable, which buys a
   // cold Lighthouse run and taxes every repeat visit and every navigation. "auto"
   // inlines only what is small enough to be worth it and leaves the rest to the
-  // browser cache. /_astro gets Vercel's default revalidating cache, not a year:
-  // Cloudflare sits in front, and a year-long header also covered 404s, so one
-  // request in the seconds a deploy goes live stored a 404 for a game script.
+  // immutable browser cache on /_astro (vercel.json). Vercel sends that header on
+  // 404s too, so Cloudflare, which sits in front, gets its own 5-minute limit:
+  // a 404 caught while a deploy goes live must not stay stored for a year.
   build: { inlineStylesheets: "auto" },
   vite: {
     define: {
