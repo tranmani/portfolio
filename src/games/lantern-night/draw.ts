@@ -316,13 +316,16 @@ export function draw(c: CanvasRenderingContext2D, w: World, S: Screen, stick: St
   }
 
   // Darkness with a hole of lantern light: one cached picture and four flat strips.
-  c.setTransform(S.dpr, 0, 0, S.dpr, 0, 0);
-  const px = S.w / 2 - sx;
-  const py = S.h / 2 - sy;
+  // Drawn on whole device pixels: a picture edge and a strip edge that share a fractional
+  // pixel both blend there, which left a pale seam flickering as the light pulses.
+  c.setTransform(1, 0, 0, 1, 0, 0);
   const lightW = lightRadius(w);
-  const lr = lightW * s * (1 + Math.sin(w.t * 3) * 0.02);
-  c.drawImage(darkness(), px - lr, py - lr, lr * 2, lr * 2);
-  frame(c, S.w, S.h, px - lr, py - lr, px + lr, py + lr);
+  const lr = lightW * s * (1 + Math.sin(w.t * 3) * 0.02) * S.dpr;
+  const hx = Math.round((S.w / 2 - sx) * S.dpr - lr);
+  const hy = Math.round((S.h / 2 - sy) * S.dpr - lr);
+  const hs = Math.round(lr * 2);
+  c.drawImage(darkness(), hx, hy, hs, hs);
+  frame(c, c.canvas.width, c.canvas.height, hx, hy, hx + hs, hy + hs);
 
   // Everything that glows sits above the dark.
   world();
