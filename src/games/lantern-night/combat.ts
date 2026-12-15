@@ -4,6 +4,7 @@ import { spawn } from "./spawn";
 import { omenKill, type OmenHooks } from "./omens";
 import { K, R, fx, type Enemy, type World } from "./world";
 import { dropGem, rollRelics } from "./pickups";
+import { bossGone } from "./bosses";
 
 /** Damage both ways: hits on shadows, kills and their drops, and hits on the keeper. */
 
@@ -47,6 +48,7 @@ export function kill(w: World, e: Enemy): void {
   if (e.elite) w.items.push({ x: e.x, y: e.y, k: "chest", big: false });
   else if (!e.boss && R.chance(0.004 * st.luck * moonMods(w.moon).heart)) w.items.push({ x: e.x, y: e.y, k: "heart", big: false });
   else if (!e.boss && R.chance(0.0015 * st.luck)) w.items.push({ x: e.x, y: e.y, k: "magnet", big: false });
+  else if (!e.boss && w.gen >= 3 && R.chance(0.0008 * st.luck)) w.items.push({ x: e.x, y: e.y, k: "bomb", big: false });
   if (w.relics.includes("bloom") && w.kills % 8 === 0) w.hp = Math.min(K.st.maxHp, w.hp + 1);
   if (e.k === "splitter") {
     for (let i = 0; i < 2; i++) spawn(w, "wisp", e.x + (i ? 8 : -8), e.y);
@@ -54,6 +56,7 @@ export function kill(w: World, e: Enemy): void {
   if (e.ax || e.rich !== undefined) omenKill(w, e, HOOKS);
   if (e.boss) {
     w.bosses++;
+    if (w.gen >= 3) bossGone(w, e);
     w.items.push({ x: e.x, y: e.y, k: "chest", big: true });
     for (let i = 0; i < 12; i++) dropGem(w, e.x + (R.next() - 0.5) * 60, e.y + (R.next() - 0.5) * 60, Math.ceil(d.xp / 6));
     w.ev.push({ t: "bossdown", k: e.k });
@@ -109,4 +112,24 @@ export function hurt(w: World, amount: number, src: Enemy | null): void {
       w.ev.push({ t: "dead" });
     }
   }
+}
+
+/**
+ * Flash Powder: a white flash over the whole view. Every common shadow in it
+ * dies, elites lose a third of their health and a boss a twentieth, and every
+ * orb in the air is gone. "The view" is the visible box, not the circle through
+ * its corners, so nothing off the side of a tall phone screen dies.
+ */
+export function flashPowder(w: World): void {
+  const box = w.view ?? { hw: w.viewR / Math.SQRT2, hh: w.viewR / Math.SQRT2 };
+  // Wisps a dying splitter lets out are in the flash too.
+  for (let i = 0; i < w.enemies.length; i++) {
+    const e = w.enemies[i]!;
+    if (e.hp <= 0 || Math.abs(e.x - w.x) > box.hw + e.r || Math.abs(e.y - w.y) > box.hh + e.r) continue;
+    const dmg = e.boss ? e.max * 0.05 : e.elite ? e.max * 0.35 : e.hp + 1;
+    hit(w, e, dmg, 40, w.x, w.y, false);
+  }
+  w.shots = w.shots.filter((s) => s.k !== "orb");
+  w.rings.push({ k: "wind", x: w.x, y: w.y, r: 0, max: Math.hypot(box.hw, box.hh), spd: 1400, dmg: 0, knock: 0, hits: [], life: 1 });
+  w.ev.push({ t: "bomb" });
 }

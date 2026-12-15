@@ -118,6 +118,19 @@ Priorities: P1 adds the most to feel and play, P3 adds the least.
 
 Each phase is one shippable commit or a small group of commits. Each one passes the gates in section 6 and gets its own Codex review (at most 5 rounds).
 
+Status:
+
+- Phase 0 shipped (`d3fa76a`).
+- Phase 1 shipped as rules generation 3. It is live for the Daily from 2026-12-16; Survival and Endless use it at once.
+  - Eight attack patterns, each shown before it lands. Every boss has its own set and enrages below half health.
+  - The arena ring is a wall that does no damage. While it stands, the spawn rate drops to a fifth, and elites and night events wait.
+  - The top of the screen shows a countdown, a name card and arrows to off-screen elites. The Bestiary lists each boss's title and attacks.
+  - Flash Powder clears the visible area. In the Daily it clears a fixed 640 by 640 box, the same on every screen.
+  - A boss that winds up off screen turns its arrow red, and a live region reads the boss name and title aloud.
+  - Balance bot results, gen 2 against gen 3 over 15 minutes of dusk:
+    - Moon 0: 24/30 wins for gen 2, 26/30 for gen 3.
+    - Moon 4: 18/20 for gen 2, 20/20 for gen 3.
+
 | Phase | Contents | Why this order |
 |---|---|---|
 | 0 | File split (see 6.1). No behaviour change. | `sim.ts` is at the 1000-line limit. |

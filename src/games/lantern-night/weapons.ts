@@ -173,7 +173,8 @@ export function stepShots(w: World, dt: number): void {
     s.x += s.vx * dt;
     s.y += s.vy * dt;
     if (s.k === "orb") {
-      if ((s.x - w.x) ** 2 + (s.y - w.y) ** 2 < (s.r + 9) ** 2) {
+      // An orb with no damage was cleared by its boss's death this tick.
+      if (s.dmg > 0 && (s.x - w.x) ** 2 + (s.y - w.y) ** 2 < (s.r + 9) ** 2) {
         hurt(w, s.dmg, null);
         s.life = 0;
       }

@@ -4,15 +4,26 @@ import { xpBoost } from "./omens";
 import { compact } from "../core/canvas";
 import { aliveV } from "./grid";
 import { K, R, statsOf, withRng, type World } from "./world";
+import { flashPowder } from "./combat";
 
 /** What the night drops and the keeper picks up: XP, hearts, magnets, chests and boss relics. */
 
-export function dropGem(w: World, x: number, y: number, v: number): void {
+/**
+ * Drops an XP gem. With too many on the ground the value folds into an old gem,
+ * unless `here` is set (a reward that must land where it is shown): then the old
+ * gem's value moves into the new one instead, so no XP is lost either way.
+ */
+export function dropGem(w: World, x: number, y: number, v: number, here = false): void {
   if (w.gems.length >= 320) {
-    // Too many on the ground: fold the value into an old one.
-    const g = w.gems[Math.floor(R.next() * w.gems.length)]!;
-    g.v += v;
-    return;
+    const i = Math.floor(R.next() * w.gems.length);
+    const g = w.gems[i]!;
+    if (!here) {
+      g.v += v;
+      return;
+    }
+    v += g.v;
+    w.gems[i] = w.gems[w.gems.length - 1]!;
+    w.gems.pop();
   }
   w.gems.push({ x, y, v, pull: false });
 }
@@ -111,7 +122,8 @@ export function stepPickups(w: World, dt: number): void {
     } else if (it.k === "magnet") {
       for (const g of w.gems) g.pull = true;
       w.ev.push({ t: "event", text: "Magnet: all XP collected" });
-    } else openChest(w, it.big);
+    } else if (it.k === "bomb") flashPowder(w);
+    else openChest(w, it.big);
     it.x = Number.NaN;
   }
   if (w.items.some((it) => Number.isNaN(it.x))) w.items = w.items.filter((it) => !Number.isNaN(it.x));

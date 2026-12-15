@@ -160,7 +160,7 @@ export function omenHud(c: CanvasRenderingContext2D, w: World, S: Screen): void 
 }
 
 /** An arrow at the screen's edge toward something off the screen. */
-function pointTo(c: CanvasRenderingContext2D, w: World, S: Screen, x: number, y: number, col: string, size: number): void {
+export function pointTo(c: CanvasRenderingContext2D, w: World, S: Screen, x: number, y: number, col: string, size: number): void {
   const dx = (x - w.x) * S.s;
   const dy = (y - w.y) * S.s;
   const hw = S.w / 2 - 22;

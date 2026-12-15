@@ -59,6 +59,13 @@ describe("Lantern Night replay", () => {
     expect(fullRun(31337, 2, 60)).toMatchInlineSnapshot(`"11902:26b68e5b"`);
   });
 
+  it("replays a generation 3 night through the first boss fight exactly", () => {
+    expect(digest(4242, 3, 330)).toMatchInlineSnapshot(`"521,11,0,0,2573,3000,151,0,115,84,3946392363"`);
+    expect(fullRun(31337, 3, 60)).toMatchInlineSnapshot(`"10466:3fe09b6b"`);
+    const r = playNight("bram", 0, 977, 6, "dusk", 3);
+    expect([r.t, r.level, r.kills, r.relics, r.awake].join(",")).toMatchInlineSnapshot(`"360,18,1026,1,0"`);
+  });
+
   it("replays a bot night through the first boss exactly", () => {
     const r = playNight("bram", 0, 977, 6);
     expect([r.t, r.level, r.kills, r.relics, r.awake].join(",")).toMatchInlineSnapshot(`"360,20,1332,0,0"`);

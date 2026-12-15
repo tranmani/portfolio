@@ -13,6 +13,7 @@ import { draw, kick, burst, clearFx, type Screen, type Stick } from "./draw";
 import { loadArt, weaponIcon, charmIcon, relicIcon, url as artUrl } from "./art";
 import { BONDS, RELICS, LIMIT_MAX, relicById } from "./bonds";
 import { BOONS, BOON_TIME } from "./omens";
+import { bossTitle } from "./bosses";
 import { synergyPanel } from "./synergies";
 import { loadMeta, storeMeta, unlockFeats, type Meta } from "./meta";
 import { keeperPanel, workshopPanel, codexPanel, featsPanel, buildPanel } from "./menus";
@@ -25,6 +26,13 @@ import { keeperPanel, workshopPanel, codexPanel, featsPanel, buildPanel } from "
  */
 const info = gameBySlug("lantern-night");
 const sh = shell();
+
+// The canvas is silent to screen readers, so a boss's arrival (drawn as a name card) is read out here.
+const sr = document.createElement("p");
+sr.className = "gx-sr";
+sr.setAttribute("role", "status");
+sr.setAttribute("aria-live", "polite");
+sh.stage.append(sr);
 const GAME = info.slug;
 const SAVE = `save:${GAME}`;
 
@@ -37,8 +45,22 @@ interface Saved {
 
 /** Daily nights spawn at one fixed distance, so every screen size plays the same night. */
 const DAILY_VIEW = 700;
+/**
+ * Half the side of the box Flash Powder clears in the Daily: fixed, so it clears
+ * the same shadows on every screen. About what a phone shows lengthwise and a
+ * laptop shows across.
+ */
+const DAILY_FLASH = 320;
 /** The first day the Daily plays with omens. Earlier dailies keep the old rules, so one board never mixes the two. */
 const NEW_RULES_DAY = "2026-12-14";
+/** The first day the Daily plays with boss attacks, the arena and Flash Powder (rules generation 3). */
+const GEN3_DAY = "2026-12-16";
+
+/** The rules a new run plays by: the Daily by its date, so one day's board never mixes two rule sets. */
+function rulesFor(id: string, date: string): number {
+  if (id !== "daily") return 3;
+  return date < NEW_RULES_DAY ? 1 : date < GEN3_DAY ? 2 : 3;
+}
 
 const meta: Meta = loadMeta();
 let w: World | null = null;
@@ -52,6 +74,9 @@ const keys = new Keys(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space
 const S: Screen = { w: 1, h: 1, dpr: 1, s: 1 };
 let lastKillSound = 0;
 let flash = 0;
+/** Flash Powder's own flash, drawn over the box it clears (fixed in the Daily, so it can be smaller than the screen). */
+let bomb = 0;
+let bombBox: { hw: number; hh: number } | null = null;
 
 // ---- Screen ----
 const loop = new Loop(update, render);
@@ -77,7 +102,7 @@ function begin(m: Mode, keeper: KeeperId, moon: number): void {
   const seed = m.id === "daily" ? dailySeed(GAME) : randomSeed();
   warned = false;
   // The daily is a shared race, so workshop upgrades stay home for it.
-  w = newWorld(m.id as RunMode, keeper, moon, seed, m.id === "daily" ? {} : meta.shop, m.id === "daily" && runDate < NEW_RULES_DAY ? 1 : 2);
+  w = newWorld(m.id as RunMode, keeper, moon, seed, m.id === "daily" ? {} : meta.shop, rulesFor(m.id, runDate));
   clearFx();
   ended = false;
   fitView(w);
@@ -107,7 +132,7 @@ function savedRun(): Saved | null {
   if (!s || !s.w || typeof s.w.t !== "number" || !Array.isArray(s.w.enemies)) return null;
   if (s.w.mode === "daily" && !dailyStillOpen(s.date)) return null;
   // A Daily begun on an old page after the switch would put old-rules scores on the new board.
-  if (s.w.mode === "daily" && s.w.gen === undefined && s.date >= NEW_RULES_DAY) return null;
+  if (s.w.mode === "daily" && (s.w.gen ?? 1) < rulesFor("daily", s.date)) return null;
   return s;
 }
 
@@ -136,7 +161,9 @@ function resume(s: Saved): void {
 }
 
 function fitView(ww: World): void {
-  ww.viewR = ww.mode === "daily" ? DAILY_VIEW : Math.hypot(S.w, S.h) / 2 / S.s;
+  const daily = ww.mode === "daily";
+  ww.viewR = daily ? DAILY_VIEW : Math.hypot(S.w, S.h) / 2 / S.s;
+  ww.view = daily ? { hw: DAILY_FLASH, hh: DAILY_FLASH } : { hw: S.w / 2 / S.s, hh: S.h / 2 / S.s };
 }
 
 // ---- Level-ups ----
@@ -258,11 +285,41 @@ function handle(): void {
         tone(140, 0.12, { type: "sawtooth", vol: 0.05 });
         break;
       case "boss":
+        // The name card is drawn on the canvas (boss-draw.ts), so no toast covers the fight.
+        sr.textContent = w.gen >= 3 ? `Boss: ${ENEMIES[e.k].name}, ${bossTitle(e.k)}. Stay in the ring.` : `Boss: ${ENEMIES[e.k].name}.`;
         kick(10);
         burst(w.x, w.y, "#c44dff", 220);
-        toast(sh, `${ENEMIES[e.k].name} rises`, 2400);
         tone(110, 0.8, { type: "sawtooth", vol: 0.09, to: 70 });
         buzz([60, 40, 60]);
+        break;
+      case "arena":
+        if (e.up) {
+          tone(196, 0.5, { type: "triangle", vol: 0.06, to: 147 });
+          chime(392, 3, 0.04);
+        } else {
+          chime(659, 4, 0.06);
+          burst(w.x, w.y, "#ffd36b", 240);
+        }
+        break;
+      case "enrage":
+        toast(sh, `${ENEMIES[e.k].name} is enraged!`, 1800);
+        kick(9);
+        tone(90, 0.6, { type: "sawtooth", vol: 0.08, to: 140 });
+        buzz([40, 30, 40]);
+        break;
+      case "slam":
+        kick(e.big ? 9 : 3);
+        noise(e.big ? 0.25 : 0.12, e.big ? 0.12 : 0.05, e.big ? 500 : 900);
+        if (e.big) buzz(30);
+        break;
+      case "bomb":
+        bomb = 1;
+        bombBox = w.view ? { ...w.view } : null;
+        kick(12);
+        burst(w.x, w.y, "#ffffff", 320);
+        noise(0.5, 0.16, 1400);
+        chime(880, 3, 0.06);
+        buzz(50);
         break;
       case "bossdown":
         chime(523, 5, 0.09);
@@ -553,6 +610,7 @@ setInterval(() => {
 // ---- Loop ----
 function update(dt: number): void {
   flash = Math.max(0, flash - dt);
+  bomb = Math.max(0, bomb - dt);
   if (!live || !w || panelOpen(sh)) return;
   let [mx, my] = keys.axis();
   if (stick.on) {
@@ -589,7 +647,16 @@ function render(): boolean {
     c.fillStyle = `rgba(255,236,190,${Math.min(0.6, flash * 0.5)})`;
     c.fillRect(0, 0, S.w, S.h);
   }
-  return live || flash > 0;
+  if (bomb > 0) {
+    c.setTransform(S.dpr, 0, 0, S.dpr, 0, 0);
+    c.fillStyle = `rgba(255,248,232,${Math.min(0.65, bomb * 0.55)})`;
+    if (bombBox) {
+      const bw = bombBox.hw * S.s;
+      const bh = bombBox.hh * S.s;
+      c.fillRect(S.w / 2 - bw, S.h / 2 - bh, bw * 2, bh * 2);
+    } else c.fillRect(0, 0, S.w, S.h);
+  }
+  return live || flash > 0 || bomb > 0;
 }
 
 renderPageBoards(GAME, info.modes);

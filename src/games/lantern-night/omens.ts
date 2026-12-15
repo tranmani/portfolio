@@ -70,6 +70,8 @@ export interface OmenState {
 }
 
 export const SHRINE_R = 36;
+/** How far inside the arena ring the keeper is held. */
+const ARENA_PAD = 12;
 export const SHRINE_LIFE = 35;
 /** Seconds of standing in the circle to light a shrine. */
 export const SHRINE_CHARGE = 2.5;
@@ -142,6 +144,9 @@ export function omenTick(w: World, dt: number, h: OmenHooks): void {
     }
   }
 
+  // A boss duel holds the next shrine back, as it does elites and night events:
+  // one placed then could land outside the arena wall, out of reach.
+  if (w.gen >= 3 && w.arena) o.nextShrine += dt;
   // One shrine at a time, close enough to see, far enough to be a choice.
   if (w.t >= o.nextShrine) {
     o.nextShrine += SHRINE_EVERY;
@@ -152,7 +157,11 @@ export function omenTick(w: World, dt: number, h: OmenHooks): void {
       w.ev.push({ t: "shrine" });
     }
   }
+  // A shrine the arena wall shuts out waits, life and charge kept, until the wall falls.
+  // The keeper stays ARENA_PAD inside the ring (bosses.ts stepArena).
+  const ar = w.gen >= 3 ? w.arena : undefined;
   for (const s of o.shrines) {
+    if (ar && Math.hypot(s.x - ar.x, s.y - ar.y) >= ar.r - ARENA_PAD + SHRINE_R) continue;
     s.life -= dt;
     const inside = (w.x - s.x) ** 2 + (w.y - s.y) ** 2 < SHRINE_R * SHRINE_R;
     s.charge = inside ? s.charge + dt / SHRINE_CHARGE : Math.max(0, s.charge - dt / 5);

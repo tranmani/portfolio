@@ -5,6 +5,7 @@ import { KEEPERS, WEAPONS, CHARMS, ENEMIES, FEATS, MOONS, moonMods, MAX_MOON, lv
 import { BONDS, bondPower, relicById } from "./bonds";
 import { keeperArt, url as artUrl } from "./art";
 import { baseScore } from "./sim";
+import { BOSSES, PATTERNS, type PatternId } from "./bosses";
 import type { World } from "./world";
 import { storeMeta, type Meta } from "./meta";
 
@@ -84,6 +85,18 @@ export function workshopPanel(sh: Shell, meta: Meta, back: () => void, keep?: { 
   }
 }
 
+/** A boss's title and its attacks, so a player can learn the fight between runs. */
+function bossLore(k: EnemyKind): HTMLElement {
+  const b = BOSSES[k]!;
+  const names = (ids: readonly PatternId[]) => ids.map((p) => PATTERNS[p].name).join(", ");
+  return h(
+    "span",
+    { class: "ln-lore" },
+    h("i", null, b.title),
+    `. Attacks: ${names(b.p1)}. Below half health it enrages and adds ${names(b.p2)}.`,
+  );
+}
+
 export function codexPanel(sh: Shell, meta: Meta, back: () => void): void {
   const items = (Object.keys(ENEMIES) as EnemyKind[]).map((k) => {
     const d = ENEMIES[k];
@@ -94,6 +107,7 @@ export function codexPanel(sh: Shell, meta: Meta, back: () => void): void {
       artImg(h("img", { alt: "", width: "48", height: "48", loading: "lazy", class: n ? "" : "ln-unseen" }), artUrl(k)),
       h("b", null, n ? d.name : "???"),
       n ? ` ${d.text} Kills: ${n.toLocaleString("en")}.` : " Not encountered yet.",
+      n && BOSSES[k] ? bossLore(k) : null,
     );
   });
   showPanel(sh, {

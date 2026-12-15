@@ -3,6 +3,7 @@ import { BOSS_EVERY, WEAPONS, lv, stats, weaponFinal, type EnemyKind, type Keepe
 import { bondPower, type BondId } from "./bonds";
 import { useRand } from "./spawn";
 import { applyBoon, newOmens, useOmenRand, type Affix, type Boon, type OmenState } from "./omens";
+import type { PatternId } from "./bosses";
 
 /**
  * The night's data: the keeper, the shadows, every weapon and pickup. A World
@@ -52,6 +53,58 @@ export interface Enemy {
   /** An elite's omen mark, and the seconds a treasure moth has left before it flies off. */
   ax?: Affix;
   rich?: number;
+  /** Generation 3 bosses: the attack under way, 2 once enraged, and the last attack used. */
+  atk?: Attack;
+  ph?: number;
+  lp?: PatternId;
+}
+
+/**
+ * A boss attack in progress. s is the stage (0 warning, 1 striking), t the
+ * seconds left in it and m its length; n counts repeats left. a is the aim,
+ * x and y a target (or, for the spiral, its turn direction), c a fire timer.
+ */
+export interface Attack {
+  p: PatternId;
+  s: number;
+  t: number;
+  m: number;
+  n: number;
+  a: number;
+  x: number;
+  y: number;
+  c: number;
+}
+
+/**
+ * A warning on the ground before a boss attack lands: a line (from x, y along
+ * angle a, len long and r wide on each side) or a circle (radius r). It lands
+ * when t reaches 0 and hurts for dmg if the keeper is inside; a beam stays live
+ * for live more seconds. sp, when set, is the shadow that steps out of it.
+ */
+export interface Warn {
+  k: "line" | "circle";
+  x: number;
+  y: number;
+  a: number;
+  len: number;
+  r: number;
+  t: number;
+  max: number;
+  dmg: number;
+  live: number;
+  /** The boss that made it. */
+  src: number;
+  sp?: EnemyKind;
+}
+
+/** The ring of lantern posts around a boss fight. t is its age; b is 1 once the boss has come. */
+export interface Arena {
+  x: number;
+  y: number;
+  r: number;
+  t: number;
+  b: number;
 }
 
 export interface Gem {
@@ -64,7 +117,7 @@ export interface Gem {
 export interface Item {
   x: number;
   y: number;
-  k: "heart" | "chest" | "magnet";
+  k: "heart" | "chest" | "magnet" | "bomb";
   big: boolean;
 }
 
@@ -146,11 +199,15 @@ export type Ev =
   | { t: "relic" }
   | { t: "shrine" }
   | { t: "boon"; id: Boon }
-  | { t: "event"; text: string };
+  | { t: "event"; text: string }
+  | { t: "enrage"; k: EnemyKind }
+  | { t: "slam"; big: boolean }
+  | { t: "arena"; up: boolean; k?: EnemyKind }
+  | { t: "bomb" };
 
 export interface World {
   mode: RunMode;
-  /** Rules generation: 2 adds the omens. Saves and dailies from before them stay at 1. */
+  /** Rules generation: 2 adds the omens, 3 the boss attacks, arena and Flash Powder. Saves and dailies keep the rules they began with. */
   gen: number;
   om: OmenState;
   keeper: KeeperId;
@@ -218,7 +275,12 @@ export interface World {
   codex: Partial<Record<string, number>>;
   /** Half the view's diagonal in world units, set by the screen. */
   viewR: number;
+  /** Half the view's width and height in world units (a fixed box in the Daily). Absent in tests and old saves. */
+  view?: { hw: number; hh: number };
   ev: Ev[];
+  /** Generation 3: boss warnings on the ground, and the arena while one stands. Absent before. */
+  warns?: Warn[];
+  arena?: Arena;
 }
 
 /** The run's random numbers. Each step loads the world's seed into it and stores it back. */

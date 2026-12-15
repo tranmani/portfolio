@@ -20,7 +20,7 @@ export interface NightResult {
   awake: number;
 }
 
-function pick(w: World, list: Offer[]): Offer {
+export function pick(w: World, list: Offer[]): Offer {
   const score = (o: Offer): number => {
     if (o.t === "limit") return 4.5;
     if (o.t === "weapon") return o.level > 1 ? 4 + o.level * 0.1 : 3.5;
@@ -40,7 +40,7 @@ export function takeOffer(w: World, o: Offer): void {
   else w.gold += 500;
 }
 
-function steer(w: World): [number, number] {
+export function steer(w: World): [number, number] {
   // Push away from anything close, weighted by how dangerous it is.
   let ax = 0;
   let ay = 0;
@@ -75,6 +75,42 @@ function steer(w: World): [number, number] {
       ay += (dy / d) * 2;
     }
   }
+  // Step out of a boss's warnings, as a player reads them (the summon circles are harmless).
+  for (const wn of w.warns ?? []) {
+    if (wn.sp) continue;
+    let px: number;
+    let py: number;
+    let room: number;
+    if (wn.k === "circle") {
+      px = w.x - wn.x;
+      py = w.y - wn.y;
+      room = wn.r + 14 - Math.hypot(px, py);
+    } else {
+      const ux = Math.cos(wn.a);
+      const uy = Math.sin(wn.a);
+      const along = (w.x - wn.x) * ux + (w.y - wn.y) * uy;
+      if (along < -14 || along > wn.len + 14) continue;
+      const side = (w.x - wn.x) * -uy + (w.y - wn.y) * ux;
+      px = -uy * (side || 1);
+      py = ux * (side || 1);
+      room = wn.r + 14 - Math.abs(side);
+    }
+    if (room <= 0) continue;
+    const pl = Math.hypot(px, py) || 1;
+    ax += (px / pl) * 3;
+    ay += (py / pl) * 3;
+  }
+  // Inside a boss arena, stay off the ring so the boss cannot pin the keeper there.
+  const ar = w.arena;
+  if (ar) {
+    const dx = ar.x - w.x;
+    const dy = ar.y - w.y;
+    const d = Math.hypot(dx, dy) || 1;
+    if (d > ar.r - 60) {
+      ax += (dx / d) * ((d - (ar.r - 60)) / 30);
+      ay += (dy / d) * ((d - (ar.r - 60)) / 30);
+    }
+  }
   // Pull toward the nearest XP or item.
   let gx = 0;
   let gy = 0;
@@ -103,10 +139,13 @@ function steer(w: World): [number, number] {
   }
   const gl = Math.hypot(gx, gy) || 1;
   // Without anything to chase, walk a wide circle so the crowd trails behind.
-  const ang = Math.atan2(w.y, w.x) + Math.PI / 2;
-  const back = Math.hypot(w.x, w.y) > 300 ? -0.5 : 0;
-  const ox = Math.cos(ang) * 0.4 + (w.x / (Math.hypot(w.x, w.y) || 1)) * back;
-  const oy = Math.sin(ang) * 0.4 + (w.y / (Math.hypot(w.x, w.y) || 1)) * back;
+  // In an arena the circle is around its middle, smaller than the ring.
+  const cx = w.x - (ar?.x ?? 0);
+  const cy = w.y - (ar?.y ?? 0);
+  const ang = Math.atan2(cy, cx) + Math.PI / 2;
+  const back = Math.hypot(cx, cy) > (ar ? 120 : 300) ? -0.5 : 0;
+  const ox = Math.cos(ang) * 0.4 + (cx / (Math.hypot(cx, cy) || 1)) * back;
+  const oy = Math.sin(ang) * 0.4 + (cy / (Math.hypot(cx, cy) || 1)) * back;
   const mx = ax * 3 + (gx / gl) * (gx || gy ? 0.8 : 0) + ox;
   const my = ay * 3 + (gy / gl) * (gx || gy ? 0.8 : 0) + oy;
   const l = Math.hypot(mx, my) || 1;

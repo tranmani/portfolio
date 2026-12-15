@@ -3,6 +3,8 @@ import { ENEMIES, WEAPONS, CHARMS, DAWN, xpNeed, lv, type EnemyKind } from "./co
 import { lightRadius, statsOf, bossAlive, watch, weaponNow, type World } from "./sim";
 import { art, glow, rgb, darkness, DARK, groundPattern, keeperArt, enemyArt, weaponIcon, charmIcon, url } from "./art";
 import { drawOmens, markAura, markLabel, omenHud } from "./omen-draw";
+import { airLift, arenaLamps, bossBarMark, bossHud, drawArena, drawWarns, rageAura } from "./boss-draw";
+import { bossTitle } from "./bosses";
 
 /**
  * Lantern Night on a canvas. The camera follows the keeper; the night is a
@@ -175,6 +177,7 @@ const FLY = rgb("#f4ff7a");
 const ORB = rgb("#c44dff");
 const GOLD = rgb("#ffd36b");
 const GEM_GLOW = GEM_COL.map(rgb);
+const ITEM_GLOW: Partial<Record<string, string>> = { heart: rgb("#ff6b81"), magnet: rgb("#8fe3ff"), bomb: rgb("#fff1c4") };
 
 export function draw(c: CanvasRenderingContext2D, w: World, S: Screen, stick: Stick, alpha: number): void {
   void alpha;
@@ -210,6 +213,8 @@ export function draw(c: CanvasRenderingContext2D, w: World, S: Screen, stick: St
     c.globalCompositeOperation = "source-over";
   }
 
+  drawArena(c, w, k, inView);
+
   // Falling-star warnings
   c.strokeStyle = "rgba(255,179,107,0.85)";
   c.lineWidth = 1.5;
@@ -223,7 +228,9 @@ export function draw(c: CanvasRenderingContext2D, w: World, S: Screen, stick: St
   // Ground shadows first, so no body is drawn under another's shadow.
   for (const e of w.enemies) {
     if (FLIES[e.k] || !inView(e.x, e.y, e.r + 8)) continue;
-    c.drawImage(shadowBlob, e.x - e.r, e.y + e.r * 0.55, e.r * 2, e.r * 0.8);
+    // A leaping boss's shadow shrinks as it rises.
+    const sh = e.boss ? 1 - airLift(e) / 140 : 1;
+    c.drawImage(shadowBlob, e.x - e.r * sh, e.y + e.r * (0.95 - 0.4 * sh), e.r * 2 * sh, e.r * 0.8 * sh);
   }
 
   // Shadows, painted, each breathing on its own beat.
@@ -232,7 +239,8 @@ export function draw(c: CanvasRenderingContext2D, w: World, S: Screen, stick: St
     if (!inView(e.x, e.y, H)) continue;
     const beat = w.t * (e.k === "bat" ? 16 : e.boss ? 3 : 7) + e.id * 1.7;
     const sq = Math.sin(beat) * (e.k === "bat" ? 0.12 : 0.06);
-    const hop = FLIES[e.k] ? Math.sin(beat * 0.5) * e.r * 0.15 : 0;
+    const hop = (FLIES[e.k] ? Math.sin(beat * 0.5) * e.r * 0.15 : 0) - (e.boss ? airLift(e) : 0);
+    if (e.boss) rageAura(c, w, e);
     if (e.elite) {
       c.globalAlpha = 0.75;
       glowAt(c, GOLD, e.x, e.y, e.r * 2);
@@ -343,6 +351,9 @@ export function draw(c: CanvasRenderingContext2D, w: World, S: Screen, stick: St
     c.fillRect(e.x + eo - es / 2, ey - es / 2, es, es);
   }
 
+  drawWarns(c, w);
+  arenaLamps(c, w, inView);
+
   c.globalCompositeOperation = "lighter";
   // Lantern light pulses with the flame.
   c.globalAlpha = 0.55 + Math.sin(w.t * 9) * 0.08;
@@ -381,10 +392,10 @@ export function draw(c: CanvasRenderingContext2D, w: World, S: Screen, stick: St
   for (const it of w.items) {
     if (!inView(it.x, it.y, 16)) continue;
     const b = Math.sin(w.t * 4 + it.x) * 2;
-    const H = it.k === "chest" ? (it.big ? 22 : 16) : 13;
+    const H = it.k === "chest" ? (it.big ? 22 : 16) : it.k === "bomb" ? 15 : 13;
     c.globalCompositeOperation = "lighter";
     c.globalAlpha = 0.5 + Math.sin(w.t * 5) * 0.15;
-    glowAt(c, it.k === "heart" ? rgb("#ff6b81") : it.k === "magnet" ? rgb("#8fe3ff") : GOLD, it.x, it.y, H * 1.1);
+    glowAt(c, ITEM_GLOW[it.k] ?? GOLD, it.x, it.y, it.k === "bomb" ? H * 1.5 : H * 1.1);
     c.globalAlpha = 1;
     c.globalCompositeOperation = "source-over";
     const im = art(url(it.k), H * k);
@@ -496,6 +507,7 @@ export function draw(c: CanvasRenderingContext2D, w: World, S: Screen, stick: St
 
   hud(c, w, S, stick);
   omenHud(c, w, S);
+  bossHud(c, w, S);
 }
 
 function hud(c: CanvasRenderingContext2D, w: World, S: Screen, stick: Stick): void {
@@ -567,7 +579,11 @@ function hud(c: CanvasRenderingContext2D, w: World, S: Screen, stick: Stick): vo
     c.fillStyle = "#fff4e0";
     c.font = "800 10px Nunito, system-ui, sans-serif";
     c.textAlign = "center";
-    c.fillText(ENEMIES[boss.k].name, S.w / 2, by - 7);
+    bossBarMark(c, w, boss, bx, by, bw);
+    c.fillStyle = "#fff4e0";
+    c.font = "800 10px Nunito, system-ui, sans-serif";
+    c.textAlign = "center";
+    c.fillText(w.gen >= 3 ? `${ENEMIES[boss.k].name} · ${bossTitle(boss.k)}` : ENEMIES[boss.k].name, S.w / 2, by - 7);
   }
 
   if (stick.on) {

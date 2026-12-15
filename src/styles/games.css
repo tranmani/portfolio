@@ -814,6 +814,13 @@ html.gx-immersive .gx-stage {
 .ln-mon img.ln-unseen {
   filter: brightness(0) opacity(0.5);
 }
+/* A boss's title and attacks under its entry. */
+.ln-lore {
+  grid-column: 2;
+  margin-top: 0.2rem;
+  font-size: 0.86em;
+  opacity: 0.85;
+}
 /* Deepwell inventory: a tile per item, relic and perk; the ability gets a wide row. */
 .dw-grid {
   margin: 0.3rem 0 0;

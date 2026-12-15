@@ -2,13 +2,13 @@ import { compact } from "../core/canvas";
 import { buildGrid, separate, aliveLife, aliveHp } from "./grid";
 import { moonMods, type WeaponId } from "./content";
 import { activeBonds, bondPower, type BondId } from "./bonds";
-import { spawnTick } from "./spawn";
+import { bossAt, spawnTick } from "./spawn";
 import { flee, omenTick } from "./omens";
 import { K, R, statsOf, type World } from "./world";
 import { HOOKS, hit, hurt } from "./combat";
 import { fire, stepGround, stepRings, stepShots } from "./weapons";
 import { stepPickups } from "./pickups";
-import { bossAct, orb } from "./bosses";
+import { bossAct, bossMove, keepIn, noTouch, orb, stepArena, stepWarns } from "./bosses";
 
 /**
  * The night itself, with no screen: one step moves the keeper, the shadows,
@@ -45,6 +45,9 @@ export function step(w: World, dt: number, mx: number, my: number): void {
   w.inv = Math.max(0, w.inv - dt);
   if (K.st.regen) w.hp = Math.min(K.st.maxHp, w.hp + K.st.regen * dt);
   if (w.hp > K.st.maxHp) w.hp = K.st.maxHp;
+
+  // Generation 3: the boss arena rises, holds the keeper in, and falls.
+  if (w.gen >= 3) stepArena(w, dt, bossAt(w, w.nextBoss)[0]);
 
   spawnTick(w, dt);
   buildGrid(w);
@@ -101,6 +104,8 @@ export function step(w: World, dt: number, mx: number, my: number): void {
         orb(w, e, a, 125);
         if (moonMods(w.moon).doubleSpit) orb(w, e, a + 0.25, 125);
       }
+    } else if (e.boss && w.gen >= 3) {
+      [vx, vy] = bossMove(w, e, dt, d, dx, dy);
     } else {
       vx = (dx / d) * e.spd;
       vy = (dy / d) * e.spd;
@@ -112,8 +117,10 @@ export function step(w: World, dt: number, mx: number, my: number): void {
     e.ky *= 0.86;
     // Keep them from piling into one dot.
     if (!e.boss && e.k !== "bat") separate(w, e);
-    if (d < e.r + 10 && e.dmg > 0) hurt(w, e.dmg, e);
+    else if (e.boss && w.arena) keepIn(w, e);
+    if (d < e.r + 10 && e.dmg > 0 && !noTouch(e)) hurt(w, e.dmg, e);
   }
+  if (w.warns) stepWarns(w, dt);
   omenTick(w, dt, HOOKS);
 
   for (const id of Object.keys(w.weapons) as WeaponId[]) fire(w, id, dt);

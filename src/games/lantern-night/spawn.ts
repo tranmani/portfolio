@@ -51,6 +51,9 @@ export function spawn(w: World, k: EnemyKind, x: number, y: number, elite = fals
   return e;
 }
 
+/** The share of the usual spawn that still comes while a generation-3 boss arena stands. */
+const DUEL_SPAWN = 0.2;
+
 export function edgePoint(w: World, ang?: number): [number, number] {
   const a = ang ?? R.next() * Math.PI * 2;
   const r = w.viewR + 30 + R.next() * 40;
@@ -61,7 +64,14 @@ export function spawnTick(w: World, dt: number): void {
   const mm = moonMods(w.moon);
   const { rate, cap } = spawnRate(diffT(w), w.moon);
   const capN = Math.floor(cap * mm.spawn);
-  w.spawnAcc += dt * rate * mm.spawn;
+  // From generation 3 a boss fight is a duel: while the arena stands the crowd thins
+  // to a trickle, and elites and night events wait until it falls.
+  const duel = w.gen >= 3 && !!w.arena;
+  if (duel) {
+    w.nextElite += dt;
+    w.nextEvent += dt;
+  }
+  w.spawnAcc += dt * rate * mm.spawn * (duel ? DUEL_SPAWN : 1);
   const mix = waveMix(diffT(w));
   while (w.spawnAcc >= 1) {
     w.spawnAcc -= 1;
@@ -97,20 +107,20 @@ export function spawnTick(w: World, dt: number): void {
 
   // Bosses: the Moth Queen at five minutes, the Warden at ten, the Eclipse at fifteen.
   if (w.t >= w.nextBoss) {
+    const [k, scale] = bossAt(w, w.t);
     w.nextBoss += BOSS_EVERY;
-    let k: EnemyKind;
-    let scale = 1;
-    if (w.mode !== "endless" && !w.dawn && w.t < DAWN + 1) {
-      k = BOSS_ORDER[Math.min(2, Math.round(w.t / BOSS_EVERY) - 1)]!;
-    } else {
-      k = BOSS_ORDER[w.bossCount % 3]!;
-      scale = 1 + 0.6 * Math.floor(w.bossCount / 3) + (w.mode === "endless" ? 0.3 : 0.8);
-    }
     w.bossCount++;
-    const [x, y] = edgePoint(w);
+    // From generation 3 the boss steps into the arena raised for it.
+    const [x, y] = w.gen >= 3 && w.arena ? arenaSpot(w) : edgePoint(w);
     spawn(w, k, x, y, false, scale);
     w.ev.push({ t: "boss", k });
   }
+}
+
+/** Which boss comes at clock t, and its health scale: the three in order, then round again stronger. */
+export function bossAt(w: World, t: number): [EnemyKind, number] {
+  if (w.mode !== "endless" && !w.dawn && t < DAWN + 1) return [BOSS_ORDER[Math.min(2, Math.round(t / BOSS_EVERY) - 1)]!, 1];
+  return [BOSS_ORDER[w.bossCount % 3]!, 1 + 0.6 * Math.floor(w.bossCount / 3) + (w.mode === "endless" ? 0.3 : 0.8)];
 }
 
 /** Night events in their order: the old three, with the omen events woven between them. */
@@ -147,3 +157,18 @@ function nightEvent(w: World): void {
   }
 }
 
+/** Where a generation-3 boss steps in: inside the arena, across from the keeper. */
+export function arenaSpot(w: World): [number, number] {
+  const a = w.arena!;
+  let dx = a.x - w.x;
+  let dy = a.y - w.y;
+  let d = Math.hypot(dx, dy);
+  if (d < 20) {
+    const ang = R.next() * Math.PI * 2;
+    dx = Math.cos(ang);
+    dy = Math.sin(ang);
+    d = 1;
+  }
+  a.b = 1;
+  return [a.x + (dx / d) * a.r * 0.6, a.y + (dy / d) * a.r * 0.6];
+}
