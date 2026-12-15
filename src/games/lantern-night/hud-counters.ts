@@ -1,6 +1,6 @@
 import { sprite, roundRect, shortNum } from "../core/canvas";
-import { embersFor, moonScore } from "./content";
-import { baseScore, type World } from "./sim";
+import { runGold } from "./score";
+import type { World } from "./sim";
 import type { Screen } from "./draw";
 
 /**
@@ -63,7 +63,7 @@ let bumpAt = -1;
 
 /** Draws both counters, right aligned at the top of the night. */
 export function counters(c: CanvasRenderingContext2D, w: World, S: Screen, now: number): void {
-  const gold = embersFor(moonScore(baseScore(w), w.moon)) + (w.coins ?? 0);
+  const gold = runGold(w);
   if (lastGold >= 0 && gold > lastGold) bumpAt = now;
   lastGold = gold;
   const bump = bumpAt >= 0 ? Math.max(0, 1 - (now - bumpAt) / 350) : 0;

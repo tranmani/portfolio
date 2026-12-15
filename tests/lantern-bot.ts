@@ -1,6 +1,8 @@
 import { DAWN, offers, type KeeperId, type Offer, lv } from "../src/games/lantern-night/content";
 import { newWorld, statsOf, step, takeRelic, withRng, type World } from "../src/games/lantern-night/sim";
 import { skillReady } from "../src/games/lantern-night/skills";
+import { newShadow } from "../src/games/lantern-night/shadow";
+import { RACE_VIEW, draftBanned, raceView } from "../src/games/lantern-night/world";
 
 /**
  * A plain bot for Lantern Night, used by the tests and by the balance report.
@@ -180,20 +182,42 @@ export function playNight(keeper: KeeperId, moon: number, seed: number, minutes 
   // Survival gets 30s of grace to finish the final boss; Endless trials stop on time.
   const end = w.t + minutes * 60 + (mode === "dusk" && w.t + minutes * 60 >= DAWN ? 30 : 0);
   while (!w.dead && w.t < end && !(mode === "dusk" && w.dawn)) {
+    // Owed picks come first, as in the game, which opens them before the next step.
+    // That covers Endless's opening picks too. A tick that ends the run hands out
+    // nothing, since the loop stops on death or dawn before it gets back here.
+    // Same order as the game: boss relics first, then level-ups.
+    while (w.relicOffer.length) takeRelic(w, w.relicOffer[0]!);
+    while (w.pending > 0) {
+      const list = withRng(w, (r) => offers(r, w.weapons, w.charms, statsOf(w).luck, w.awake, w.limit, draftBanned(w), w.gen));
+      takeOffer(w, pick(w, list));
+      w.pending--;
+    }
     const [mx, my] = steer(w);
     useSkill(w);
     step(w, dt, mx, my);
     w.ev = [];
-    // A tick that ends the run hands out nothing: the game resolves death and dawn first.
-    if (w.dead || (mode === "dusk" && w.dawn)) break;
-    // Same order as the game: boss relics first, then level-ups.
-    while (w.relicOffer.length) takeRelic(w, w.relicOffer[0]!);
-    while (w.pending > 0) {
-      const list = withRng(w, (r) => offers(r, w.weapons, w.charms, statsOf(w).luck, w.awake, w.limit, w.banned ?? [], w.gen));
-      takeOffer(w, pick(w, list));
-      w.pending--;
-    }
   }
   return { t: Math.round(w.t - w.t0), won: w.dawn && !w.dead,
     alive: !w.dead && !w.dawn, level: w.level, kills: w.kills, bonds: w.bonds.length, relics: w.relics.length, awake: w.awake.length, casts: w.sk?.n ?? 0 };
+}
+
+/** A Long Shadow played by the same bot: the damage it deals, and whether it lasted the three minutes. */
+export function playShadow(keeper: KeeperId, seed: number, gen = 7, skillLv = 1): { dmg: number; over: boolean; t: number; awake: number; level: number } {
+  const w = newShadow(keeper, seed, {}, gen, skillLv);
+  // The game fixes a race's reach, so the bot plays at the same one.
+  w.viewR = RACE_VIEW;
+  w.view = raceView();
+  const dt = 1 / 60;
+  while (!w.dead && !w.over) {
+    w.ev = [];
+    while (w.pending > 0) {
+      const list = withRng(w, (r) => offers(r, w.weapons, w.charms, statsOf(w).luck, w.awake, w.limit, draftBanned(w), w.gen));
+      takeOffer(w, pick(w, list));
+      w.pending--;
+    }
+    const [mx, my] = steer(w);
+    useSkill(w);
+    step(w, dt, mx, my);
+  }
+  return { dmg: Math.floor(w.dmg ?? 0), over: !!w.over, t: Math.round(w.t), awake: w.awake.length, level: w.level };
 }

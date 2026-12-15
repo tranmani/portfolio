@@ -8,6 +8,8 @@ export interface Meta {
   dawns: Partial<Record<KeeperId, number>>;
   feats: string[];
   codex: Partial<Record<string, number>>;
+  /** Bosses met that no run could kill (the Long Shadow's Eclipse), so the Bestiary still opens their entry. */
+  met: string[];
   bestTime: number;
   /** Embers to spend in the Lantern Workshop, and the ranks already bought. */
   embers: number;
@@ -30,6 +32,7 @@ export function loadMeta(): Meta {
     dawns: m.dawns ?? {},
     feats: Array.isArray(m.feats) ? m.feats : [],
     codex: m.codex ?? {},
+    met: Array.isArray(m.met) ? m.met.filter((k): k is string => typeof k === "string") : [],
     bestTime: m.bestTime ?? 0,
     embers: typeof m.embers === "number" && m.embers >= 0 ? Math.floor(m.embers) : 0,
     shop: m.shop && typeof m.shop === "object" ? m.shop : {},
@@ -72,7 +75,7 @@ export function unlockFeats(meta: Meta, w: World): string[] {
   give("full", Object.keys(w.weapons).length >= 5 && Object.keys(w.charms).length >= 5);
   give("endless30", w.mode === "endless" && w.t - w.t0 >= 1800);
   give("nowind", w.dawn && !w.windUsed && !w.lampUsed);
-  give("untouched", w.mode !== "endless" && w.t >= 180 && (w.firstHurt < 0 || w.firstHurt >= 180));
+  give("untouched", (w.mode === "dusk" || w.mode === "daily" || w.mode === "shadow") && w.t >= 180 && (w.firstHurt < 0 || w.firstHurt >= 180));
   give("lvl50", w.level >= 50);
   give("chests", w.chests >= 8);
   give("shrines", (w.om?.lit ?? 0) >= 3);

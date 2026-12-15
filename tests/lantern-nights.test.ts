@@ -480,6 +480,12 @@ describe("Lantern Night meta", () => {
       raw({ dawns: { bram: 1 } });
       storeMeta(loadMeta());
       expect(loadMeta().night1).toBe(true);
+      // Bosses met but never killed (the Long Shadow's Eclipse) keep only names.
+      expect(loadMeta().met).toEqual([]);
+      raw({ met: ["eclipse", 3, null] });
+      expect(loadMeta().met).toEqual(["eclipse"]);
+      raw({ met: "eclipse" });
+      expect(loadMeta().met).toEqual([]);
     } finally {
       g.localStorage = had;
     }

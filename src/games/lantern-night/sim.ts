@@ -17,6 +17,7 @@ import { FLIES } from "./enemies";
 import { nightDef } from "./nights";
 import { COURT, entry, hold as stay, shapeOf } from "./shape";
 import { formMove } from "./formations";
+import { shadowTick } from "./shadow";
 
 /** The keeper's body, for the map's edges and pillars. */
 const KEEPER_R = 14;
@@ -32,7 +33,7 @@ export { hit, watch } from "./combat";
 export { openChest, takeRelic } from "./pickups";
 
 export function step(w: World, dt: number, mx: number, my: number): void {
-  if (w.dead) return;
+  if (w.dead || w.over) return;
   R.s = w.rs;
   K.st = statsOf(w);
   const on = activeBonds(w.weapons, w.awake) as BondId[];
@@ -44,6 +45,11 @@ export function step(w: World, dt: number, mx: number, my: number): void {
   w.bonds = on;
   w.reso = Math.max(0, w.reso - dt);
   w.t += dt;
+  // Long Shadow: the draft's clock, the shed chests, and the end of the three minutes.
+  if (w.mode === "shadow" && shadowTick(w)) {
+    w.rs = R.s;
+    return;
+  }
 
   // Keeper
   const sp = 105 * K.st.speed;
@@ -68,7 +74,7 @@ export function step(w: World, dt: number, mx: number, my: number): void {
   // the stone, and inside the ring last of all.
   if (shape !== "open" && w.arena) for (let i = 0; i < 4 && stay(w, w, KEEPER_R) && ringHold(w); i++);
 
-  spawnTick(w, dt);
+  if (w.mode !== "shadow") spawnTick(w, dt);
   buildGrid(w);
   if (w.sk) actSkill(w);
 

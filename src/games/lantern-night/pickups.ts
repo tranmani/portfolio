@@ -68,10 +68,12 @@ export function openChest(w: World, big: boolean): void {
   }
   const n = g4 ? chestSize(big, luck) - prizes.length : big ? 3 : R.chance(0.15 * luck) ? 3 : 1;
   const names: string[] = [];
+  // Long Shadow has no XP or coins, so a chest never spends a slot on Moth Lure past rank 1.
+  const skip = w.mode === "shadow" ? ["moth"] : [];
   for (let i = 0; i < n; i++) {
     const opts: [string, "w" | "c"][] = [];
     for (const x of WEAPONS) if (lv(w.weapons, x.id) > 0 && lv(w.weapons, x.id) < WEAPON_MAX) opts.push([x.id, "w"]);
-    for (const x of CHARMS) if (lv(w.charms, x.id) > 0 && lv(w.charms, x.id) < x.max) opts.push([x.id, "c"]);
+    for (const x of CHARMS) if (lv(w.charms, x.id) > 0 && lv(w.charms, x.id) < x.max && !skip.includes(x.id)) opts.push([x.id, "c"]);
     if (!opts.length) break;
     const [id, t] = opts[Math.floor(R.next() * opts.length)]!;
     if (t === "w") {
@@ -86,7 +88,14 @@ export function openChest(w: World, big: boolean): void {
     }
   }
   let text: string;
-  if (!prizes.length) {
+  // Long Shadow scores only the damage dealt, so a chest there never pays score:
+  // a slot with nothing left to rank up heals instead.
+  const score = w.mode !== "shadow";
+  if (!prizes.length && !score) {
+    w.hp = statsOf(w).maxHp;
+    prizes.push({ k: "heal" });
+    text = "Chest: full HP";
+  } else if (!prizes.length) {
     // Generation 4 pays every slot of a maxed build too (never less than before),
     // so taking the last rank before a boss chest never costs score.
     const v = g4 ? Math.max(800, 400 * n) : 800;
@@ -97,9 +106,13 @@ export function openChest(w: World, big: boolean): void {
   } else {
     // A pack with nothing left to rank up still pays for every slot.
     const empty = n - names.length;
-    if (g4 && empty > 0) {
+    if (g4 && empty > 0 && score) {
       w.gold += 400 * empty;
       prizes.push({ k: "gold", v: 400 * empty });
+    } else if (g4 && empty > 0) {
+      // Healed to the cap after this chest's own ranks, Warm Heart included.
+      w.hp = statsOf(w).maxHp;
+      prizes.push({ k: "heal" });
     }
     text = `Chest: ${[...prizes.flatMap((p) => (p.k === "awake" ? [`${weaponById(p.id).awake} evolved`] : [])), ...names].join(", ")}${names.length ? " up" : ""}`;
   }

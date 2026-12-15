@@ -26,7 +26,9 @@ export function hit(w: World, e: Enemy, dmg: number, knock = 0, fromX = w.x, fro
   if (e.ax === "warded") dmg *= 0.55;
   const crit = canCrit && R.chance(K.st.crit);
   if (crit) dmg *= K.st.critDmg;
-  e.hp -= dmg;
+  // Long Shadow: the boss cannot fall, and what it takes is the score.
+  if (e.boss && w.dmg !== undefined) w.dmg += dmg;
+  else e.hp -= dmg;
   watch.hit?.(e.x, e.y - e.r, dmg, e.boss || e.elite || crit, crit);
   e.flash = 0.08;
   if (knock > 0 && !e.boss) {
@@ -49,10 +51,12 @@ export function kill(w: World, e: Enemy): void {
   fx(w, e.x, e.y, e.boss ? 40 : e.elite ? 14 : 5, e.elite ? "#ffd36b" : "#b8b0ff", e.boss ? 200 : 90);
   // A flyer can die over the river or beyond the court wall; what it drops lands where the keeper can reach.
   const [gx, gy] = onGround(w, e.x, e.y);
-  dropGem(w, gx, gy, e.xp);
+  // Long Shadow has no XP: its build comes from the draft.
+  if (w.mode !== "shadow") dropGem(w, gx, gy, e.xp);
   if (e.elite) w.items.push({ x: gx, y: gy, k: "chest", big: false });
   else if (!e.boss && R.chance(0.004 * st.luck * moonMods(w.moon).heart)) w.items.push({ x: gx, y: gy, k: "heart", big: false });
-  else if (!e.boss && R.chance(0.0015 * st.luck)) w.items.push({ x: gx, y: gy, k: "magnet", big: false });
+  // A magnet only gathers XP, which Long Shadow does not have.
+  else if (!e.boss && w.mode !== "shadow" && R.chance(0.0015 * st.luck)) w.items.push({ x: gx, y: gy, k: "magnet", big: false });
   else if (!e.boss && w.gen >= 3 && R.chance(0.0008 * st.luck)) w.items.push({ x: gx, y: gy, k: "bomb", big: false });
   // Generation 7: elites and bosses also drop ember coins.
   if (w.coins !== undefined && (e.elite || e.boss)) killCoins(w, gx, gy, e.elite, e.boss);

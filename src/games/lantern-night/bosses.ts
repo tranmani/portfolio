@@ -178,12 +178,7 @@ export function bossMove(w: World, e: Enemy, dt: number, d: number, dx: number, 
   const def = BOSSES[e.k];
   if (!def) return [(dx / d) * e.spd, (dy / d) * e.spd];
   const mad = e.ph === 2;
-  if (!mad && e.hp < e.max * 0.5) {
-    e.ph = 2;
-    w.ev.push({ t: "enrage", k: e.k });
-    fx(w, e.x, e.y, 30, "#ff6b6b", 220, 4);
-    if (!e.atk) e.t = Math.min(e.t, 0.6);
-  }
+  if (!mad && e.hp < e.max * 0.5) enrage(w, e);
   const fast = mad ? 1.15 : 1;
   if (!e.atk) {
     e.t -= dt;
@@ -191,6 +186,14 @@ export function bossMove(w: World, e: Enemy, dt: number, d: number, dx: number, 
     begin(w, e, def, Math.atan2(dy, dx));
   }
   return act(w, e, def, dt, d, dx, dy);
+}
+
+/** A boss turns to its second set of attacks: at half health, or halfway through a Long Shadow. */
+export function enrage(w: World, e: Enemy): void {
+  e.ph = 2;
+  w.ev.push({ t: "enrage", k: e.k });
+  fx(w, e.x, e.y, 30, "#ff6b6b", 220, 4);
+  if (!e.atk) e.t = Math.min(e.t, 0.6);
 }
 
 function pick(e: Enemy, def: BossDef): PatternId {

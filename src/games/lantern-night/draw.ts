@@ -9,6 +9,7 @@ import { counters } from "./hud-counters";
 import { rootMark, skillOver, skillUnder } from "./skill-draw";
 import { FLIES } from "./enemies";
 import { finalBoss, nightDef } from "./nights";
+import { SHADOW_TIME, shadowDraftFill } from "./shadow";
 import { POOL, drawBeams, drawCoin, drawProps, drawSeals, drawZaps, poolRim, propArrows, propBeacons } from "./arsenal-draw";
 import { behindPillar, drawFloor, drawPillar, pillarBase, pillarShadow, pillarsInView } from "./map-draw";
 
@@ -595,7 +596,10 @@ function hud(c: CanvasRenderingContext2D, w: World, S: Screen, stick: Stick): vo
   c.fillStyle = "rgba(10,8,26,0.75)";
   c.fillRect(0, 0, S.w, 8);
   c.fillStyle = "#8fe3ff";
-  c.fillRect(0, 0, S.w * Math.min(1, w.xp / need), 8);
+  // Long Shadow has no XP: the bar fills toward the next draft pick instead.
+  const shadow = w.mode === "shadow";
+  if (shadow) c.fillStyle = "#ffd36b";
+  c.fillRect(0, 0, S.w * Math.min(1, shadow ? shadowDraftFill(w) : w.xp / need), 8);
 
   c.textBaseline = "middle";
   c.fillStyle = "#fff4e0";
@@ -606,9 +610,18 @@ function hud(c: CanvasRenderingContext2D, w: World, S: Screen, stick: Stick): vo
   c.fillStyle = "#fff4e0";
   c.textAlign = "center";
   c.font = "700 20px Fraunces, Georgia, serif";
-  const t = Math.floor(w.t);
+  // Long Shadow counts down its three minutes.
+  const t = shadow ? Math.ceil(SHADOW_TIME - w.t) : Math.floor(w.t);
   c.fillText(`${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`, S.w / 2, 24);
-  if (w.mode !== "endless" && !w.dawn) {
+  if (shadow) {
+    c.font = "800 11px Nunito, system-ui, sans-serif";
+    c.fillStyle = "#ffd77a";
+    // Under the clock when it clears the weapon row; on a narrow screen it sits above the boss bar instead.
+    const label = `${Math.floor(w.dmg ?? 0).toLocaleString("en")} damage`;
+    const packEnd = 10 + 24 * WEAPONS.filter((x) => lv(w.weapons, x.id) > 0).length;
+    const clear = S.w / 2 - c.measureText(label).width / 2 > packEnd + 6;
+    c.fillText(label, S.w / 2, clear ? 41 : S.h - 52);
+  } else if (w.mode !== "endless" && !w.dawn) {
     c.font = "700 10px Nunito, system-ui, sans-serif";
     c.fillStyle = "rgba(255,244,224,0.7)";
     c.fillText(t < DAWN ? `final boss in ${Math.ceil((DAWN - t) / 60)} min` : `kill the ${ENEMIES[finalBoss(w.night)].name.replace(/^The /, "")}`, S.w / 2, 40);
@@ -644,12 +657,14 @@ function hud(c: CanvasRenderingContext2D, w: World, S: Screen, stick: Stick): vo
     c.fillStyle = "rgba(10,8,26,0.8)";
     roundRect(c, bx - 4, by - 16, bw + 8, 26, 6);
     c.fill();
+    // A boss that cannot fall shows the time left instead of its health; it enrages at the halfway mark all the same.
+    const fill = shadow ? 1 - w.t / SHADOW_TIME : boss.hp / boss.max;
     c.fillStyle = "#c44dff";
-    c.fillRect(bx, by, bw * Math.max(0, boss.hp / boss.max), 6);
+    c.fillRect(bx, by, bw * Math.max(0, fill), 6);
     c.fillStyle = "#fff4e0";
     c.font = "800 10px Nunito, system-ui, sans-serif";
     c.textAlign = "center";
-    bossBarMark(c, w, boss, bx, by, bw);
+    bossBarMark(c, w, boss, bx, by, bw, fill);
     c.fillStyle = "#fff4e0";
     c.font = "800 10px Nunito, system-ui, sans-serif";
     c.textAlign = "center";

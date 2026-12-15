@@ -564,7 +564,7 @@ export interface Feat {
 }
 
 export const FEATS: Feat[] = [
-  { id: "dawn", name: "First light", text: "Win a run." },
+  { id: "dawn", name: "First light", text: "Survive a night to dawn." },
   { id: "allkeepers", name: "Whole household", text: "Win with all five heroes." },
   { id: "moon5", name: "Half moon", text: "Win on Difficulty 5." },
   { id: "moon10", name: "Full moon", text: "Win on Difficulty 10." },

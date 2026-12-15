@@ -180,6 +180,20 @@ Status:
   - Balance bot results, gen 6 against gen 7 over 15 minutes of dusk:
     - Moon 0, 6 seeds per keeper: 30/30 wins for gen 6, 27/30 for gen 7.
     - Moon 3, 4 seeds per keeper: 19/20 for gen 6, 19/20 for gen 7.
+- Phase 6 shipped: the Long Shadow mode, id `shadow`, on the newest rules (generation 7).
+  - Three minutes in the boss ring against the Eclipse, which cannot fall. The score is the damage dealt to it.
+  - The build comes from a draft on a fixed clock instead of XP: five picks before the fight, then one every 8 seconds, 27 in all. The top bar fills toward the next pick, and the pick panel reads "Pick n of 27".
+  - The Eclipse sheds a big chest at 1:00 and 2:00, across the ring from the keeper, and enrages at 1:30. Its touch is 16, scaled for a fresh keeper; all its attacks scale from that.
+  - A shed chest off the screen gets a gold edge arrow. The Bestiary opens the Eclipse's entry once met (`meta.met`), since it cannot be killed here. Moth Lure is offered only at rank 1 (`draftBanned`), and chests skip it.
+  - There is no crowd, no props and no coins, and the boss's shades drop no XP. Shrines wait while the ring stands.
+  - The difficulty is fixed at moon 3, so the board holds comparable runs. Workshop upgrades and skill levels count.
+  - The HUD counts down the three minutes with the damage under it. The boss bar shows the time left, with the enrage mark at the middle.
+  - The end screen shows the damage, the damage per second, the time, the picks and the gold. Gold is one per 800 damage.
+  - Like the Daily, the mode plays at one fixed reach (`RACE_VIEW` in `world.ts`), so aim and Flash Powder never depend on the screen size.
+  - Score and gold come from one place (`score.ts`), so the HUD gold counter, the pause screen and the results always agree. A chest or level-up never offers score here: a chest slot with nothing to rank up heals instead, and the "+500 score" pick is left out.
+  - The opening draft opens before the first step, and the intro toast waits until it closes.
+  - Balance bot results (`tests/lantern-shadow-balance.ts`), 20 seeds per keeper at skill level 1, at the fixed reach: damage from about 7,000 to 72,000, about 24,000 on average; 95 of 100 runs last the three minutes (Wren, the frailest, 17 of 20). A keeper that stands still falls in about 10 seconds.
+  - Open: the scores Worker must be redeployed to accept the `shadow` board, as for `dusk2` and `dusk3`. Until then the game keeps its device board.
 
 | Phase | Contents | Why this order |
 |---|---|---|

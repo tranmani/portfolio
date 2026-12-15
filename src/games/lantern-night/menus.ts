@@ -1,14 +1,15 @@
 import { artImg, shortNum } from "../core/canvas";
 import { chime } from "../core/audio";
 import { showPanel, toast, h, type Action, type Mode, type Shell } from "../core/ui";
-import { KEEPERS, WEAPONS, CHARMS, ENEMIES, FEATS, MOONS, moonMods, MAX_MOON, lv, moonScore, weaponById, WORKS, workCost, type KeeperId, type EnemyKind } from "./content";
+import { KEEPERS, WEAPONS, CHARMS, ENEMIES, FEATS, MOONS, moonMods, MAX_MOON, lv, weaponById, WORKS, workCost, type KeeperId, type EnemyKind } from "./content";
 import { BONDS, bondPower, relicById } from "./bonds";
 import { keeperArt, loadNightArt, url as artUrl } from "./art";
 import { NIGHTS, bossWhen, toughText, finalBoss, mileKey, mileList, nightArt, nightMode, nightOfMode, nightsOpen } from "./nights";
-import { baseScore } from "./sim";
+import { runScore } from "./score";
 import { BOSSES, PATTERNS, type PatternId } from "./bosses";
 import type { World } from "./world";
 import { storeMeta, type Meta } from "./meta";
+import { SHADOW_GOLD_PER, SHADOW_MOON } from "./shadow";
 import { SKILL_MAX, skillCd, skillLevel, skillOf, winsToNext } from "./skill-data";
 
 /**
@@ -62,24 +63,25 @@ export function keeperPanel(sh: Shell, meta: Meta, m: Mode, begin: Begin, back: 
   const actions: Action[] = KEEPERS.map((k, i) => {
     const d = meta.dawns[k.id] ?? 0;
     return {
-      label: `${k.name}, ${k.title}${d ? ` · ${d} ${d === 1 ? "win" : "wins"}` : ""}`,
+      label: `${k.name}, ${k.title}${d ? ` · ${d} ${d === 1 ? "dawn" : "dawns"}` : ""}`,
       sub: `Starts with ${weaponById(k.start).name}. ${k.perk} ${skillLine(k.id, d, m.id === "daily")}`,
       icon: keeperArt(k.id),
       primary: i === 0,
-      onClick: () => (meta.moon > 0 ? moonPanel(sh, meta, m, k.id, begin, back) : begin(m, k.id, 0)),
+      // Long Shadow plays at one fixed difficulty, so its board holds comparable runs.
+      onClick: () => (m.id === "shadow" ? begin(m, k.id, SHADOW_MOON) : meta.moon > 0 ? moonPanel(sh, meta, m, k.id, begin, back) : begin(m, k.id, 0)),
     };
   });
   actions.push({ label: "Back", onClick: back });
   showPanel(sh, { kicker: m.label, title: "Choose your hero", actions });
 }
 
-/** The hero list's line on a keeper's skill: what it does and how wins raise it. */
+/** The hero list's line on a keeper's skill: what it does and how dawns raise it. */
 function skillLine(k: KeeperId, wins: number, daily: boolean): string {
   const sk = skillOf(k);
   if (daily) return `Skill: ${sk.name}, ${sk.short} (level 1 in the Daily).`;
   const l = skillLevel(wins);
   const next = winsToNext(wins);
-  const more = l >= SKILL_MAX ? "max level" : `${next} more ${next === 1 ? "win" : "wins"} for level ${l + 1}`;
+  const more = l >= SKILL_MAX ? "max level" : `${next} more ${next === 1 ? "dawn" : "dawns"} for level ${l + 1}`;
   return `Skill: ${sk.name} level ${l}, ${sk.short} (${more}).`;
 }
 
@@ -129,7 +131,7 @@ export function workshopPanel(sh: Shell, meta: Meta, back: () => void, keep?: { 
   showPanel(sh, {
     kicker: `${meta.embers} gold`,
     title: "Upgrades",
-    body: [h("p", { class: "gx-blurb" }, "Every run pays 1 gold per 200 score, plus the coins you pick up. Upgrades are permanent. The Daily run ignores them so the leaderboard stays fair.")],
+    body: [h("p", { class: "gx-blurb" }, `Every run pays 1 gold per 200 score, plus the coins you pick up. Long Shadow pays 1 gold per ${SHADOW_GOLD_PER} damage. Upgrades are permanent. The Daily run ignores them so the leaderboard stays fair.`)],
     actions,
   });
   if (keep) {
@@ -154,13 +156,15 @@ export function codexPanel(sh: Shell, meta: Meta, back: () => void): void {
   const items = (Object.keys(ENEMIES) as EnemyKind[]).map((k) => {
     const d = ENEMIES[k];
     const n = meta.codex[k] ?? 0;
+    // A boss met but never killed (the Long Shadow's Eclipse) still opens its entry.
+    const seen = n > 0 || meta.met.includes(k);
     return h(
       "li",
-      { class: n ? "ln-done ln-mon" : "ln-mon" },
-      artImg(h("img", { alt: "", width: "48", height: "48", loading: "lazy", class: n ? "" : "ln-unseen" }), artUrl(k)),
-      h("b", null, n ? d.name : "???"),
-      n ? ` ${bossWhen(k) ? `${bossWhen(k)} ` : ""}${d.text} Kills: ${n.toLocaleString("en")}.` : " Not encountered yet.",
-      n && BOSSES[k] ? bossLore(k) : null,
+      { class: seen ? "ln-done ln-mon" : "ln-mon" },
+      artImg(h("img", { alt: "", width: "48", height: "48", loading: "lazy", class: seen ? "" : "ln-unseen" }), artUrl(k)),
+      h("b", null, seen ? d.name : "???"),
+      seen ? ` ${bossWhen(k) ? `${bossWhen(k)} ` : ""}${d.text} Kills: ${n.toLocaleString("en")}.` : " Not encountered yet.",
+      seen && BOSSES[k] ? bossLore(k) : null,
     );
   });
   showPanel(sh, {
@@ -188,7 +192,7 @@ export function featsPanel(sh: Shell, meta: Meta, back: () => void): void {
         h("dd", null, `${Math.floor(t / 60)} min ${t % 60} s`),
         h("dt", null, "Difficulty unlocked"),
         h("dd", null, `${meta.moon} of ${MAX_MOON}`),
-        h("dt", null, "Wins"),
+        h("dt", null, "Dawns"),
         h("dd", null, KEEPERS.map((k) => `${k.name} ${meta.dawns[k.id] ?? 0}`).join(" · ")),
       ),
       h("ul", { class: "ln-list" }, ...items),
@@ -214,7 +218,7 @@ export function buildPanel(sh: Shell, ww: World, back: () => void): void {
     ...ww.relics.map((id) => h("li", { class: "ln-done" }, h("b", null, `Relic: ${relicById(id).name}`), ` ${relicById(id).text}`)),
   ];
   showPanel(sh, {
-    kicker: `Level ${ww.level} · ${shortNum(moonScore(baseScore(ww), ww.moon))} points`,
+    kicker: `Level ${ww.level} · ${shortNum(runScore(ww))} ${ww.mode === "shadow" ? "damage" : "points"}`,
     title: "Inventory",
     body: [h("ul", { class: "ln-list" }, ...items)],
     actions: [{ label: "Back", primary: true, onClick: back }],

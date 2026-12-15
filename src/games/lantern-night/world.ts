@@ -17,7 +17,7 @@ import type { Formation } from "./formations";
  * and the stats and bond powers worked out once at the start of each step.
  */
 
-export type RunMode = "dusk" | "daily" | "endless";
+export type RunMode = "dusk" | "daily" | "endless" | "shadow";
 
 /** Endless opens two minutes into the night, with a head start of three upgrades. */
 export const ENDLESS_START = 120;
@@ -235,6 +235,7 @@ export type Ev =
   | { t: "bossdown"; k: EnemyKind }
   | { t: "dawn" }
   | { t: "dead" }
+  | { t: "timeup" }
   | { t: "wind" }
   | { t: "heart" }
   | { t: "chest"; text: string; big: boolean; prizes: Prize[] }
@@ -364,6 +365,15 @@ export interface World {
   beams?: Beam[];
   zaps?: Zap[];
   seal?: { a: number; cd: number[] };
+  /**
+   * Long Shadow (shadow.ts): damage dealt to the boss that cannot fall, the
+   * clock of the next draft pick, how many chests it has shed, and true once
+   * the three minutes are up. Absent in every other mode.
+   */
+  dmg?: number;
+  draft?: number;
+  shed?: number;
+  over?: boolean;
 }
 
 /** The run's random numbers. Each step loads the world's seed into it and stores it back. */
@@ -442,7 +452,8 @@ export function newWorld(mode: RunMode, keeper: KeeperId, moon: number, seed: nu
     ev: [],
     ...(gen >= 4 ? { banish: BANISHES, banned: [] } : {}),
     ...(gen >= 5 ? { sk: newSkill(keeper, skillLv) } : {}),
-    ...(gen >= ARSENAL_GEN ? { props: [], nextProp: (mode === "endless" ? ENDLESS_START : 0) + PROP_FIRST, coins: 0 } : {}),
+    // Long Shadow has no props or ember coins: its ring is the whole night.
+    ...(gen >= ARSENAL_GEN && mode !== "shadow" ? { props: [], nextProp: (mode === "endless" ? ENDLESS_START : 0) + PROP_FIRST, coins: 0 } : {}),
   };
 }
 
@@ -490,15 +501,19 @@ export function bossAlive(w: World): Enemy | null {
  * waves and its shots stay, with the enemies they have already hit, because
  * the player paid a full cooldown for them and a reload must not cancel them.
  * Moonbeams and Moon Pools stay for the same reason: their weapon's cooldown
- * is already running. Lightning bolts are only a picture and go.
+ * is already running. Lightning bolts are only a picture and go (except in Long Shadow,
+ * where a Falling Star still on its way keeps its damage).
  */
 export function snapshot(w: World): World {
+  // Long Shadow is a ranked damage race, so a reload keeps everything in flight
+  // (the Eclipse's orbs too) and plays on exactly as if it had never stopped.
+  const all = w.mode === "shadow";
   return {
     ...w,
-    shots: w.shots.filter((s) => s.skill),
-    rings: w.rings.filter((r) => r.k === "skill" && r.dmg > 0),
-    patches: w.patches.filter((p) => p.pl),
-    strikes: [],
+    shots: all ? w.shots : w.shots.filter((s) => s.skill),
+    rings: all ? w.rings : w.rings.filter((r) => r.k === "skill" && r.dmg > 0),
+    patches: all ? w.patches : w.patches.filter((p) => p.pl),
+    strikes: all ? w.strikes : [],
     fx: [],
     ev: [],
     ...(w.zaps ? { zaps: [] } : {}),
@@ -516,4 +531,31 @@ export function fx(w: World, x: number, y: number, n: number, color: string, spe
     w.fx.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0.35 + r.next() * 0.35, color, size });
   }
   if (w.vs !== undefined) w.vs = VR.s;
+}
+
+/**
+ * Ranked races (the Daily and Long Shadow) play at one fixed reach, so aim,
+ * spawns and Flash Powder never depend on the screen size.
+ */
+export const RACE_VIEW = 700;
+/**
+ * Half the side of the box Flash Powder clears in a race: fixed, so it clears
+ * the same shadows on every screen. About what a phone shows lengthwise and a
+ * laptop shows across.
+ */
+export const RACE_FLASH = 320;
+
+/** The fixed Flash Powder box of a race. */
+export function raceView(): { hw: number; hh: number } {
+  return { hw: RACE_FLASH, hh: RACE_FLASH };
+}
+
+/**
+ * The choices a run's drafts leave out: the player's banishes and, in Long
+ * Shadow, Moth Lure past rank 1. That mode has no XP or coins to pull in, so
+ * only the first rank counts there, as the evolution that pairs with it.
+ */
+export function draftBanned(w: World): readonly string[] {
+  const b = w.banned ?? [];
+  return w.mode === "shadow" && lv(w.charms, "moth") > 0 ? [...b, "moth"] : b;
 }

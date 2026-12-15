@@ -7,12 +7,12 @@ import { tone, chime, noise } from "../core/audio";
 import { best } from "../core/scores";
 import { pointer, Keys } from "../core/input";
 import { shell, boot, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, renderPageBoards, toast, focusStage, h, runStart, track, type Action, type Mode } from "../core/ui";
-import { KEEPERS, WEAPONS, CHARMS, ENEMIES, FEATS, MAX_MOON, lv, offers, offerFor, offerKey, offerName, offerText, moonScore, embersFor, type KeeperId, type Offer } from "./content";
-import { newWorld, step, takeRelic, withRng, snapshot, statsOf, baseScore, type World, type RunMode } from "./sim";
+import { KEEPERS, WEAPONS, CHARMS, ENEMIES, FEATS, MAX_MOON, lv, offers, offerFor, offerKey, offerName, offerText, type KeeperId, type Offer } from "./content";
+import { newWorld, step, takeRelic, withRng, snapshot, statsOf, type World, type RunMode } from "./sim";
 import { draw, kick, burst, clearFx, type Screen, type Stick } from "./draw";
 import { loadArt, loadNightArt, weaponIcon, awakeIcon, charmIcon, relicIcon, url as artUrl } from "./art";
 import { chestReveal, prizeText, reduced } from "./chest-reveal";
-import type { Ev } from "./world";
+import { RACE_VIEW, draftBanned, raceView, type Ev } from "./world";
 import { BONDS, RELICS, LIMIT_MAX, relicById } from "./bonds";
 import { BOONS, BOON_TIME } from "./omens";
 import { bossTitle } from "./bosses";
@@ -23,6 +23,8 @@ import { NIGHTS, mileKey, milestones, nightArt, nightDef, nightMode, nightOfMode
 import { skillButton } from "./skill-button";
 import { skillReady } from "./skills";
 import { SKILLS, skillLevel } from "./skill-data";
+import { SHADOW_BOSS, SHADOW_EVERY, SHADOW_PICKS, SHADOW_TIME, newShadow } from "./shadow";
+import { runGold, runScore } from "./score";
 
 /**
  * Lantern Night: walk, and your lantern's weapons fight on their own. Every
@@ -53,14 +55,6 @@ interface Saved {
 
 type ChestEv = Extract<Ev, { t: "chest" }>;
 
-/** Daily nights spawn at one fixed distance, so every screen size plays the same night. */
-const DAILY_VIEW = 700;
-/**
- * Half the side of the box Flash Powder clears in the Daily: fixed, so it clears
- * the same shadows on every screen. About what a phone shows lengthwise and a
- * laptop shows across.
- */
-const DAILY_FLASH = 320;
 /** The first day the Daily plays with omens. Earlier dailies keep the old rules, so one board never mixes the two. */
 const NEW_RULES_DAY = "2026-12-14";
 /** The first day the Daily plays with boss attacks, the arena and Flash Powder (rules generation 3). */
@@ -152,7 +146,8 @@ function begin(m: Mode, keeper: KeeperId, moon: number): void {
   // Survival modes carry their Night in the id (dusk, dusk2, ...); all of them run as "dusk".
   const night = daily ? dailyDraw(gen).night : nightOfMode(m.id) || 1;
   const run: RunMode = nightOfMode(m.id) ? "dusk" : (m.id as RunMode);
-  w = newWorld(run, keeper, moon, seed, daily ? {} : meta.shop, gen, daily ? 1 : skillLevel(meta.dawns[keeper] ?? 0), night);
+  const skill = daily ? 1 : skillLevel(meta.dawns[keeper] ?? 0);
+  w = run === "shadow" ? newShadow(keeper, seed, meta.shop, gen, skill) : newWorld(run, keeper, moon, seed, daily ? {} : meta.shop, gen, skill, night);
   if (night > 1) void loadNightArt(nightArt(night));
   clearFx();
   ended = false;
@@ -160,8 +155,23 @@ function begin(m: Mode, keeper: KeeperId, moon: number): void {
   fitView(w);
   start();
   const rule = nightDef(w.night).rule;
-  toast(sh, m.id === "endless" ? "Endless: starts at minute 2 with 3 upgrades. Never ends." : rule ? `${nightDef(w.night).name}. ${rule}` : "Survive 15 minutes and kill the final boss", rule ? 3200 : 2000);
+  const intro =
+    m.id === "endless"
+      ? "Endless: starts at minute 2 with 3 upgrades. Never ends."
+      : m.id === "shadow"
+        ? "Long Shadow: the Eclipse cannot fall. Your damage is your score."
+        : rule
+          ? `${nightDef(w.night).name}. ${rule}`
+          : "Survive 15 minutes and kill the final boss";
+  const ms = rule || m.id === "shadow" ? 3200 : 2000;
+  // A run that opens on owed picks (Endless, Long Shadow) shows its intro once the draft
+  // closes, so the toast never covers the first pick.
+  introLater = w.pending > 0 ? [intro, ms] : null;
+  if (!introLater) toast(sh, intro, ms);
 }
+
+/** The intro toast held back until the opening draft is done. */
+let introLater: [string, number] | null = null;
 
 function start(): void {
   hidePanel(sh);
@@ -202,6 +212,7 @@ function resume(s: Saved): void {
   // Saves from before firstHurt existed: the last hit is the best guess.
   if (s.w.firstHurt === undefined) w.firstHurt = s.w.hurtAt ?? -1;
   ended = false;
+  introLater = null;
   calm();
   fitView(w);
   mode = modeOf(w);
@@ -233,9 +244,10 @@ function calm(): void {
 }
 
 function fitView(ww: World): void {
-  const daily = ww.mode === "daily";
-  ww.viewR = daily ? DAILY_VIEW : Math.hypot(S.w, S.h) / 2 / S.s;
-  ww.view = daily ? { hw: DAILY_FLASH, hh: DAILY_FLASH } : { hw: S.w / 2 / S.s, hh: S.h / 2 / S.s };
+  // The Daily and Long Shadow are ranked races, so aim and reach never depend on the screen size.
+  const fixed = ww.mode === "daily" || ww.mode === "shadow";
+  ww.viewR = fixed ? RACE_VIEW : Math.hypot(S.w, S.h) / 2 / S.s;
+  ww.view = fixed ? raceView() : { hw: S.w / 2 / S.s, hh: S.h / 2 / S.s };
 }
 
 // ---- Level-ups ----
@@ -246,6 +258,8 @@ let banishing = false;
 
 /** Heal and gold are the fallbacks for an empty pool, so they cannot be banished. */
 const banishable = (o: Offer) => o.t !== "heal" && o.t !== "gold";
+/** Long Shadow scores only damage, so the score filler is never offered there. */
+const paysHere = (ww: World, o: Offer) => ww.mode !== "shadow" || o.t !== "gold";
 
 /**
  * The level-up choices. fresh draws new ones; otherwise the ones on screen stay
@@ -256,7 +270,7 @@ function levelPanel(fresh = true, swapped = -1): void {
   const ww = w;
   live = false;
   keys.enabled = false;
-  if (fresh || !offered.length) offered = withRng(ww, (r) => offers(r, ww.weapons, ww.charms, statsOf(ww).luck, ww.awake, ww.limit, ww.banned ?? [], ww.gen));
+  if (fresh || !offered.length) offered = withRng(ww, (r) => offers(r, ww.weapons, ww.charms, statsOf(ww).luck, ww.awake, ww.limit, draftBanned(ww), ww.gen)).filter((o) => paysHere(ww, o));
   offerShown = true;
   persist();
   if (fresh) chime(660, 3, 0.06);
@@ -276,8 +290,12 @@ function levelPanel(fresh = true, swapped = -1): void {
   const owned = WEAPONS.filter((x) => lv(ww.weapons, x.id)).length;
   const charms = CHARMS.filter((x) => lv(ww.charms, x.id)).length;
   showPanel(sh, {
-    kicker: banishing ? `Banish · ${left} left` : `Level ${ww.level}${ww.pending > 1 ? ` · ${ww.pending} to pick` : ""}`,
-    title: banishing ? "Banish a Choice" : "Level Up!",
+    kicker: banishing
+      ? `Banish · ${left} left`
+      : ww.mode === "shadow"
+        ? `Pick ${ww.level - ww.pending} of ${SHADOW_PICKS} · one every ${SHADOW_EVERY} s`
+        : `Level ${ww.level}${ww.pending > 1 ? ` · ${ww.pending} to pick` : ""}`,
+    title: banishing ? "Banish a Choice" : ww.mode === "shadow" ? "Draft" : "Level Up!",
     body: [
       banishing
         ? h("p", { class: "gx-blurb ln-banish-note" }, "Pick one to banish. It will not be offered again this run, and a new choice takes its place.")
@@ -300,7 +318,8 @@ function banish(i: number): void {
   ww.banned.push(offerKey(o));
   ww.banish = (ww.banish ?? 0) - 1;
   const rest = offered.filter((_, j) => j !== i);
-  const next = withRng(ww, (r) => offerFor(r, rest, ww.weapons, ww.charms, ww.awake, ww.limit, ww.banned ?? [], ww.gen));
+  const drawn = withRng(ww, (r) => offerFor(r, rest, ww.weapons, ww.charms, ww.awake, ww.limit, draftBanned(ww), ww.gen));
+  const next = drawn && paysHere(ww, drawn) ? drawn : null;
   if (next) offered[i] = next;
   else offered.splice(i, 1);
   noise(0.3, 0.07, 700);
@@ -537,6 +556,7 @@ function handle(): void {
         if (!died) dawn();
         break;
       case "dead":
+      case "timeup":
         finish();
         break;
       case "level":
@@ -615,13 +635,16 @@ function finish(): void {
   calm();
   remove(SAVE);
   for (const [k, n] of Object.entries(ww.codex)) meta.codex[k] = (meta.codex[k] ?? 0) + (n ?? 0);
+  if (ww.mode === "shadow" && !meta.met.includes(SHADOW_BOSS)) meta.met.push(SHADOW_BOSS);
   // Endless starts its clock at 5:00 for difficulty; records and results use real time played.
   const played = Math.max(0, ww.t - ww.t0);
-  meta.bestTime = Math.max(meta.bestTime, played);
-  const score = moonScore(baseScore(ww), ww.moon);
+  // Long Shadow ends at three minutes whatever happens, so it says nothing about lasting the night.
+  const shadow = ww.mode === "shadow";
+  if (!shadow) meta.bestTime = Math.max(meta.bestTime, played);
+  const score = runScore(ww);
   // Ember coins picked up in the night are paid on top of the score's gold (generation 7).
   const coins = ww.coins ?? 0;
-  const embers = embersFor(score) + coins;
+  const embers = runGold(ww);
   meta.embers += embers;
   const lit = lightLanterns(ww);
   checkFeats(true);
@@ -632,26 +655,39 @@ function finish(): void {
     ...CHARMS.filter((x) => lv(ww.charms, x.id)).map((x) => `${x.name} ${lv(ww.charms, x.id)}`),
   ];
   const t = Math.floor(played);
+  const clock = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
+  const gold: [string, string] = ["Gold earned", `${embers}${coins ? `, ${coins} from coins` : ""} (total ${meta.embers})`];
   endRun(sh, {
     mode,
     modes: BOARD_MODES,
     score,
     seconds: t,
     started: dayOf(runDate),
-    detail: `${keeper.name} · ${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}${ww.dawn ? " · win" : ""}`,
-    outcome: ww.dawn ? "win" : "loss",
-    title: ww.dawn ? "Victory!" : "Game Over",
-    facts: [
-      ["Hero", `${keeper.name}, ${keeper.title}`],
-      ["Time survived", `${Math.floor(t / 60)} min ${t % 60} s`],
-      ["Kills", ww.kills.toLocaleString("en")],
-      ["Bosses", String(ww.bosses)],
-      ["Level", String(ww.level)],
-      ["Difficulty", String(ww.moon)],
-      ["Gold earned", `${embers}${coins ? `, ${coins} from coins` : ""} (total ${meta.embers})`],
-      ...(lit.length ? [["Lanterns lit", lanternText(lit)] as [string, string]] : []),
-      ["Build", build.join(", ")],
-    ],
+    detail: shadow ? `${keeper.name}${ww.over ? "" : ` · ${ww.dead ? "fell" : "left"} at ${clock}`}` : `${keeper.name} · ${clock}${ww.dawn ? " · win" : ""}`,
+    // Long Shadow is a damage race: lasting the three minutes is its win.
+    outcome: (shadow ? ww.over : ww.dawn) ? "win" : "loss",
+    title: shadow ? (ww.over ? "Time's up" : ww.dead ? "Fallen in the shadow" : "Left the shadow") : ww.dawn ? "Victory!" : "Game Over",
+    facts: shadow
+      ? [
+          ["Hero", `${keeper.name}, ${keeper.title}`],
+          ["Damage dealt", score.toLocaleString("en")],
+          ["Damage per second", (played > 0 ? Math.round(score / played) : 0).toLocaleString("en")],
+          ["Time", ww.over ? `${SHADOW_TIME / 60} min, the whole fight` : `${ww.dead ? "fell" : "left"} at ${clock}`],
+          ["Picks", String(ww.level - 1 - ww.pending)],
+          gold,
+          ["Build", build.join(", ")],
+        ]
+      : [
+          ["Hero", `${keeper.name}, ${keeper.title}`],
+          ["Time survived", `${Math.floor(t / 60)} min ${t % 60} s`],
+          ["Kills", ww.kills.toLocaleString("en")],
+          ["Bosses", String(ww.bosses)],
+          ["Level", String(ww.level)],
+          ["Difficulty", String(ww.moon)],
+          gold,
+          ...(lit.length ? [["Lanterns lit", lanternText(lit)] as [string, string]] : []),
+          ["Build", build.join(", ")],
+        ],
     onAgain: () => (ww.mode === "daily" ? play(mode) : begin(mode, ww.keeper, ww.moon)),
     onMenu: showMenu,
   });
@@ -839,11 +875,21 @@ function update(dt: number): void {
   flash = Math.max(0, flash - dt);
   bomb = Math.max(0, bomb - dt);
   if (!live || !w || panelOpen(sh)) return;
+  if (introLater && !w.pending && !reveals.length) {
+    toast(sh, ...introLater);
+    introLater = null;
+  }
   const pressed = keys.take();
   if (hold > 0) {
     // The night holds still while the gold edge swells, then the chest opens.
     hold = Math.max(0, hold - dt);
     if (hold <= 0 && !w.dead) proceed();
+    return;
+  }
+  // Picks owed before the first step (the Long Shadow and Endless openings) come first,
+  // so the opening volley already fires the chosen build.
+  if (!w.dead && (reveals.length || w.pending > 0 || w.relicOffer.length)) {
+    proceed();
     return;
   }
   let [mx, my] = keys.axis();

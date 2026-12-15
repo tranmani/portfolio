@@ -200,6 +200,8 @@ export function bossHud(c: CanvasRenderingContext2D, w: World, S: Screen): void 
     const age = w.t - (w.nextBoss - BOSS_EVERY);
     if (age >= 0 && age < 2.6) nameCard(c, S, boss, age);
   }
+  // Long Shadow's shed chests are its only evolutions; one across the ring gets an arrow.
+  if (w.mode === "shadow") for (const it of w.items) if (it.k === "chest") pointTo(c, w, S, it.x, it.y, "#ffd36b", 1.1);
   // Elites off the screen, at most a few so a late night is not ringed with arrows.
   // A treasure moth already has its own arrow (omen-draw.ts).
   let n = 0;
@@ -265,11 +267,11 @@ function nameCard(c: CanvasRenderingContext2D, S: Screen, e: Enemy, age: number)
 }
 
 /** The boss bar's extras: a mark at half health where the boss enrages, red once it has. */
-export function bossBarMark(c: CanvasRenderingContext2D, w: World, e: Enemy, bx: number, by: number, bw: number): void {
+export function bossBarMark(c: CanvasRenderingContext2D, w: World, e: Enemy, bx: number, by: number, bw: number, fill = e.hp / e.max): void {
   if (w.gen < 3) return;
   if (e.ph === 2) {
     c.fillStyle = "#ff5a4d";
-    c.fillRect(bx, by, bw * Math.max(0, e.hp / e.max), 6);
+    c.fillRect(bx, by, bw * Math.max(0, fill), 6);
   }
   c.fillStyle = "rgba(255,244,224,0.85)";
   c.fillRect(bx + bw / 2 - 1, by - 2, 2, 10);
