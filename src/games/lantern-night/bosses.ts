@@ -1,4 +1,5 @@
 import { ENEMIES, type EnemyKind } from "./content";
+import { arenaAt, onGround } from "./shape";
 import { spawn } from "./spawn";
 import { hurt } from "./combat";
 import { dropGem } from "./pickups";
@@ -57,6 +58,10 @@ export const BOSSES: Partial<Record<EnemyKind, BossDef>> = {
   moth: { title: "Mother of the Swarm", p1: ["summon", "dash", "fan"], p2: ["spiral"], cd: 1.6, minion: "wisp" },
   warden: { title: "Keeper of the Old Gate", p1: ["ring", "leap", "fan"], p2: ["beam"], cd: 1.8, minion: "shade" },
   eclipse: { title: "The Night Without Dawn", p1: ["spiral", "beam", "summon"], p2: ["rain", "dash"], cd: 1.4, minion: "shade" },
+  ferryman: { title: "Who Rows the Dead", p1: ["beam", "summon", "dash"], p2: ["rain"], cd: 1.6, minion: "wisp" },
+  wyrm: { title: "Coils Beneath the Bridge", p1: ["fan", "dash", "ring"], p2: ["spiral", "beam"], cd: 1.4, minion: "wisp" },
+  gargoyle: { title: "Stone That Wakes", p1: ["leap", "ring", "fan"], p2: ["rain"], cd: 1.8, minion: "shade" },
+  king: { title: "Crowned in Ash", p1: ["spiral", "leap", "summon"], p2: ["beam", "ring"], cd: 1.4, minion: "wraith" },
 };
 
 /** How many times an attack repeats once the boss is enraged. */
@@ -65,6 +70,19 @@ const REPEAT: Partial<Record<PatternId, number>> = { dash: 2, leap: 3, ring: 2, 
 /** The arena: its radius in world units, posts around it, and seconds of warning before the boss. */
 export const ARENA_R = 220;
 export const ARENA_POSTS = 18;
+
+/**
+ * Where the arena's post i stands, or null when that point of the ring lies
+ * beyond the court's walls (a ring raised in a corner): no post there.
+ */
+export function arenaPost(w: World, i: number): [number, number] | null {
+  const a = w.arena!;
+  const ang = (i / ARENA_POSTS) * Math.PI * 2;
+  const x = a.x + Math.cos(ang) * a.r;
+  const y = a.y + Math.sin(ang) * a.r;
+  const [gx, gy] = onGround(w, x, y, 6);
+  return Math.abs(gx - x) + Math.abs(gy - y) > 1e-6 ? null : [x, y];
+}
 export const ARENA_LEAD = 5;
 
 const DASH_LEN = 300;
@@ -125,6 +143,36 @@ function inArena(w: World, x: number, y: number, pad: number): [number, number] 
   return d > m ? [a.x + (dx / d) * m, a.y + (dy / d) * m] : [x, y];
 }
 
+/** True when a body of radius r can stand at (x, y): inside the ring and on open ground. */
+function standable(w: World, x: number, y: number, r: number): boolean {
+  const [ax, ay] = inArena(w, x, y, r);
+  if (Math.abs(ax - x) > 1e-6 || Math.abs(ay - y) > 1e-6) return false;
+  const [gx, gy] = onGround(w, x, y, r);
+  return Math.abs(gx - x) < 1e-6 && Math.abs(gy - y) < 1e-6;
+}
+
+/**
+ * Where a leaping boss comes down: the keeper's spot, moved into the ring.
+ * When that spot is stone (a pillar the ring cuts through, which a big boss
+ * cannot stand as near as the keeper can), the nearest point that is both in
+ * the ring and on open ground, found ring by ring outward.
+ */
+function landing(w: World, e: Enemy): [number, number] {
+  const [x, y] = inArena(w, w.x, w.y, e.r);
+  if (standable(w, x, y, e.r)) return [x, y];
+  const reach = 2 * (w.arena?.r ?? 240);
+  for (let d = 6; d <= reach; d += 6) {
+    const n = Math.max(12, Math.ceil(d / 6));
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      const px = x + Math.cos(a) * d;
+      const py = y + Math.sin(a) * d;
+      if (standable(w, px, py, e.r)) return [px, py];
+    }
+  }
+  return [e.x, e.y];
+}
+
 /** A generation-3 boss: walk, pick an attack, warn, strike. Returns its walking velocity. */
 export function bossMove(w: World, e: Enemy, dt: number, d: number, dx: number, dy: number): [number, number] {
   const def = BOSSES[e.k];
@@ -179,7 +227,10 @@ function windUp(w: World, e: Enemy, def: BossDef, aim: number): void {
   // The lane covers all the charge can touch: its full run, plus the boss's radius and the keeper's.
   if (p === "dash") warn(w, e, "line", e.x, e.y, aim, DASH_LEN + e.r + 10, e.r + 10, T, 0);
   else if (p === "leap") {
-    const [x, y] = inArena(w, w.x, w.y, e.r);
+    // Where the boss can really stand: in the ring and, on the court, clear of
+    // the stone. The keeper can stand closer to a pillar than a big boss can,
+    // so the circle, the landing and the slam all use this one settled point.
+    const [x, y] = landing(w, e);
     at.x = x;
     at.y = y;
     warn(w, e, "circle", x, y, 0, 0, 72, T, e.dmg * PATTERNS.leap.dmg);
@@ -376,7 +427,9 @@ export function stepArena(w: World, dt: number, next: EnemyKind | null): void {
   const a = w.arena;
   if (!a) {
     if (next && w.t >= w.nextBoss - ARENA_LEAD && !bossAlive(w)) {
-      w.arena = { x: w.x, y: w.y, r: ARENA_R, t: 0, b: 0 };
+      // On the bridge or in the court the ring moves just enough to stand wholly on the ground.
+      const [x, y] = arenaAt(w, ARENA_R);
+      w.arena = { x, y, r: ARENA_R, t: 0, b: 0 };
       w.ev.push({ t: "arena", up: true, k: next });
     }
     return;
@@ -385,9 +438,9 @@ export function stepArena(w: World, dt: number, next: EnemyKind | null): void {
   if (a.b && !bossAlive(w)) {
     const v = 4 + 4 * w.bosses;
     for (let i = 0; i < ARENA_POSTS; i++) {
-      const ang = (i / ARENA_POSTS) * Math.PI * 2;
-      const x = a.x + Math.cos(ang) * a.r;
-      const y = a.y + Math.sin(ang) * a.r;
+      const at = arenaPost(w, i);
+      if (!at) continue;
+      const [x, y] = at;
       dropGem(w, x, y, v, true);
       fx(w, x, y, 5, "#ffd36b", 120);
     }
@@ -395,19 +448,32 @@ export function stepArena(w: World, dt: number, next: EnemyKind | null): void {
     w.ev.push({ t: "arena", up: false });
     return;
   }
-  // The ring is a wall: the keeper slides along it. It never hurts, so kiting
-  // along the edge is safe; the danger is being cornered there.
   const dx = w.x - a.x;
   const dy = w.y - a.y;
   const d = Math.hypot(dx, dy);
-  const m = a.r - 12;
-  if (d <= m) return;
-  w.x = a.x + (dx / d) * m;
-  w.y = a.y + (dy / d) * m;
+  if (!ringHold(w)) return;
   // A spark where the keeper leans on the ring, four times a second.
   if (Math.floor(a.t * 4) !== Math.floor((a.t - dt) * 4)) {
     fx(w, a.x + (dx / d) * (a.r - 4), a.y + (dy / d) * (a.r - 4), 3, "#ffd36b", 60);
   }
+}
+
+/**
+ * The ring is a wall: the keeper slides along it. It never hurts, so kiting
+ * along the edge is safe; the danger is being cornered there. Returns true
+ * when it pulled the keeper back in.
+ */
+export function ringHold(w: World): boolean {
+  const a = w.arena;
+  if (!a) return false;
+  const dx = w.x - a.x;
+  const dy = w.y - a.y;
+  const d = Math.hypot(dx, dy);
+  const m = a.r - 12;
+  if (d <= m) return false;
+  w.x = a.x + (dx / d) * m;
+  w.y = a.y + (dy / d) * m;
+  return true;
 }
 
 /** Boss names for the bestiary and the intro card. */

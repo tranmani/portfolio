@@ -10,7 +10,14 @@ import { fire, stepGround, stepRings, stepShots } from "./weapons";
 import { stepPickups } from "./pickups";
 import { actSkill, stepSkill } from "./skills";
 import { GROW } from "./skill-data";
-import { bossAct, bossMove, keepIn, noTouch, orb, stepArena, stepWarns } from "./bosses";
+import { airborne, bossAct, bossMove, keepIn, noTouch, orb, ringHold, stepArena, stepWarns } from "./bosses";
+import { FLIES } from "./enemies";
+import { nightDef } from "./nights";
+import { COURT, entry, hold as stay, shapeOf } from "./shape";
+import { formMove } from "./formations";
+
+/** The keeper's body, for the map's edges and pillars. */
+const KEEPER_R = 14;
 
 /**
  * The night itself, with no screen: one step moves the keeper, the shadows,
@@ -49,9 +56,15 @@ export function step(w: World, dt: number, mx: number, my: number): void {
   if (w.hp > K.st.maxHp) w.hp = K.st.maxHp;
   // Generation 5: the Lantern skill, before the arena so a Vault cannot leap out of it.
   if (w.sk) stepSkill(w, dt);
+  // Nights 2 and up: the deck's edge, the court's walls and its pillars hold the keeper.
+  const shape = shapeOf(w);
+  if (shape !== "open") stay(w, w, KEEPER_R);
 
   // Generation 3: the boss arena rises, holds the keeper in, and falls.
   if (w.gen >= 3) stepArena(w, dt, bossAt(w, w.nextBoss)[0]);
+  // Where the ring cuts a pillar, settle the keeper where both allow: out of
+  // the stone, and inside the ring last of all.
+  if (shape !== "open" && w.arena) for (let i = 0; i < 4 && stay(w, w, KEEPER_R) && ringHold(w); i++);
 
   spawnTick(w, dt);
   buildGrid(w);
@@ -81,24 +94,34 @@ export function step(w: World, dt: number, mx: number, my: number): void {
     const d2 = dx * dx + dy * dy;
     const d = Math.sqrt(d2) || 1;
     if (d2 > far2 && !e.boss && e.rich === undefined) {
-      if (e.k === "bat") {
+      // A bat swarm or a wall that has passed fades out.
+      if (e.k === "bat" || e.fm?.k === "wall") {
         e.hp = 0;
+        continue;
+      }
+      e.root = undefined;
+      e.fm = undefined;
+      if (shape !== "open") {
+        // On a shaped map it comes back the way new shadows come: up the deck, or over the wall.
+        [e.x, e.y] = entry(w, R, e.k, Math.atan2(dy, dx));
         continue;
       }
       // Left behind: bring it round to the front, as if more were coming.
       const a = Math.atan2(dy, dx) + (R.next() - 0.5) * 0.8;
       e.x = w.x + Math.cos(a) * (w.viewR + 30);
       e.y = w.y + Math.sin(a) * (w.viewR + 30);
-      e.root = undefined;
       continue;
     }
     let vx = 0;
     let vy = 0;
+    const fv = e.fm ? formMove(w, e) : null;
     if (e.rich !== undefined) flee(w, e, dt, dx, dy, d);
     if (e.k === "bat" || e.rich !== undefined) {
       if (e.hp <= 0) continue;
       vx = e.dx * e.spd;
       vy = e.dy * e.spd;
+    } else if (fv) {
+      [vx, vy] = fv;
     } else if (e.k === "spitter") {
       const want = d > 190 ? 1 : d < 140 ? -1 : 0;
       vx = (dx / d) * e.spd * want;
@@ -127,9 +150,20 @@ export function step(w: World, dt: number, mx: number, my: number): void {
     e.y += (vy * hold + e.ky) * dt;
     e.kx *= 0.86;
     e.ky *= 0.86;
-    // Keep them from piling into one dot.
-    if (!e.boss && e.k !== "bat") separate(w, e);
+    // Keep them from piling into one dot. A formation keeps its own spacing.
+    if (!e.boss && e.k !== "bat" && !e.fm) separate(w, e);
     else if (e.boss && w.arena) keepIn(w, e);
+    // A leaping boss is in the air: it flies over the stone to a landing point already clear of it.
+    if (shape !== "open" && (!FLIES[e.k] || e.rich !== undefined) && !airborne(e)) {
+      // Walkers stay on the ground, sliding round pillars (half one way, half the
+      // other). So does the treasure moth, or it would flee where the keeper cannot follow.
+      // A charging boss that meets the rail or a pillar stops there, as it does
+      // at the ring's edge (keepIn), so it never slides off the lane its warning drew.
+      const charging = e.atk?.p === "dash" && e.atk.s === 1;
+      if (stay(w, e, e.r, charging ? 0 : (e.id & 1 ? 1 : -1) * e.spd * dt * 0.6) && charging) e.atk!.t = Math.min(e.atk!.t, 0);
+      // A wall that reaches the court's far wall breaks up and hunts.
+      if (e.fm?.k === "wall" && shape === "court" && Math.max(Math.abs(e.x), Math.abs(e.y)) >= COURT - e.r - 1) e.fm = undefined;
+    }
     if (d < e.r + 10 && e.dmg > 0 && !noTouch(e)) hurt(w, e.dmg, e);
   }
   if (w.warns) stepWarns(w, dt);
@@ -156,7 +190,7 @@ export function step(w: World, dt: number, mx: number, my: number): void {
 /** Light reach around the keeper, for drawing. The Eclipse dims it. */
 export function lightRadius(w: World): number {
   const ecl = w.enemies.some((e) => e.k === "eclipse" && e.hp > 0);
-  return 175 * statsOf(w).area * (ecl ? 0.62 : 1);
+  return 175 * statsOf(w).area * (ecl ? 0.62 : 1) * nightDef(w.night).light;
 }
 
 export function baseScore(w: World): number {

@@ -1,4 +1,5 @@
 import { CHARMS, WEAPONS, WEAPON_MAX, canAwaken, lv, weaponById, xpNeed } from "./content";
+import { onGround } from "./shape";
 import { RELICS } from "./bonds";
 import { xpBoost } from "./omens";
 import { compact } from "../core/canvas";
@@ -14,6 +15,7 @@ import { flashPowder } from "./combat";
  * gem's value moves into the new one instead, so no XP is lost either way.
  */
 export function dropGem(w: World, x: number, y: number, v: number, here = false): void {
+  [x, y] = onGround(w, x, y, 6);
   if (w.gems.length >= 320) {
     const i = Math.floor(R.next() * w.gems.length);
     const g = w.gems[i]!;

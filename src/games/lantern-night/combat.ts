@@ -5,6 +5,8 @@ import { omenKill, type OmenHooks } from "./omens";
 import { K, R, fx, type Enemy, type World } from "./world";
 import { dropGem, rollRelics } from "./pickups";
 import { bossGone } from "./bosses";
+import { finalBoss } from "./nights";
+import { onGround } from "./shape";
 
 /** Damage both ways: hits on shadows, kills and their drops, and hits on the keeper. */
 
@@ -44,11 +46,13 @@ export function kill(w: World, e: Enemy): void {
   const st = K.st;
   const d = ENEMIES[e.k];
   fx(w, e.x, e.y, e.boss ? 40 : e.elite ? 14 : 5, e.elite ? "#ffd36b" : "#b8b0ff", e.boss ? 200 : 90);
-  dropGem(w, e.x, e.y, e.xp);
-  if (e.elite) w.items.push({ x: e.x, y: e.y, k: "chest", big: false });
-  else if (!e.boss && R.chance(0.004 * st.luck * moonMods(w.moon).heart)) w.items.push({ x: e.x, y: e.y, k: "heart", big: false });
-  else if (!e.boss && R.chance(0.0015 * st.luck)) w.items.push({ x: e.x, y: e.y, k: "magnet", big: false });
-  else if (!e.boss && w.gen >= 3 && R.chance(0.0008 * st.luck)) w.items.push({ x: e.x, y: e.y, k: "bomb", big: false });
+  // A flyer can die over the river or beyond the court wall; what it drops lands where the keeper can reach.
+  const [gx, gy] = onGround(w, e.x, e.y);
+  dropGem(w, gx, gy, e.xp);
+  if (e.elite) w.items.push({ x: gx, y: gy, k: "chest", big: false });
+  else if (!e.boss && R.chance(0.004 * st.luck * moonMods(w.moon).heart)) w.items.push({ x: gx, y: gy, k: "heart", big: false });
+  else if (!e.boss && R.chance(0.0015 * st.luck)) w.items.push({ x: gx, y: gy, k: "magnet", big: false });
+  else if (!e.boss && w.gen >= 3 && R.chance(0.0008 * st.luck)) w.items.push({ x: gx, y: gy, k: "bomb", big: false });
   if (w.relics.includes("bloom") && w.kills % 8 === 0) w.hp = Math.min(K.st.maxHp, w.hp + 1);
   if (e.k === "splitter") {
     for (let i = 0; i < 2; i++) spawn(w, "wisp", e.x + (i ? 8 : -8), e.y);
@@ -57,13 +61,13 @@ export function kill(w: World, e: Enemy): void {
   if (e.boss) {
     w.bosses++;
     if (w.gen >= 3) bossGone(w, e);
-    w.items.push({ x: e.x, y: e.y, k: "chest", big: true });
-    for (let i = 0; i < 12; i++) dropGem(w, e.x + (R.next() - 0.5) * 60, e.y + (R.next() - 0.5) * 60, Math.ceil(d.xp / 6));
+    w.items.push({ x: gx, y: gy, k: "chest", big: true });
+    for (let i = 0; i < 12; i++) dropGem(w, gx + (R.next() - 0.5) * 60, gy + (R.next() - 0.5) * 60, Math.ceil(d.xp / 6));
     w.ev.push({ t: "bossdown", k: e.k });
     // Every boss offers a choice of three relics the run does not have yet.
     if (w.relicOffer.length) w.relicDue++;
     else rollRelics(w);
-    if (e.k === "eclipse" && !w.dawn && w.mode !== "endless") {
+    if (e.k === finalBoss(w.night) && !w.dawn && w.mode !== "endless") {
       w.dawn = true;
       w.ev.push({ t: "dawn" });
     }

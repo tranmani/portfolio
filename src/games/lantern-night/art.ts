@@ -8,7 +8,13 @@ import type { EnemyKind, KeeperId, WeaponId, CharmId } from "./content";
  * renderer falls back to simple shapes, so the game never waits on the network.
  */
 const BASE = "/games/lantern-night/";
-export const url = (name: string) => `${BASE}${name}.webp`;
+/**
+ * Art only Nights 2 and up use sits in night/, so the boot download (which
+ * GameShell.astro builds from the top-level files) skips it; loadNightArt
+ * fetches it when a Night is chosen.
+ */
+const NIGHT_ONLY = new Set(["bridge", "water", "court", "pillar", "ferryman", "wyrm", "gargoyle", "king"]);
+export const url = (name: string) => `${BASE}${NIGHT_ONLY.has(name) ? "night/" : ""}${name}.webp`;
 
 export const keeperArt = (k: KeeperId) => url(k);
 export const enemyArt = (k: EnemyKind) => url(k);
@@ -20,6 +26,7 @@ export const weaponIcon = (id: WeaponId) => url(`w-${id}`);
 export const awakeIcon = (id: WeaponId) => url(`evo/a-${id}`);
 export const charmIcon = (id: CharmId) => url(`c-${id}`);
 
+// The Night bosses (ferryman, wyrm, gargoyle, king) load with their Night, through loadNightArt.
 const ENEMY_KINDS: EnemyKind[] = ["wisp", "shade", "bat", "brute", "spitter", "splitter", "wraith", "moth", "warden", "eclipse"];
 const KEEPER_IDS: KeeperId[] = ["wren", "oren", "bram", "ivy", "sable"];
 
@@ -86,49 +93,69 @@ export function rgb(hex: string): string {
   return `rgb(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255})`;
 }
 
-let dark: HTMLCanvasElement | null = null;
+const darks = new Map<string, HTMLCanvasElement>();
 /**
- * The night with a hole of lantern light, made once. It is drawn scaled to the
- * light radius each frame, and the screen outside it is filled flat, so the
- * frame never builds a full-screen gradient.
+ * The night with a hole of lantern light, made once per Night (each has its
+ * own darkness and lamp tint). It is drawn scaled to the light radius each
+ * frame, and the screen outside it is filled flat, so the frame never builds
+ * a full-screen gradient.
  */
-export function darkness(): HTMLCanvasElement {
-  if (dark) return dark;
-  dark = document.createElement("canvas");
-  dark.width = dark.height = 256;
-  const c = dark.getContext("2d")!;
+export function darkness(night = DARK, tint = "rgba(255,200,110,0.18)"): HTMLCanvasElement {
+  const key = `${night}|${tint}`;
+  const had = darks.get(key);
+  if (had) return had;
+  const cv = document.createElement("canvas");
+  cv.width = cv.height = 256;
+  const c = cv.getContext("2d")!;
+  const rgbOf = (s: string) => s.slice(s.indexOf("(") + 1, s.lastIndexOf(",")) || "10,8,26";
   const g = c.createRadialGradient(128, 128, 128 * 0.3, 128, 128, 128);
-  g.addColorStop(0, "rgba(10,8,26,0)");
-  g.addColorStop(0.6, "rgba(10,8,26,0.32)");
-  g.addColorStop(1, DARK);
+  g.addColorStop(0, `rgba(${rgbOf(night)},0)`);
+  g.addColorStop(0.6, `rgba(${rgbOf(night)},0.32)`);
+  g.addColorStop(1, night);
   c.fillStyle = g;
   c.fillRect(0, 0, 256, 256);
   const warm = c.createRadialGradient(128, 128, 0, 128, 128, 128 * 0.6);
-  warm.addColorStop(0, "rgba(255,200,110,0.18)");
-  warm.addColorStop(1, "rgba(255,200,110,0)");
+  warm.addColorStop(0, tint);
+  warm.addColorStop(1, `rgba(${rgbOf(tint)},0)`);
   c.fillStyle = warm;
   c.fillRect(0, 0, 256, 256);
-  return dark;
+  darks.set(key, cv);
+  return cv;
 }
 export const DARK = "rgba(10,8,26,0.8)";
 
-let groundPat: CanvasPattern | null = null;
-let patFor: CanvasRenderingContext2D | null = null;
-/** The painted meadow as a repeating pattern, 256 world units per tile. Null until loaded. */
-export function groundPattern(c: CanvasRenderingContext2D): CanvasPattern | null {
-  if (groundPat && patFor === c) return groundPat;
-  const im = pic(url("ground"));
+/** World units one tile of each floor covers: the court's flagstones and the bridge's cobbles read larger. */
+const FLOOR_SIZE: Record<string, number> = { ground: 256, bridge: 320, water: 384, court: 512 };
+const floors = new Map<string, CanvasPattern>();
+let floorsFor: CanvasRenderingContext2D | null = null;
+/** A painted floor as a repeating pattern in world units. Null until its picture has loaded. */
+export function floorPattern(c: CanvasRenderingContext2D, name: string): CanvasPattern | null {
+  if (floorsFor !== c) {
+    floors.clear();
+    floorsFor = c;
+  }
+  const had = floors.get(name);
+  if (had) return had;
+  const im = pic(url(name));
   if (!im) return null;
-  // The meadow is painted in daylight colours; dim it to moonlight once, here.
+  // The floors are painted in daylight colours; dim them to moonlight once, here.
+  const n = FLOOR_SIZE[name] ?? 256;
   const cv = document.createElement("canvas");
-  cv.width = cv.height = 256;
+  cv.width = cv.height = n;
   const g = cv.getContext("2d")!;
-  g.drawImage(im, 0, 0, 256, 256);
+  g.drawImage(im, 0, 0, n, n);
   g.fillStyle = "rgba(22,18,52,0.5)";
-  g.fillRect(0, 0, 256, 256);
-  groundPat = c.createPattern(cv, "repeat");
-  patFor = c;
-  return groundPat;
+  g.fillRect(0, 0, n, n);
+  const pat = c.createPattern(cv, "repeat");
+  if (pat) floors.set(name, pat);
+  return pat;
+}
+/** The meadow's floor, as before. */
+export const groundPattern = (c: CanvasRenderingContext2D) => floorPattern(c, "ground");
+
+/** Night 2 and up: their floors, bosses and pillars, fetched when the Night is chosen. */
+export function loadNightArt(names: string[]): Promise<void> {
+  return preload(names.map(url));
 }
 
 // ---- Relic icons: flat medallions drawn in code, cached as image URLs ----

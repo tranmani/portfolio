@@ -2,8 +2,9 @@ import { roundRect } from "../core/canvas";
 import { BOSS_EVERY, ENEMIES } from "./content";
 import { bossAlive, type Enemy, type World } from "./sim";
 import { art, glow, rgb, url } from "./art";
-import { ARENA_POSTS, airborne, bossTitle } from "./bosses";
+import { ARENA_POSTS, airborne, arenaPost, bossTitle } from "./bosses";
 import { bossAt } from "./spawn";
+import { COURT, shapeOf } from "./shape";
 import { bannerY, pointTo } from "./omen-draw";
 import type { Screen } from "./draw";
 
@@ -109,15 +110,23 @@ export function drawArena(c: CanvasRenderingContext2D, w: World, k: number, inVi
   c.lineWidth = 3;
   c.setLineDash([10, 12]);
   c.lineDashOffset = -w.t * 12;
+  c.save();
+  if (shapeOf(w) === "court") {
+    // A ring raised in a corner runs on under the walls, not over them.
+    c.beginPath();
+    c.rect(-COURT, -COURT, COURT * 2, COURT * 2);
+    c.clip();
+  }
   c.beginPath();
   c.arc(a.x, a.y, a.r, 0, Math.PI * 2);
   c.stroke();
+  c.restore();
   c.setLineDash([]);
   const im = art(url("post"), POST_H * k);
   for (let i = 0; i < ARENA_POSTS; i++) {
-    const ang = (i / ARENA_POSTS) * Math.PI * 2;
-    const x = a.x + Math.cos(ang) * a.r;
-    const y = a.y + Math.sin(ang) * a.r;
+    const at = arenaPost(w, i);
+    if (!at) continue;
+    const [x, y] = at;
     if (!inView(x, y, POST_H)) continue;
     const f = Math.max(0, Math.min(1, (a.t - i * 0.025) / 0.45));
     if (f <= 0) continue;
@@ -144,9 +153,9 @@ export function arenaLamps(c: CanvasRenderingContext2D, w: World, inView: (x: nu
   if (!a) return;
   c.globalCompositeOperation = "lighter";
   for (let i = 0; i < ARENA_POSTS; i++) {
-    const ang = (i / ARENA_POSTS) * Math.PI * 2;
-    const x = a.x + Math.cos(ang) * a.r;
-    const y = a.y + Math.sin(ang) * a.r;
+    const at = arenaPost(w, i);
+    if (!at) continue;
+    const [x, y] = at;
     if (!inView(x, y, POST_H)) continue;
     const f = Math.max(0, Math.min(1, (a.t - i * 0.025) / 0.45));
     if (f <= 0) continue;

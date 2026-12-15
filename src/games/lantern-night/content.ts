@@ -496,7 +496,7 @@ export const FEATS: Feat[] = [
   { id: "awake3", name: "Choir", text: "Evolve three weapons in one run." },
   { id: "full", name: "Full pack", text: "Fill all ten inventory slots." },
   { id: "endless30", name: "Long night", text: "Survive 30 minutes in Endless." },
-  { id: "nowind", name: "Steady hands", text: "Kill the Eclipse without using your Revive." },
+  { id: "nowind", name: "Steady hands", text: "Kill a Night's final boss without using your Revive." },
   { id: "untouched", name: "No Hit", text: "Take no damage in the first three minutes." },
   { id: "lvl50", name: "Bright soul", text: "Reach level 50." },
   { id: "chests", name: "Treasure keeper", text: "Open 8 chests in one run." },

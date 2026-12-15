@@ -172,8 +172,8 @@ export function useSkill(w: World): void {
   if (crowd || low || boss || loot) w.sk.want = true;
 }
 
-export function playNight(keeper: KeeperId, moon: number, seed: number, minutes = 15, mode: "dusk" | "endless" = "dusk", gen = 2, skillLv = 1): NightResult {
-  const w = newWorld(mode, keeper, moon, seed, {}, gen, skillLv);
+export function playNight(keeper: KeeperId, moon: number, seed: number, minutes = 15, mode: "dusk" | "endless" = "dusk", gen = 2, skillLv = 1, night = 1): NightResult {
+  const w = newWorld(mode, keeper, moon, seed, {}, gen, skillLv, night);
   w.viewR = 420;
   // Same fixed step as the browser loop.
   const dt = 1 / 60;

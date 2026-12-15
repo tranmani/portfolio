@@ -1,7 +1,9 @@
 import type { Rand } from "../core/rng";
 import { dmgScale, hpScale, waveMix, type Stats } from "./content";
 import { near } from "./grid";
-import { edgePoint, spawn } from "./spawn";
+import { eliteAt, spawn } from "./spawn";
+import { nightMix } from "./nights";
+import { COURT, onGround, shapeOf } from "./shape";
 import type { Enemy, World } from "./world";
 
 /**
@@ -153,7 +155,9 @@ export function omenTick(w: World, dt: number, h: OmenHooks): void {
     if (!o.shrines.length) {
       const a = R.next() * Math.PI * 2;
       const d = 170 + R.next() * 50;
-      o.shrines.push({ x: w.x + Math.cos(a) * d, y: w.y + Math.sin(a) * d, charge: 0, life: SHRINE_LIFE });
+      // On a shaped map the shrine stands on the ground: on the deck, inside the walls, off the pillars.
+      const [x, y] = onGround(w, w.x + Math.cos(a) * d, w.y + Math.sin(a) * d, SHRINE_R * 0.6);
+      o.shrines.push({ x, y, charge: 0, life: SHRINE_LIFE });
       w.ev.push({ t: "shrine" });
     }
   }
@@ -245,7 +249,8 @@ export function omenKill(w: World, e: Enemy, h: OmenHooks): void {
     w.om.moths++;
     w.gold += 1000;
     for (let i = 0; i < 8; i++) h.gem(w, e.x + (R.next() - 0.5) * 50, e.y + (R.next() - 0.5) * 50, 4);
-    w.items.push({ x: e.x, y: e.y, k: "chest", big: false });
+    const [cx, cy] = onGround(w, e.x, e.y);
+    w.items.push({ x: cx, y: cy, k: "chest", big: false });
     w.ev.push({ t: "event", text: "Treasure moth caught! +1000 Score and a chest" });
   }
 }
@@ -259,9 +264,18 @@ const MOTH_ESCAPE = 900;
 const MOTH_FAR = 280;
 
 export function treasureMoth(w: World): void {
-  const a = R.next() * Math.PI * 2;
-  const x = w.x + Math.cos(a) * MOTH_FAR;
-  const y = w.y + Math.sin(a) * MOTH_FAR;
+  let a = R.next() * Math.PI * 2;
+  const shape = shapeOf(w);
+  // The moth keeps to the ground the keeper can reach (sim.ts). On the bridge
+  // it comes along the deck; in the court, from a side with room inside.
+  if (shape === "bridge") a = Math.sin(a) < 0 ? -Math.PI / 2 + Math.cos(a) * 0.5 : Math.PI / 2 - Math.cos(a) * 0.5;
+  else if (shape === "court") {
+    const room = (b: number) => Math.max(Math.abs(w.x + Math.cos(b) * MOTH_FAR), Math.abs(w.y + Math.sin(b) * MOTH_FAR)) <= COURT - 40;
+    for (let q = 0; q < 4 && !room(a); q++) a += Math.PI / 2;
+  }
+  let x = w.x + Math.cos(a) * MOTH_FAR;
+  let y = w.y + Math.sin(a) * MOTH_FAR;
+  if (shape !== "open") [x, y] = onGround(w, x, y, 10);
   const e = spawn(w, "wisp", x, y);
   e.max = e.hp = 60 * hpScale(w.t);
   e.r = 10;
@@ -279,11 +293,8 @@ export function emberRain(w: World): void {
 }
 
 export function elitePack(w: World): void {
-  const kinds = waveMix(w.t).filter(([k]) => k !== "bat");
+  const kinds = nightMix(w.night, waveMix(w.t)).filter(([k]) => k !== "bat");
   const a = R.next() * Math.PI * 2;
-  for (let i = 0; i < 3; i++) {
-    const [x, y] = edgePoint(w, a + (i - 1) * 0.35);
-    rollAffix(w, spawn(w, R.weighted(kinds), x, y, true));
-  }
+  for (let i = 0; i < 3; i++) rollAffix(w, eliteAt(w, kinds, a + (i - 1) * 0.35));
   w.ev.push({ t: "event", text: "Elite pack: three marked shadows" });
 }

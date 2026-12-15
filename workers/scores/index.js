@@ -11,7 +11,8 @@
 
 /** The modes each game has (src/games/catalog.ts); every game also has a daily board. */
 export const MODES = {
-  "lantern-night": ["dusk", "endless"],
+  // Survival has one board per Night (src/games/lantern-night/nights.ts): dusk is Night 1.
+  "lantern-night": ["dusk", "dusk2", "dusk3", "endless"],
   deepwell: ["dive"],
   "bloom-drop": ["classic", "zen", "wild"],
   // Levels (trail) count stars, not scores, so it has no board.

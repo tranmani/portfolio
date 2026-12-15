@@ -153,6 +153,20 @@ Status:
     - Moon 0: 16/20 wins for gen 4, 17/20 for gen 5.
     - Moon 4: 18/20 for gen 4, 19/20 for gen 5 at skill level 1, 20/20 at level 5.
   - Open: the Daily board is keyed by date only. A tab left open across the 2026-12-20 cutover could post a gen 4 Daily to the gen 5 board. A fix needs the shared scores Worker to version Daily boards for all 7 games.
+- Phase 4 shipped as rules generation 6. It is live for the Daily from 2026-12-22; Survival and Endless use it at once.
+  - Survival is now a campaign of three Nights. The Meadow is Night 1 and plays exactly as before, so old replays and saves still match.
+  - Night 2, Mistbridge, is a bridge deck 480 wide over dark water, endless along its length. Shadows walk in from both ends. River mist cuts the light by 20%. Its bosses are the Moth Queen, the Ferryman and the River Wyrm.
+  - Night 3, Hollow Court, is a walled yard 2000 by 2000 with stone pillars that block the keeper and every walker. Marked elites come twice as often. Its bosses are the Hollow Warden, the Gargoyle and the Hollow King.
+  - Winning a Night opens the next. Each Night has its own board (`dusk`, `dusk2`, `dusk3`), and the Daily draws a Night as well as a keeper.
+  - The Night card shows three lanterns per moon: 5 minutes, 10 minutes and a win. Each pays gold once, and harder moons pay more.
+  - Three formations join the night events: a wall with one gap that sweeps in, a two-armed spiral that closes in, and a closing box with one gap. On the bridge and in the court they are built only on the ground.
+  - The arena ring moves so that it stands on the deck or in the yard. In a court corner the walls bound the part of the ring outside the yard. A boss's leap lands clear of the pillars, and a charge stops at a rail or a pillar.
+  - Pillars and shadows are drawn by depth. A pillar in front of the keeper turns half transparent.
+  - The Night art loads only when a Night is played, so the loading screen does not wait for it.
+  - Balance bot results over 15 minutes at moon 0, 14 seeds per keeper:
+    - Mistbridge: 59/70 wins.
+    - Hollow Court: 45/70 wins.
+  - Open: the scores Worker must be redeployed (`npx wrangler deploy` in `workers/scores`) to accept the `dusk2` and `dusk3` boards. Until then, those world boards stay empty, and the game keeps its device board.
 
 | Phase | Contents | Why this order |
 |---|---|---|

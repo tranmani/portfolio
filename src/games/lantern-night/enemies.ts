@@ -3,7 +3,7 @@
  * spawn mix and rate by minute, and the difficulty (moon) modifiers.
  */
 
-export type EnemyKind = "wisp" | "shade" | "bat" | "brute" | "spitter" | "splitter" | "wraith" | "moth" | "warden" | "eclipse";
+export type EnemyKind = "wisp" | "shade" | "bat" | "brute" | "spitter" | "splitter" | "wraith" | "moth" | "warden" | "eclipse" | "ferryman" | "wyrm" | "gargoyle" | "king";
 
 // ---- Shadows ----
 
@@ -28,10 +28,17 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   spitter: { kind: "spitter", name: "Spitter", hp: 28, speed: 40, r: 11, dmg: 9, xp: 3, text: "Ranged. Keeps its distance and shoots.", color: "#4a2a5a" },
   splitter: { kind: "splitter", name: "Mirror Shade", hp: 36, speed: 42, r: 13, dmg: 10, xp: 2, text: "Splits into two Wisps on death.", color: "#46407a" },
   wraith: { kind: "wraith", name: "Wraith", hp: 50, speed: 72, r: 11, dmg: 12, xp: 3, text: "Fast, high DMG. Spawns after minute 8.", color: "#2a2040" },
-  moth: { kind: "moth", name: "Moth Queen", hp: 2600, speed: 52, r: 34, dmg: 18, xp: 60, text: "Boss at 5:00. Summons Wisps and dive-attacks.", color: "#6a4a9a", boss: true },
-  warden: { kind: "warden", name: "Hollow Warden", hp: 8000, speed: 42, r: 38, dmg: 22, xp: 120, text: "Boss at 10:00. Fires bullet rings.", color: "#3a3060", boss: true },
-  eclipse: { kind: "eclipse", name: "The Eclipse", hp: 18000, speed: 46, r: 44, dmg: 28, xp: 200, text: "Final boss at 15:00. Shrinks your vision. Kill it to win.", color: "#140f24", boss: true },
+  moth: { kind: "moth", name: "Moth Queen", hp: 2600, speed: 52, r: 34, dmg: 18, xp: 60, text: "Summons Wisps and dive-attacks.", color: "#6a4a9a", boss: true },
+  warden: { kind: "warden", name: "Hollow Warden", hp: 8000, speed: 42, r: 38, dmg: 22, xp: 120, text: "Fires bullet rings and leaps.", color: "#3a3060", boss: true },
+  eclipse: { kind: "eclipse", name: "The Eclipse", hp: 18000, speed: 46, r: 44, dmg: 28, xp: 200, text: "Shrinks your vision.", color: "#140f24", boss: true },
+  ferryman: { kind: "ferryman", name: "The Ferryman", hp: 8000, speed: 44, r: 38, dmg: 22, xp: 120, text: "Beams of lantern light and a boat full of Wisps.", color: "#2a5a5e", boss: true },
+  wyrm: { kind: "wyrm", name: "River Wyrm", hp: 18000, speed: 48, r: 42, dmg: 28, xp: 200, text: "Charges along the bridge.", color: "#1f4a5a", boss: true },
+  gargoyle: { kind: "gargoyle", name: "The Gargoyle", hp: 8000, speed: 40, r: 40, dmg: 22, xp: 120, text: "Leaps, then sprays stone.", color: "#4a4058", boss: true },
+  king: { kind: "king", name: "The Hollow King", hp: 18000, speed: 46, r: 44, dmg: 28, xp: 200, text: "Spirals, leaps and calls Wraiths.", color: "#3a1a4a", boss: true },
 };
+
+/** Shadows that fly: they cross water and walls, and cast no foot shadow. */
+export const FLIES: Partial<Record<EnemyKind, true>> = { wisp: true, bat: true, wraith: true, moth: true, eclipse: true, ferryman: true, king: true };
 
 export const BOSS_ORDER: EnemyKind[] = ["moth", "warden", "eclipse"];
 

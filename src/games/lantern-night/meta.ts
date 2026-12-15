@@ -12,6 +12,13 @@ export interface Meta {
   /** Embers to spend in the Lantern Workshop, and the ranks already bought. */
   embers: number;
   shop: Partial<Record<WorkId, number>>;
+  /** Milestone lanterns lit, a bit mask per "night:moon" (nights.ts). */
+  miles: Record<string, number>;
+  /**
+   * Night 1 counts as won: the save is from before the Nights and some keeper
+   * had already seen a dawn. Set once, when such a save is first loaded.
+   */
+  night1: boolean;
 }
 
 const KEY = "lantern-night:meta";
@@ -26,7 +33,19 @@ export function loadMeta(): Meta {
     bestTime: m.bestTime ?? 0,
     embers: typeof m.embers === "number" && m.embers >= 0 ? Math.floor(m.embers) : 0,
     shop: m.shop && typeof m.shop === "object" ? m.shop : {},
+    miles: cleanMiles(m.miles),
+    night1: m.night1 === true || (m.miles === undefined && Object.values(m.dawns ?? {}).some((v) => typeof v === "number" && v > 0)),
   };
+}
+
+/** Only well-formed "night:moon" keys with a small bit mask survive a load. */
+function cleanMiles(v: unknown): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!v || typeof v !== "object" || Array.isArray(v)) return out;
+  for (const [k, n] of Object.entries(v as Record<string, unknown>)) {
+    if (/^\d{1,2}:\d{1,2}$/.test(k) && typeof n === "number" && Number.isInteger(n) && n > 0 && n < 8) out[k] = n;
+  }
+  return out;
 }
 
 export function storeMeta(meta: Meta): void {

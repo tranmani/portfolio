@@ -1,7 +1,10 @@
 import type { Rand } from "../core/rng";
-import { BOSS_EVERY, BOSS_ORDER, DAWN, ENEMIES, dmgScale, hpScale, moonMods, spawnRate, waveMix, type EnemyKind } from "./content";
+import { BOSS_EVERY, DAWN, ENEMIES, dmgScale, hpScale, moonMods, spawnRate, waveMix, type EnemyKind } from "./content";
 import type { Enemy, World } from "./world";
 import { elitePack, emberRain, fresh, rollAffix, treasureMoth } from "./omens";
+import { nightDef, nightMix, slotBoss } from "./nights";
+import { BRIDGE_HW, entry, onGround, shapeOf } from "./shape";
+import { box, spiral, wall } from "./formations";
 
 /**
  * Where the shadows come from: the steady spawn, elites, night events and
@@ -23,7 +26,8 @@ export function diffT(w: World): number {
 export function spawn(w: World, k: EnemyKind, x: number, y: number, elite = false, bossScale = 1): Enemy {
   const d = ENEMIES[k];
   const mm = moonMods(w.moon);
-  const hp = d.boss ? d.hp * mm.boss * bossScale : d.hp * hpScale(diffT(w)) * mm.hp * (elite ? 8 : 1);
+  const nd = nightDef(w.night);
+  const hp = (d.boss ? d.hp * mm.boss * bossScale : d.hp * hpScale(diffT(w)) * mm.hp * (elite ? 8 : 1)) * nd.hp;
   const e: Enemy = {
     id: w.nextId++,
     k,
@@ -35,7 +39,7 @@ export function spawn(w: World, k: EnemyKind, x: number, y: number, elite = fals
     max: hp,
     r: d.r * (elite ? 1.5 : 1),
     spd: d.speed * mm.speed * (0.92 + R.next() * 0.16),
-    dmg: d.dmg * mm.dmg * (elite ? 1.5 : 1) * dmgScale(diffT(w)),
+    dmg: d.dmg * mm.dmg * (elite ? 1.5 : 1) * dmgScale(diffT(w)) * nd.dmg,
     xp: d.xp * (elite ? 10 : 1),
     elite,
     boss: !!d.boss,
@@ -72,7 +76,7 @@ export function spawnTick(w: World, dt: number): void {
     w.nextEvent += dt;
   }
   w.spawnAcc += dt * rate * mm.spawn * (duel ? DUEL_SPAWN : 1);
-  const mix = waveMix(diffT(w));
+  const mix = nightMix(w.night, waveMix(diffT(w)));
   while (w.spawnAcc >= 1) {
     w.spawnAcc -= 1;
     if (w.enemies.length >= capN) continue;
@@ -87,21 +91,21 @@ export function spawnTick(w: World, dt: number): void {
         b.dy = Math.sin(a);
       }
     } else {
-      const [x, y] = edgePoint(w);
+      const [x, y] = entry(w, R, k);
       spawn(w, k, x, y);
     }
   }
 
   if (w.t >= w.nextElite) {
-    w.nextElite += mm.eliteEvery;
+    w.nextElite += mm.eliteEvery * nightDef(w.night).elite;
     const kinds = mix.filter(([k]) => k !== "bat");
-    const [x, y] = edgePoint(w);
-    rollAffix(w, spawn(w, R.weighted(kinds), x, y, true));
+    rollAffix(w, eliteAt(w, kinds));
     w.ev.push({ t: "elite" });
   }
 
   if (w.t >= w.nextEvent) {
-    w.nextEvent += 150;
+    // Generation 6 adds the formations, and the events come a little closer together.
+    w.nextEvent += w.gen >= 6 ? 110 : 150;
     nightEvent(w);
   }
 
@@ -117,18 +121,43 @@ export function spawnTick(w: World, dt: number): void {
   }
 }
 
-/** Which boss comes at clock t, and its health scale: the three in order, then round again stronger. */
+/**
+ * A new elite of one of these kinds, just off screen. The meadow keeps its old
+ * order of draws (place, then kind); a shaped map needs the kind first, as
+ * flyers and walkers come in from different places.
+ */
+export function eliteAt(w: World, kinds: [EnemyKind, number][], ang?: number): Enemy {
+  if (shapeOf(w) === "open") {
+    const [x, y] = edgePoint(w, ang);
+    return spawn(w, R.weighted(kinds), x, y, true);
+  }
+  const k = R.weighted(kinds);
+  const [x, y] = entry(w, R, k, ang);
+  return spawn(w, k, x, y, true);
+}
+
+/**
+ * Which boss comes at clock t, and its health scale: the Night's three in
+ * order, then round again stronger. Each slot has the same health on every
+ * Night (nights.ts SLOT_HP), so the scale is 1 on the meadow.
+ */
 export function bossAt(w: World, t: number): [EnemyKind, number] {
-  if (w.mode !== "endless" && !w.dawn && t < DAWN + 1) return [BOSS_ORDER[Math.min(2, Math.round(t / BOSS_EVERY) - 1)]!, 1];
-  return [BOSS_ORDER[w.bossCount % 3]!, 1 + 0.6 * Math.floor(w.bossCount / 3) + (w.mode === "endless" ? 0.3 : 0.8)];
+  if (w.mode !== "endless" && !w.dawn && t < DAWN + 1) return slotBoss(w.night, Math.min(2, Math.round(t / BOSS_EVERY) - 1));
+  const [k, slot] = slotBoss(w.night, w.bossCount);
+  return [k, (1 + 0.6 * Math.floor(w.bossCount / 3) + (w.mode === "endless" ? 0.3 : 0.8)) * slot];
 }
 
 /** Night events in their order: the old three, with the omen events woven between them. */
 const ROTATION = [0, 3, 1, 4, 2, 5];
+/** Generation 6: the three formations (6 wall, 7 spiral, 8 box) join the rotation. */
+const ROTATION6 = [0, 6, 3, 1, 7, 4, 2, 8, 5];
 
-function nightEvent(w: World): void {
-  const n = fresh(w) ? ROTATION[w.eventN++ % ROTATION.length]! : w.eventN++ % 3;
-  if (n === 3) treasureMoth(w);
+export function nightEvent(w: World): void {
+  const n = w.gen >= 6 ? ROTATION6[w.eventN++ % ROTATION6.length]! : fresh(w) ? ROTATION[w.eventN++ % ROTATION.length]! : w.eventN++ % 3;
+  if (n === 6) wall(w, R);
+  else if (n === 7) spiral(w, R);
+  else if (n === 8) box(w, R);
+  else if (n === 3) treasureMoth(w);
   else if (n === 4) emberRain(w);
   else if (n === 5) elitePack(w);
   else if (n === 0) {
@@ -142,11 +171,24 @@ function nightEvent(w: World): void {
     w.ev.push({ t: "event", text: "Bat swarm incoming!" });
   } else if (n === 1) {
     const k: EnemyKind = diffT(w) > 480 ? "wraith" : "shade";
-    for (let i = 0; i < 26; i++) {
-      const a = (i / 26) * Math.PI * 2;
-      spawn(w, k, w.x + Math.cos(a) * (w.viewR + 10), w.y + Math.sin(a) * (w.viewR + 10));
+    if (shapeOf(w) === "bridge") {
+      // On the bridge the ring is two lines across the deck, one at each end.
+      for (let i = 0; i < 26; i++) {
+        const end = i < 13 ? -1 : 1;
+        const x = (((i % 13) + 0.5) / 13 - 0.5) * 2 * (BRIDGE_HW - 16);
+        spawn(w, k, x, w.y + end * (w.viewR + 10));
+      }
+    } else {
+      for (let i = 0; i < 26; i++) {
+        const a = (i / 26) * Math.PI * 2;
+        // In the court the part of the ring beyond a wall comes over the wall
+        // instead, but never close to a keeper standing by that wall.
+        const [x, y] = onGround(w, w.x + Math.cos(a) * (w.viewR + 10), w.y + Math.sin(a) * (w.viewR + 10), 20);
+        if (Math.hypot(x - w.x, y - w.y) < w.viewR * 0.6) continue;
+        spawn(w, k, x, y);
+      }
     }
-    w.ev.push({ t: "event", text: "Surrounded!" });
+    w.ev.push({ t: "event", text: shapeOf(w) === "bridge" ? "Shadows at both ends of the bridge!" : "Surrounded!" });
   } else if (n === 2) {
     const a = R.next() * Math.PI * 2;
     for (let i = 0; i < 36; i++) {
@@ -170,5 +212,6 @@ export function arenaSpot(w: World): [number, number] {
     d = 1;
   }
   a.b = 1;
-  return [a.x + (dx / d) * a.r * 0.6, a.y + (dy / d) * a.r * 0.6];
+  // On the court part of the ring may lie beyond the walls: the boss steps in on the yard side.
+  return onGround(w, a.x + (dx / d) * a.r * 0.6, a.y + (dy / d) * a.r * 0.6, 44);
 }

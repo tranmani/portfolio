@@ -1,12 +1,15 @@
 import { sprite, roundRect, shortNum, compact } from "../core/canvas";
 import { ENEMIES, WEAPONS, CHARMS, DAWN, xpNeed, lv, type EnemyKind } from "./content";
 import { lightRadius, statsOf, bossAlive, watch, weaponNow, type World } from "./sim";
-import { art, glow, rgb, darkness, DARK, groundPattern, keeperArt, enemyArt, weaponIcon, awakeIcon, charmIcon, url } from "./art";
+import { art, glow, rgb, darkness, keeperArt, enemyArt, weaponIcon, awakeIcon, charmIcon, url } from "./art";
 import { drawOmens, markAura, markLabel, omenHud } from "./omen-draw";
 import { airLift, arenaLamps, bossBarMark, bossHud, drawArena, drawWarns, rageAura } from "./boss-draw";
 import { bossTitle } from "./bosses";
 import { counters } from "./hud-counters";
 import { rootMark, skillOver, skillUnder } from "./skill-draw";
+import { FLIES } from "./enemies";
+import { finalBoss, nightDef } from "./nights";
+import { behindPillar, drawFloor, drawPillar, pillarBase, pillarShadow, pillarsInView } from "./map-draw";
 
 /**
  * Lantern Night on a canvas. The camera follows the keeper; the night is a
@@ -46,8 +49,11 @@ const SIZE: Record<EnemyKind, number> = {
   moth: 1.9,
   warden: 2.5,
   eclipse: 2.5,
+  ferryman: 2.6,
+  wyrm: 2.4,
+  gargoyle: 2.3,
+  king: 2.6,
 };
-const FLIES: Partial<Record<EnemyKind, true>> = { wisp: true, bat: true, wraith: true, moth: true, eclipse: true };
 const KEEPER_H = 40;
 
 const GEM_COL = ["#8fe3ff", "#9cff9a", "#ffcf5a"];
@@ -159,8 +165,8 @@ function age(dt: number): void {
 }
 
 /** Fills the screen outside a square with the night colour, skipping empty strips. */
-function frame(c: CanvasRenderingContext2D, W: number, H: number, x0: number, y0: number, x1: number, y1: number): void {
-  c.fillStyle = DARK;
+function frame(c: CanvasRenderingContext2D, dark: string, W: number, H: number, x0: number, y0: number, x1: number, y1: number): void {
+  c.fillStyle = dark;
   if (y0 > 0) c.fillRect(0, 0, W, y0);
   if (y1 < H) c.fillRect(0, y1, W, H - y1);
   const top = Math.max(0, y0);
@@ -168,6 +174,21 @@ function frame(c: CanvasRenderingContext2D, W: number, H: number, x0: number, y0
   if (bot <= top) return;
   if (x0 > 0) c.fillRect(0, top, x0, bot - top);
   if (x1 < W) c.fillRect(x1, top, W - x1, bot - top);
+}
+
+/** A shadow's painted body, squashed by sq and lifted by hop; a plain disc until its picture loads. */
+function body(c: CanvasRenderingContext2D, w: World, e: World["enemies"][number], k: number, H: number, sq: number, hop: number): void {
+  const im = art(enemyArt(e.k), H * k, e.x > w.x, e.flash > 0);
+  if (!im) {
+    c.fillStyle = e.flash > 0 ? "#fff" : ENEMIES[e.k].color;
+    c.beginPath();
+    c.arc(e.x, e.y, e.r, 0, Math.PI * 2);
+    c.fill();
+    return;
+  }
+  const dh = H * (1 + sq);
+  const dw = (im.width / im.height) * H * (1 - sq * 0.8);
+  c.drawImage(im, e.x - dw / 2, e.y + e.r * 0.85 - dh + hop, dw, dh);
 }
 
 function glowAt(c: CanvasRenderingContext2D, color: string, x: number, y: number, r: number): void {
@@ -182,6 +203,29 @@ const ORB = rgb("#c44dff");
 const GOLD = rgb("#ffd36b");
 const GEM_GLOW = GEM_COL.map(rgb);
 const ITEM_GLOW: Partial<Record<string, string>> = { heart: rgb("#ff6b81"), magnet: rgb("#8fe3ff"), bomb: rgb("#fff1c4") };
+
+/** The keeper, with whatever its skill draws under and over it. */
+function drawKeeper(c: CanvasRenderingContext2D, w: World, k: number, moving: boolean): void {
+  const blink = w.inv > 0 && Math.floor(w.t * 20) % 2 === 0;
+  skillUnder(c, w);
+  if (!blink) {
+    c.drawImage(shadowBlob, w.x - 11, w.y + 6, 22, 7);
+    const step = moving ? Math.abs(Math.sin(w.t * 11)) : 0;
+    const breathe = Math.sin(w.t * 2.5) * 0.025;
+    const im = art(keeperArt(w.keeper), KEEPER_H * k, w.fx0 < 0);
+    if (im) {
+      const dh = KEEPER_H * (1 + breathe - step * 0.05);
+      const dw = (im.width / im.height) * KEEPER_H * (1 - breathe + step * 0.04);
+      c.drawImage(im, w.x - dw / 2, w.y + 9 - dh - step * 3, dw, dh);
+    } else {
+      c.fillStyle = "#f6dcc0";
+      c.beginPath();
+      c.arc(w.x, w.y - 4, 9, 0, Math.PI * 2);
+      c.fill();
+    }
+  }
+  skillOver(c, w);
+}
 
 export function draw(c: CanvasRenderingContext2D, w: World, S: Screen, stick: Stick, alpha: number): void {
   void alpha;
@@ -202,8 +246,7 @@ export function draw(c: CanvasRenderingContext2D, w: World, S: Screen, stick: St
   const world = () => c.setTransform(k, 0, 0, k, S.dpr * (S.w / 2 - camX * s), S.dpr * (S.h / 2 - camY * s));
 
   world();
-  c.fillStyle = groundPattern(c) ?? "#25301f";
-  c.fillRect(camX - hw - 2, camY - hh - 2, hw * 2 + 4, hh * 2 + 4);
+  drawFloor(c, w, { x0: camX - hw - 2, y0: camY - hh - 2, x1: camX + hw + 2, y1: camY + hh + 2 });
 
   // Embers on the ground glow from below.
   if (w.patches.length) {
@@ -237,8 +280,38 @@ export function draw(c: CanvasRenderingContext2D, w: World, S: Screen, stick: St
     c.drawImage(shadowBlob, e.x - e.r * sh, e.y + e.r * (0.95 - 0.4 * sh), e.r * 2 * sh, e.r * 0.8 * sh);
   }
 
+  // The court's pillars stand among the bodies, in depth order: each pillar is
+  // drawn just before the first body whose feet are in front of its base, so
+  // every body is drawn once, in its own pose.
+  const pillars = pillarsInView(w, inView).sort((a, b) => a[1] - b[1]);
+  for (const [px, py] of pillars) pillarShadow(c, shadowBlob, px, py);
+  const feet = (e: (typeof w.enemies)[number]) => e.y + e.r * 0.85;
+  const order = pillars.length ? w.enemies.slice().sort((a, b) => feet(a) - feet(b)) : w.enemies;
+  let pi = 0;
+  // A pillar in front of the keeper turns see-through, so the keeper is never
+  // lost behind stone. The keeper is drawn just before the first such pillar,
+  // which then goes down half clear at its own depth: bodies in front of the
+  // stone still cover both.
+  let keeperDone = false;
+  const keeperNow = () => {
+    if (keeperDone) return;
+    keeperDone = true;
+    drawKeeper(c, w, k, stick.on);
+  };
+  const nextPillar = () => {
+    const [px, py] = pillars[pi++]!;
+    const hides = behindPillar(px, py, w.x, w.y + 9, 8, KEEPER_H);
+    if (hides) {
+      keeperNow();
+      c.globalAlpha = 0.5;
+    }
+    drawPillar(c, k, px, py);
+    c.globalAlpha = 1;
+  };
+
   // Shadows, painted, each breathing on its own beat.
-  for (const e of w.enemies) {
+  for (const e of order) {
+    while (pi < pillars.length && pillarBase(pillars[pi]![1]) <= feet(e)) nextPillar();
     const H = e.r * SIZE[e.k];
     if (!inView(e.x, e.y, H)) continue;
     const beat = w.t * (e.k === "bat" ? 16 : e.boss ? 3 : 7) + e.id * 1.7;
@@ -258,18 +331,9 @@ export function draw(c: CanvasRenderingContext2D, w: World, S: Screen, stick: St
       glowAt(c, e.burn > 0 ? EMBER : BRIAR, e.x, e.y, e.r * 1.6);
       c.globalAlpha = 1;
     }
-    const im = art(enemyArt(e.k), H * k, e.x > w.x, e.flash > 0);
-    if (!im) {
-      c.fillStyle = e.flash > 0 ? "#fff" : ENEMIES[e.k].color;
-      c.beginPath();
-      c.arc(e.x, e.y, e.r, 0, Math.PI * 2);
-      c.fill();
-      continue;
-    }
-    const dh = H * (1 + sq);
-    const dw = (im.width / im.height) * H * (1 - sq * 0.8);
-    c.drawImage(im, e.x - dw / 2, e.y + e.r * 0.85 - dh + hop, dw, dh);
+    body(c, w, e, k, H, sq, hop);
   }
+  while (pi < pillars.length) nextPillar();
   for (const e of w.enemies) if (e.ax && inView(e.x, e.y, e.r * SIZE[e.k])) markLabel(c, e, e.y + e.r * (0.85 - SIZE[e.k]) - 6);
 
   // Death pops: the shape flashes white and swells away.
@@ -284,27 +348,8 @@ export function draw(c: CanvasRenderingContext2D, w: World, S: Screen, stick: St
   }
   c.globalAlpha = 1;
 
-  // Keeper
-  const blink = w.inv > 0 && Math.floor(w.t * 20) % 2 === 0;
-  const moving = stick.on;
-  skillUnder(c, w);
-  if (!blink) {
-    c.drawImage(shadowBlob, w.x - 11, w.y + 6, 22, 7);
-    const step = moving ? Math.abs(Math.sin(w.t * 11)) : 0;
-    const breathe = Math.sin(w.t * 2.5) * 0.025;
-    const im = art(keeperArt(w.keeper), KEEPER_H * k, w.fx0 < 0);
-    if (im) {
-      const dh = KEEPER_H * (1 + breathe - step * 0.05);
-      const dw = (im.width / im.height) * KEEPER_H * (1 - breathe + step * 0.04);
-      c.drawImage(im, w.x - dw / 2, w.y + 9 - dh - step * 3, dw, dh);
-    } else {
-      c.fillStyle = "#f6dcc0";
-      c.beginPath();
-      c.arc(w.x, w.y - 4, 9, 0, Math.PI * 2);
-      c.fill();
-    }
-  }
-  skillOver(c, w);
+  // Keeper, unless a pillar in front of it already put it down.
+  keeperNow();
 
   // Thorns
   const th = lv(w.weapons, "thorns");
@@ -339,8 +384,9 @@ export function draw(c: CanvasRenderingContext2D, w: World, S: Screen, stick: St
   const hx = Math.round((S.w / 2 - sx) * S.dpr - lr);
   const hy = Math.round((S.h / 2 - sy) * S.dpr - lr);
   const hs = Math.round(lr * 2);
-  c.drawImage(darkness(), hx, hy, hs, hs);
-  frame(c, c.canvas.width, c.canvas.height, hx, hy, hx + hs, hy + hs);
+  const nd = nightDef(w.night);
+  c.drawImage(darkness(nd.dark, nd.tint), hx, hy, hs, hs);
+  frame(c, nd.dark, c.canvas.width, c.canvas.height, hx, hy, hx + hs, hy + hs);
 
   // Everything that glows sits above the dark.
   world();
@@ -549,7 +595,7 @@ function hud(c: CanvasRenderingContext2D, w: World, S: Screen, stick: Stick): vo
   if (w.mode !== "endless" && !w.dawn) {
     c.font = "700 10px Nunito, system-ui, sans-serif";
     c.fillStyle = "rgba(255,244,224,0.7)";
-    c.fillText(t < DAWN ? `final boss in ${Math.ceil((DAWN - t) / 60)} min` : "kill the Eclipse", S.w / 2, 40);
+    c.fillText(t < DAWN ? `final boss in ${Math.ceil((DAWN - t) / 60)} min` : `kill the ${ENEMIES[finalBoss(w.night)].name.replace(/^The /, "")}`, S.w / 2, 40);
   } else if (w.dawn) {
     c.font = "700 10px Nunito, system-ui, sans-serif";
     c.fillStyle = "#ffd77a";

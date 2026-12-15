@@ -10,7 +10,7 @@ import { shell, boot, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, 
 import { KEEPERS, WEAPONS, CHARMS, ENEMIES, FEATS, MAX_MOON, lv, offers, offerFor, offerKey, offerName, offerText, moonScore, embersFor, type KeeperId, type Offer } from "./content";
 import { newWorld, step, takeRelic, withRng, snapshot, statsOf, baseScore, type World, type RunMode } from "./sim";
 import { draw, kick, burst, clearFx, type Screen, type Stick } from "./draw";
-import { loadArt, weaponIcon, awakeIcon, charmIcon, relicIcon, url as artUrl } from "./art";
+import { loadArt, loadNightArt, weaponIcon, awakeIcon, charmIcon, relicIcon, url as artUrl } from "./art";
 import { chestReveal, prizeText, reduced } from "./chest-reveal";
 import type { Ev } from "./world";
 import { BONDS, RELICS, LIMIT_MAX, relicById } from "./bonds";
@@ -18,7 +18,8 @@ import { BOONS, BOON_TIME } from "./omens";
 import { bossTitle } from "./bosses";
 import { synergyPanel } from "./synergies";
 import { loadMeta, storeMeta, unlockFeats, type Meta } from "./meta";
-import { keeperPanel, workshopPanel, codexPanel, featsPanel, buildPanel } from "./menus";
+import { keeperPanel, workshopPanel, codexPanel, featsPanel, buildPanel, nightPanel } from "./menus";
+import { NIGHTS, mileKey, milestones, nightArt, nightDef, nightMode, nightOfMode, nightsOpen, type MileGain } from "./nights";
 import { skillButton } from "./skill-button";
 import { skillReady } from "./skills";
 import { SKILLS, skillLevel } from "./skill-data";
@@ -68,11 +69,29 @@ const GEN3_DAY = "2026-12-16";
 const GEN4_DAY = "2026-12-18";
 /** The first day the Daily plays with Lantern skills (rules generation 5). */
 const GEN5_DAY = "2026-12-20";
+/** The first day the Daily plays on any of the Nights, with formations (rules generation 6). */
+const GEN6_DAY = "2026-12-22";
 
 /** The rules a new run plays by: the Daily by its date, so one day's board never mixes two rule sets. */
 function rulesFor(id: string, date: string): number {
-  if (id !== "daily") return 5;
-  return date < NEW_RULES_DAY ? 1 : date < GEN3_DAY ? 2 : date < GEN4_DAY ? 3 : date < GEN5_DAY ? 4 : 5;
+  if (id !== "daily") return 6;
+  return date < NEW_RULES_DAY ? 1 : date < GEN3_DAY ? 2 : date < GEN4_DAY ? 3 : date < GEN5_DAY ? 4 : date < GEN6_DAY ? 5 : 6;
+}
+
+/** Every leaderboard: Survival once per Night, the Daily and Endless. */
+const BOARD_MODES: Mode[] = [...NIGHTS.map((d) => nightMode(d.n)), ...info.modes.filter((m) => !nightOfMode(m.id))];
+
+/** The menu mode a run belongs to: a Survival run's Night picks its board. */
+function modeOf(ww: World): Mode {
+  if (ww.mode === "dusk") return nightMode(ww.night ?? 1);
+  return info.modes.find((m) => m.id === ww.mode) ?? info.modes[0]!;
+}
+
+/** The Daily's keeper and, from generation 6, its Night: the same for everyone on a day. */
+function dailyDraw(gen: number): { keeper: KeeperId; night: number } {
+  const r = new Rand(dailySeed(GAME) ^ 0x2545f491);
+  const keeper = KEEPERS[r.int(0, KEEPERS.length - 1)]!.id;
+  return { keeper, night: gen >= 6 ? r.int(1, NIGHTS.length) : 1 };
 }
 
 const meta: Meta = loadMeta();
@@ -127,13 +146,19 @@ function begin(m: Mode, keeper: KeeperId, moon: number): void {
   warned = false;
   // The daily is a shared race, so workshop upgrades stay home for it, and every skill plays at level 1.
   const daily = m.id === "daily";
-  w = newWorld(m.id as RunMode, keeper, moon, seed, daily ? {} : meta.shop, rulesFor(m.id, runDate), daily ? 1 : skillLevel(meta.dawns[keeper] ?? 0));
+  const gen = rulesFor(m.id, runDate);
+  // Survival modes carry their Night in the id (dusk, dusk2, ...); all of them run as "dusk".
+  const night = daily ? dailyDraw(gen).night : nightOfMode(m.id) || 1;
+  const run: RunMode = nightOfMode(m.id) ? "dusk" : (m.id as RunMode);
+  w = newWorld(run, keeper, moon, seed, daily ? {} : meta.shop, gen, daily ? 1 : skillLevel(meta.dawns[keeper] ?? 0), night);
+  if (night > 1) void loadNightArt(nightArt(night));
   clearFx();
   ended = false;
   calm();
   fitView(w);
   start();
-  toast(sh, m.id === "endless" ? "Endless: starts at minute 2 with 3 upgrades. Never ends." : "Survive 15 minutes and kill the final boss", 2000);
+  const rule = nightDef(w.night).rule;
+  toast(sh, m.id === "endless" ? "Endless: starts at minute 2 with 3 upgrades. Never ends." : rule ? `${nightDef(w.night).name}. ${rule}` : "Survive 15 minutes and kill the final boss", rule ? 3200 : 2000);
 }
 
 function start(): void {
@@ -177,7 +202,8 @@ function resume(s: Saved): void {
   ended = false;
   calm();
   fitView(w);
-  mode = info.modes.find((m) => m.id === s.w.mode) ?? info.modes[0]!;
+  mode = modeOf(w);
+  if ((w.night ?? 1) > 1) void loadNightArt(nightArt(w.night!));
   runStart(mode.id, { resumed: true });
   runDate = s.date;
   const chests = Array.isArray(s.reveals) ? s.reveals.filter((e) => e && e.t === "chest" && Array.isArray(e.prizes)) : [];
@@ -524,12 +550,15 @@ function dawn(): void {
   if (!w) return;
   live = false;
   keys.enabled = false;
+  const openBefore = nightsOpen(meta.miles, meta.night1);
   meta.dawns[w.keeper] = (meta.dawns[w.keeper] ?? 0) + 1;
   let unlocked = false;
   if (w.mode === "dusk" && w.moon >= meta.moon && meta.moon < MAX_MOON) {
     meta.moon = w.moon + 1;
     unlocked = true;
   }
+  const lit = lightLanterns(w);
+  const opened = nightsOpen(meta.miles, meta.night1) > openBefore ? NIGHTS[openBefore] : undefined;
   storeMeta(meta);
   checkFeats();
   chime(392, 8, 0.1);
@@ -540,6 +569,8 @@ function dawn(): void {
     title: "Victory!",
     body: [
       h("p", { class: "gx-blurb" }, `You survived ${Math.floor(w.t / 60)} minutes. ${unlocked ? `Difficulty ${meta.moon} unlocked.` : ""}`),
+      opened ? h("p", { class: "gx-blurb" }, `Night ${opened.n}, ${opened.name}, is open.`) : null,
+      lit.length ? h("p", { class: "gx-blurb" }, `Lanterns lit: ${lanternText(lit)}.`) : null,
       h("p", { class: "gx-blurb" }, "Overtime: keep scoring, but bosses respawn stronger."),
     ],
     actions: [
@@ -548,6 +579,23 @@ function dawn(): void {
     ],
   });
 }
+
+/**
+ * Survival's milestone lanterns: gold the first time a run on a Night reaches
+ * 5 minutes, 10 minutes and the win, at each difficulty. Called at the win and
+ * again at the end; a lantern already lit pays nothing twice.
+ */
+function lightLanterns(ww: World): MileGain[] {
+  if (ww.mode !== "dusk") return [];
+  const key = mileKey(ww.night ?? 1, ww.moon);
+  const r = milestones(meta.miles[key] ?? 0, ww.moon, ww.t, ww.dawn);
+  if (!r.got.length) return [];
+  meta.miles[key] = r.mask;
+  meta.embers += r.got.reduce((a, g) => a + g.embers, 0);
+  return r.got;
+}
+
+const lanternText = (got: MileGain[]) => got.map((g) => `${g.label} +${g.embers} gold`).join(", ");
 
 function finish(): void {
   if (!w || ended) return;
@@ -565,6 +613,7 @@ function finish(): void {
   const score = moonScore(baseScore(ww), ww.moon);
   const embers = embersFor(score);
   meta.embers += embers;
+  const lit = lightLanterns(ww);
   checkFeats(true);
   storeMeta(meta);
   const keeper = KEEPERS.find((k) => k.id === ww.keeper)!;
@@ -575,7 +624,7 @@ function finish(): void {
   const t = Math.floor(played);
   endRun(sh, {
     mode,
-    modes: info.modes,
+    modes: BOARD_MODES,
     score,
     seconds: t,
     started: dayOf(runDate),
@@ -590,6 +639,7 @@ function finish(): void {
       ["Level", String(ww.level)],
       ["Difficulty", String(ww.moon)],
       ["Gold earned", `${embers} (total ${meta.embers})`],
+      ...(lit.length ? [["Lanterns lit", lanternText(lit)] as [string, string]] : []),
       ["Build", build.join(", ")],
     ],
     onAgain: () => (ww.mode === "daily" ? play(mode) : begin(mode, ww.keeper, ww.moon)),
@@ -615,7 +665,7 @@ function showMenu(): void {
   const resumeAct: Action | null = s
     ? {
         label: "Continue",
-        sub: `${info.modes.find((m) => m.id === s.w.mode)?.label ?? ""} · ${KEEPERS.find((k) => k.id === s.w.keeper)?.name ?? ""} · ${Math.floor(s.w.t / 60)} min · level ${s.w.level}`,
+        sub: `${modeOf(s.w).label} · ${KEEPERS.find((k) => k.id === s.w.keeper)?.name ?? ""} · ${Math.floor(s.w.t / 60)} min · level ${s.w.level}`,
         onClick: () => resume(s),
       }
     : null;
@@ -639,13 +689,14 @@ function showMenu(): void {
 function play(m: Mode): void {
   if (savedRun() && !confirmReplace()) return;
   if (m.id === "daily") {
-    const r = new Rand(dailySeed(GAME) ^ 0x2545f491);
-    const k = KEEPERS[r.int(0, KEEPERS.length - 1)]!;
+    const d = dailyDraw(rulesFor("daily", todayKey()));
+    const k = KEEPERS.find((x) => x.id === d.keeper)!;
     begin(m, k.id, 3);
-    toast(sh, `Daily: ${k.name}, Difficulty 3`, 2200);
+    toast(sh, `Daily: ${k.name}, Difficulty 3${d.night > 1 ? `, ${nightDef(d.night).name}. ${nightDef(d.night).rule}` : ""}`, d.night > 1 ? 3600 : 2400);
     return;
   }
-  keeperPanel(sh, meta, m, begin, showMenu);
+  if (nightOfMode(m.id)) nightPanel(sh, meta, begin, showMenu);
+  else keeperPanel(sh, meta, m, begin, showMenu);
 }
 
 /** A started run is saved; starting another replaces it, so say so once. */
@@ -846,5 +897,5 @@ function render(): boolean {
   return live || flash > 0 || bomb > 0;
 }
 
-renderPageBoards(GAME, info.modes);
+renderPageBoards(GAME, BOARD_MODES);
 boot(sh, showMenu);

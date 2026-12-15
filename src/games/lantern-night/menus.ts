@@ -3,7 +3,8 @@ import { chime } from "../core/audio";
 import { showPanel, toast, h, type Action, type Mode, type Shell } from "../core/ui";
 import { KEEPERS, WEAPONS, CHARMS, ENEMIES, FEATS, MOONS, moonMods, MAX_MOON, lv, moonScore, weaponById, WORKS, workCost, type KeeperId, type EnemyKind } from "./content";
 import { BONDS, bondPower, relicById } from "./bonds";
-import { keeperArt, url as artUrl } from "./art";
+import { keeperArt, loadNightArt, url as artUrl } from "./art";
+import { NIGHTS, bossWhen, toughText, finalBoss, mileKey, mileList, nightArt, nightMode, nightOfMode, nightsOpen } from "./nights";
 import { baseScore } from "./sim";
 import { BOSSES, PATTERNS, type PatternId } from "./bosses";
 import type { World } from "./world";
@@ -17,6 +18,45 @@ import { SKILL_MAX, skillCd, skillLevel, skillOf, winsToNext } from "./skill-dat
  */
 
 type Begin = (m: Mode, keeper: KeeperId, moon: number) => void;
+
+/** One line on a Night's milestone lanterns at a difficulty: which are lit, and what the rest pay. */
+function lanternLine(meta: Meta, night: number, moon: number): string {
+  const list = mileList(meta.miles[mileKey(night, moon)] ?? 0, moon);
+  const lit = list.filter((x) => x.lit);
+  const dark = list.filter((x) => !x.lit);
+  if (!dark.length) return "All 3 lanterns lit.";
+  const left = dark.map((x) => `${x.label} +${x.embers} gold`).join(", ");
+  return `Lanterns ${lit.length}/3. To light: ${left}.`;
+}
+
+
+/** Survival's first step: choose a Night. A locked Night shows what opens it. */
+export function nightPanel(sh: Shell, meta: Meta, begin: Begin, back: () => void): void {
+  const open = nightsOpen(meta.miles, meta.night1);
+  const actions: Action[] = NIGHTS.map((d) => {
+    const locked = d.n > open;
+    return {
+      label: `Night ${d.n}: ${d.name}`,
+      sub: locked ? `Win Night ${d.n - 1} to unlock.` : [d.blurb, d.rule, toughText(d.n), lanternLine(meta, d.n, meta.moon)].filter(Boolean).join(" "),
+      icon: artUrl(finalBoss(d.n)),
+      primary: d.n === open,
+      disabled: locked,
+      onClick: () => {
+        if (locked) return;
+        // Fetch the Night's floors and bosses while the hero is chosen.
+        void loadNightArt(nightArt(d.n));
+        keeperPanel(sh, meta, nightMode(d.n), begin, () => nightPanel(sh, meta, begin, back));
+      },
+    };
+  });
+  actions.push({ label: "Back", onClick: back });
+  showPanel(sh, {
+    kicker: "Survival",
+    title: "Choose a Night",
+    body: [h("p", { class: "gx-blurb" }, "Each Night has its own ground, bosses and rule. Win one to open the next. Lanterns pay gold once, the first time you reach them at each difficulty.")],
+    actions,
+  });
+}
 
 export function keeperPanel(sh: Shell, meta: Meta, m: Mode, begin: Begin, back: () => void): void {
   const actions: Action[] = KEEPERS.map((k, i) => {
@@ -45,10 +85,12 @@ function skillLine(k: KeeperId, wins: number, daily: boolean): string {
 
 function moonPanel(sh: Shell, meta: Meta, m: Mode, keeper: KeeperId, begin: Begin, back: () => void): void {
   const actions: Action[] = [];
+  const night = nightOfMode(m.id);
   for (let n = meta.moon; n >= 0; n--) {
+    const base = n === 0 ? "Base difficulty." : `${MOONS[n - 1]}${n > 1 ? " Plus all lower modifiers." : ""} Enemy HP +${Math.round((moonMods(n).hp - 1) * 100)}% in all. Score x${(1 + 0.2 * n).toFixed(1)}.`;
     actions.push({
       label: n === 0 ? "Normal" : `Difficulty ${n}`,
-      sub: n === 0 ? "Base difficulty." : `${MOONS[n - 1]}${n > 1 ? " Plus all lower modifiers." : ""} Enemy HP +${Math.round((moonMods(n).hp - 1) * 100)}% in all. Score x${(1 + 0.2 * n).toFixed(1)}.`,
+      sub: night ? `${base} ${lanternLine(meta, night, n)}` : base,
       primary: n === meta.moon,
       onClick: () => begin(m, keeper, n),
     });
@@ -117,7 +159,7 @@ export function codexPanel(sh: Shell, meta: Meta, back: () => void): void {
       { class: n ? "ln-done ln-mon" : "ln-mon" },
       artImg(h("img", { alt: "", width: "48", height: "48", loading: "lazy", class: n ? "" : "ln-unseen" }), artUrl(k)),
       h("b", null, n ? d.name : "???"),
-      n ? ` ${d.text} Kills: ${n.toLocaleString("en")}.` : " Not encountered yet.",
+      n ? ` ${bossWhen(k) ? `${bossWhen(k)} ` : ""}${d.text} Kills: ${n.toLocaleString("en")}.` : " Not encountered yet.",
       n && BOSSES[k] ? bossLore(k) : null,
     );
   });

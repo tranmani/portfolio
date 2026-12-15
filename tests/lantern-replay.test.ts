@@ -32,8 +32,8 @@ function fullRun(seed: number, gen: number, seconds: number): string {
   return worldHash(w);
 }
 
-function digest(seed: number, gen: number, seconds: number): string {
-  const w = newWorld("dusk", "wren", 0, seed, {}, gen);
+function digest(seed: number, gen: number, seconds: number, night = 1): string {
+  const w = newWorld("dusk", "wren", 0, seed, {}, gen, 1, night);
   w.viewR = 420;
   for (let i = 0; i < seconds * 60; i++) {
     const a = i / 90;
@@ -83,6 +83,13 @@ describe("Lantern Night replay", () => {
     const r = playNight("oren", 0, 977, 6, "dusk", 5);
     expect([r.t, r.level, r.kills, r.relics, r.awake, r.casts].join(",")).toMatchInlineSnapshot(`"360,19,1208,1,0,4"`);
   });
+
+  it("replays generation 6 nights on each map exactly", () => {
+    // Generation 6 adds the formation events and the Nights; Night 1 is still the open meadow.
+    expect(digest(4242, 6, 330)).toMatchInlineSnapshot(`"577,11,0,0,2452,3000,151,0,48,149,3580969926"`);
+    expect(digest(4242, 6, 330, 2)).toMatchInlineSnapshot(`"532,9,0,2,3224,3000,15,2,85,219,3252772935"`);
+    expect(digest(4242, 6, 330, 3)).toMatchInlineSnapshot(`"503,11,0,3,3828,3000,229,196,106,118,918168552"`);
+  }, 30_000);
 
   it("replays a bot night through the first boss exactly", () => {
     const r = playNight("bram", 0, 977, 6);

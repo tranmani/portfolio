@@ -5,6 +5,7 @@ import { useRand } from "./spawn";
 import { applyBoon, newOmens, useOmenRand, type Affix, type Boon, type OmenState } from "./omens";
 import type { PatternId } from "./bosses";
 import { newSkill, skillStats, type SkillId, type SkillState } from "./skill-data";
+import type { Formation } from "./formations";
 
 /**
  * The night's data: the keeper, the shadows, every weapon and pickup. A World
@@ -60,6 +61,8 @@ export interface Enemy {
   lp?: PatternId;
   /** Generation 5: seconds an Overgrowth root still holds it. */
   root?: number;
+  /** Generation 6: the formation it marches in, until it breaks off. */
+  fm?: Formation;
 }
 
 /**
@@ -223,8 +226,14 @@ export type Prize =
 
 export interface World {
   mode: RunMode;
-  /** Rules generation: 2 adds the omens, 3 the boss attacks, arena and Flash Powder, 4 bigger chests and banishing, 5 the Lantern skills. Saves and dailies keep the rules they began with. */
+  /**
+   * Rules generation: 2 adds the omens, 3 the boss attacks, arena and Flash Powder, 4 bigger chests
+   * and banishing, 5 the Lantern skills, 6 the Nights and formations. Saves and dailies keep the
+   * rules they began with.
+   */
   gen: number;
+  /** Generation 6: the Night (nights.ts). Absent on Night 1, the meadow, as in every older save. */
+  night?: number;
   om: OmenState;
   keeper: KeeperId;
   moon: number;
@@ -319,12 +328,13 @@ useOmenRand(R);
 /** Worked out once per step: the keeper's stats, and the power of each awake bond (1, or 2 once both weapons are evolved). */
 export const K: { st: Stats; bp: Partial<Record<BondId, number>> } = { st: stats("wren", {}), bp: {} };
 
-export function newWorld(mode: RunMode, keeper: KeeperId, moon: number, seed: number, shop: Levels = {}, gen = 2, skillLv = 1): World {
+export function newWorld(mode: RunMode, keeper: KeeperId, moon: number, seed: number, shop: Levels = {}, gen = 2, skillLv = 1, night = 1): World {
   const st = stats(keeper, {}, shop);
   const start = WEAPONS.find((w) => w.id === ({ wren: "flare", oren: "arrows", bram: "bell", ivy: "thorns", sable: "fireflies" } as const)[keeper])!;
   return {
     mode,
     gen,
+    ...(night > 1 && gen >= 6 ? { night } : {}),
     om: newOmens(mode === "endless" ? ENDLESS_START : 0),
     keeper,
     moon,
