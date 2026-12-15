@@ -8,6 +8,8 @@ import { K, R, statsOf, type World } from "./world";
 import { HOOKS, hit, hurt } from "./combat";
 import { fire, stepGround, stepRings, stepShots } from "./weapons";
 import { stepPickups } from "./pickups";
+import { actSkill, stepSkill } from "./skills";
+import { GROW } from "./skill-data";
 import { bossAct, bossMove, keepIn, noTouch, orb, stepArena, stepWarns } from "./bosses";
 
 /**
@@ -45,12 +47,15 @@ export function step(w: World, dt: number, mx: number, my: number): void {
   w.inv = Math.max(0, w.inv - dt);
   if (K.st.regen) w.hp = Math.min(K.st.maxHp, w.hp + K.st.regen * dt);
   if (w.hp > K.st.maxHp) w.hp = K.st.maxHp;
+  // Generation 5: the Lantern skill, before the arena so a Vault cannot leap out of it.
+  if (w.sk) stepSkill(w, dt);
 
   // Generation 3: the boss arena rises, holds the keeper in, and falls.
   if (w.gen >= 3) stepArena(w, dt, bossAt(w, w.nextBoss)[0]);
 
   spawnTick(w, dt);
   buildGrid(w);
+  if (w.sk) actSkill(w);
 
   // Shadows
   const far2 = (w.viewR + 260) ** 2;
@@ -84,6 +89,7 @@ export function step(w: World, dt: number, mx: number, my: number): void {
       const a = Math.atan2(dy, dx) + (R.next() - 0.5) * 0.8;
       e.x = w.x + Math.cos(a) * (w.viewR + 30);
       e.y = w.y + Math.sin(a) * (w.viewR + 30);
+      e.root = undefined;
       continue;
     }
     let vx = 0;
@@ -111,8 +117,14 @@ export function step(w: World, dt: number, mx: number, my: number): void {
       vy = (dy / d) * e.spd;
       if (e.boss) bossAct(w, e, dt, d, dx, dy);
     }
-    e.x += (vx + e.kx) * dt;
-    e.y += (vy + e.ky) * dt;
+    // Overgrowth roots hold a shadow in place; a boss only slows.
+    let hold = 1;
+    if (e.root) {
+      e.root = Math.max(0, e.root - dt);
+      hold = e.boss ? GROW.bossSlow : 0;
+    }
+    e.x += (vx * hold + e.kx) * dt;
+    e.y += (vy * hold + e.ky) * dt;
     e.kx *= 0.86;
     e.ky *= 0.86;
     // Keep them from piling into one dot.

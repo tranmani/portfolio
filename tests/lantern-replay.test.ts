@@ -73,6 +73,17 @@ describe("Lantern Night replay", () => {
     expect([r.t, r.level, r.kills, r.relics, r.awake].join(",")).toMatchInlineSnapshot(`"360,18,1005,1,0"`);
   });
 
+  it("replays a generation 5 night with Lantern skills exactly", () => {
+    // Generation 5 also gives the particles their own random stream, so its rolls part from generation 4.
+    expect(digest(4242, 5, 330)).toMatchInlineSnapshot(`"527,11,0,0,2582,3000,151,0,122,86,3607029623"`);
+    const a = playNight("ivy", 0, 977, 6, "dusk", 5, 3);
+    const b = playNight("ivy", 0, 977, 6, "dusk", 5, 3);
+    expect(a).toEqual(b);
+    expect(a.casts).toBeGreaterThan(3);
+    const r = playNight("oren", 0, 977, 6, "dusk", 5);
+    expect([r.t, r.level, r.kills, r.relics, r.awake, r.casts].join(",")).toMatchInlineSnapshot(`"360,19,1208,1,0,4"`);
+  });
+
   it("replays a bot night through the first boss exactly", () => {
     const r = playNight("bram", 0, 977, 6);
     expect([r.t, r.level, r.kills, r.relics, r.awake].join(",")).toMatchInlineSnapshot(`"360,20,1332,0,0"`);

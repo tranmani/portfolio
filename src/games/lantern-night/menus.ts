@@ -8,6 +8,7 @@ import { baseScore } from "./sim";
 import { BOSSES, PATTERNS, type PatternId } from "./bosses";
 import type { World } from "./world";
 import { storeMeta, type Meta } from "./meta";
+import { SKILL_MAX, skillCd, skillLevel, skillOf, winsToNext } from "./skill-data";
 
 /**
  * The panels around a run: choosing a hero and difficulty, the workshop, the
@@ -22,7 +23,7 @@ export function keeperPanel(sh: Shell, meta: Meta, m: Mode, begin: Begin, back: 
     const d = meta.dawns[k.id] ?? 0;
     return {
       label: `${k.name}, ${k.title}${d ? ` · ${d} ${d === 1 ? "win" : "wins"}` : ""}`,
-      sub: `Starts with ${weaponById(k.start).name}. ${k.perk}`,
+      sub: `Starts with ${weaponById(k.start).name}. ${k.perk} ${skillLine(k.id, d, m.id === "daily")}`,
       icon: keeperArt(k.id),
       primary: i === 0,
       onClick: () => (meta.moon > 0 ? moonPanel(sh, meta, m, k.id, begin, back) : begin(m, k.id, 0)),
@@ -30,6 +31,16 @@ export function keeperPanel(sh: Shell, meta: Meta, m: Mode, begin: Begin, back: 
   });
   actions.push({ label: "Back", onClick: back });
   showPanel(sh, { kicker: m.label, title: "Choose your hero", actions });
+}
+
+/** The hero list's line on a keeper's skill: what it does and how wins raise it. */
+function skillLine(k: KeeperId, wins: number, daily: boolean): string {
+  const sk = skillOf(k);
+  if (daily) return `Skill: ${sk.name}, ${sk.short} (level 1 in the Daily).`;
+  const l = skillLevel(wins);
+  const next = winsToNext(wins);
+  const more = l >= SKILL_MAX ? "max level" : `${next} more ${next === 1 ? "win" : "wins"} for level ${l + 1}`;
+  return `Skill: ${sk.name} level ${l}, ${sk.short} (${more}).`;
 }
 
 function moonPanel(sh: Shell, meta: Meta, m: Mode, keeper: KeeperId, begin: Begin, back: () => void): void {
@@ -146,7 +157,9 @@ export function featsPanel(sh: Shell, meta: Meta, back: () => void): void {
 
 /** The build so far: weapons, charms, bonds and relics, from the pause menu. */
 export function buildPanel(sh: Shell, ww: World, back: () => void): void {
+  const sk = ww.sk ? skillOf(ww.keeper) : null;
   const items = [
+    ...(sk && ww.sk ? [h("li", { class: "ln-done" }, h("b", null, `Skill: ${sk.name} ${ww.sk.lv}`), ` ${sk.text(ww.sk.lv)} Ready every ${Math.round(skillCd(sk, ww.sk.lv))}s; press Space or the round button.`)] : []),
     ...WEAPONS.filter((x) => lv(ww.weapons, x.id)).map((x) =>
       h("li", null, h("b", null, `${ww.awake.includes(x.id) ? x.awake : x.name} ${lv(ww.weapons, x.id)}`), ` ${x.text} Evolves with ${CHARMS.find((c) => c.id === x.charm)?.name}.${lv(ww.limit, x.id) ? ` Limit +${lv(ww.limit, x.id)}.` : ""}`),
     ),

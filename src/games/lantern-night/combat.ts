@@ -79,7 +79,8 @@ export const HOOKS: OmenHooks = {
 };
 
 export function hurt(w: World, amount: number, src: Enemy | null): void {
-  if (w.inv > 0 || w.dead) return;
+  // Generation 5: the Vault leap and the Bell Ward take no damage at all.
+  if (w.inv > 0 || w.dead || (w.sk && w.sk.safe > 0)) return;
   const st = K.st;
   // Armor blocks at most 70% of a hit, so a stacked build still feels the late night.
   const dmg = Math.max(1, amount * 0.3, amount - st.armor);

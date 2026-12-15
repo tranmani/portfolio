@@ -140,6 +140,19 @@ Status:
   - Balance bot results, gen 3 against gen 4 over 15 minutes of dusk, 12 seeds:
     - Moon 0: 41/48 wins for both.
     - Moon 3: 47/48 wins for both.
+- Phase 3 shipped as rules generation 5. It is live for the Daily from 2026-12-20; Survival and Endless use it at once.
+  - Each keeper has one Lantern skill on a round button at the lower right, or Space. Wren has Sunburst, Oren Vault, Bram Bell Ward, Ivy Overgrowth and Sable Firefly Call.
+  - A skill starts the night half charged. A sweep shows the cooldown, the last seconds count down, and the button glows when it is ready. A press that comes too early shakes the button.
+  - A touch casts on release over the button, so a thumb can slide off to cancel. A second finger can cast while the first one steers.
+  - Skills level up with wins on that keeper: level 2 at 1 win, then 3, 6 and 10 wins for levels 3 to 5. Each level makes the skill stronger and its cooldown shorter. The Daily plays every skill at level 1.
+  - The hero list and the inventory show the skill, its level and the wins needed for the next level.
+  - A save in the middle of a cast keeps the skill's waves, arrows and fireflies, and a Vault leap finishes after a reload.
+  - From generation 5 the particles draw from their own random stream, so a reload no longer shifts the night's rolls.
+  - Warning arrows move clear of the skill button.
+  - Balance bot results, gen 4 against gen 5 over 15 minutes of dusk, 4 seeds per keeper:
+    - Moon 0: 16/20 wins for gen 4, 17/20 for gen 5.
+    - Moon 4: 18/20 for gen 4, 19/20 for gen 5 at skill level 1, 20/20 at level 5.
+  - Open: the Daily board is keyed by date only. A tab left open across the 2026-12-20 cutover could post a gen 4 Daily to the gen 5 board. A fix needs the shared scores Worker to version Daily boards for all 7 games.
 
 | Phase | Contents | Why this order |
 |---|---|---|

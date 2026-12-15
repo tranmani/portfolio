@@ -4,6 +4,7 @@ import { bondPower, type BondId } from "./bonds";
 import { useRand } from "./spawn";
 import { applyBoon, newOmens, useOmenRand, type Affix, type Boon, type OmenState } from "./omens";
 import type { PatternId } from "./bosses";
+import { newSkill, skillStats, type SkillId, type SkillState } from "./skill-data";
 
 /**
  * The night's data: the keeper, the shadows, every weapon and pickup. A World
@@ -57,6 +58,8 @@ export interface Enemy {
   atk?: Attack;
   ph?: number;
   lp?: PatternId;
+  /** Generation 5: seconds an Overgrowth root still holds it. */
+  root?: number;
 }
 
 /**
@@ -123,6 +126,8 @@ export interface Item {
 
 export interface Shot {
   k: "arrow" | "fly" | "kite" | "orb";
+  /** Shot by a Lantern skill: kept through a save, like the skill's waves. */
+  skill?: true;
   x: number;
   y: number;
   vx: number;
@@ -141,7 +146,7 @@ export interface Shot {
 }
 
 export interface Ring {
-  k: "bell" | "flare" | "boom" | "wind";
+  k: "bell" | "flare" | "boom" | "wind" | "skill";
   x: number;
   y: number;
   r: number;
@@ -151,6 +156,8 @@ export interface Ring {
   knock: number;
   hits: number[];
   life: number;
+  /** A Lantern skill ring's colour. */
+  c?: string;
 }
 
 export interface Patch {
@@ -203,7 +210,9 @@ export type Ev =
   | { t: "enrage"; k: EnemyKind }
   | { t: "slam"; big: boolean }
   | { t: "arena"; up: boolean; k?: EnemyKind }
-  | { t: "bomb" };
+  | { t: "bomb" }
+  | { t: "skill"; id: SkillId }
+  | { t: "skillReady" };
 
 /** One thing a chest gave, in the order the reveal shows it. */
 export type Prize =
@@ -214,12 +223,17 @@ export type Prize =
 
 export interface World {
   mode: RunMode;
-  /** Rules generation: 2 adds the omens, 3 the boss attacks, arena and Flash Powder, 4 bigger chests and banishing. Saves and dailies keep the rules they began with. */
+  /** Rules generation: 2 adds the omens, 3 the boss attacks, arena and Flash Powder, 4 bigger chests and banishing, 5 the Lantern skills. Saves and dailies keep the rules they began with. */
   gen: number;
   om: OmenState;
   keeper: KeeperId;
   moon: number;
   rs: number;
+  /**
+   * Generation 5 on: the particles' own random stream. A save drops the particles, so if they
+   * drew from rs, a reload would shift every later roll of the night.
+   */
+  vs?: number;
   /** Seconds of night played. */
   t: number;
   kills: number;
@@ -291,17 +305,21 @@ export interface World {
   /** Generation 4: banishes left this run, and the upgrades banished from the level-up pool. Absent before. */
   banish?: number;
   banned?: string[];
+  /** Generation 5: the keeper's Lantern skill. Absent before. */
+  sk?: SkillState;
 }
 
 /** The run's random numbers. Each step loads the world's seed into it and stores it back. */
 export const R = new Rand(1);
+/** Draws for the particles of a generation 5 night (World.vs). */
+const VR = new Rand(1);
 useRand(R);
 useOmenRand(R);
 
 /** Worked out once per step: the keeper's stats, and the power of each awake bond (1, or 2 once both weapons are evolved). */
 export const K: { st: Stats; bp: Partial<Record<BondId, number>> } = { st: stats("wren", {}), bp: {} };
 
-export function newWorld(mode: RunMode, keeper: KeeperId, moon: number, seed: number, shop: Levels = {}, gen = 2): World {
+export function newWorld(mode: RunMode, keeper: KeeperId, moon: number, seed: number, shop: Levels = {}, gen = 2, skillLv = 1): World {
   const st = stats(keeper, {}, shop);
   const start = WEAPONS.find((w) => w.id === ({ wren: "flare", oren: "arrows", bram: "bell", ivy: "thorns", sable: "fireflies" } as const)[keeper])!;
   return {
@@ -311,6 +329,7 @@ export function newWorld(mode: RunMode, keeper: KeeperId, moon: number, seed: nu
     keeper,
     moon,
     rs: seed >>> 0,
+    ...(gen >= 5 ? { vs: (seed ^ 0x6d2b79f5) >>> 0 } : {}),
     t: mode === "endless" ? ENDLESS_START : 0,
     kills: 0,
     bosses: 0,
@@ -364,6 +383,7 @@ export function newWorld(mode: RunMode, keeper: KeeperId, moon: number, seed: nu
     viewR: 420,
     ev: [],
     ...(gen >= 4 ? { banish: BANISHES, banned: [] } : {}),
+    ...(gen >= 5 ? { sk: newSkill(keeper, skillLv) } : {}),
   };
 }
 
@@ -379,7 +399,7 @@ export function withRng<T>(w: World, fn: (r: Rand) => T): T {
 }
 
 export function statsOf(w: World): Stats {
-  return applyBoon(w, stats(w.keeper, w.charms, w.shop, w.relics));
+  return skillStats(w.keeper, w.sk, applyBoon(w, stats(w.keeper, w.charms, w.shop, w.relics)));
 }
 
 /** A weapon's numbers right now: level, charms, relics, evolution, limit break and Resonance. */
@@ -403,16 +423,24 @@ export function bossAlive(w: World): Enemy | null {
   return null;
 }
 
-/** For saving: the world without the short-lived things. */
+/**
+ * For saving: the world without the short-lived things. A skill's damaging
+ * waves and its shots stay, with the enemies they have already hit, because
+ * the player paid a full cooldown for them and a reload must not cancel them.
+ */
 export function snapshot(w: World): World {
-  return { ...w, shots: [], rings: [], patches: [], strikes: [], fx: [], ev: [] };
+  return { ...w, shots: w.shots.filter((s) => s.skill), rings: w.rings.filter((r) => r.k === "skill" && r.dmg > 0), patches: [], strikes: [], fx: [], ev: [] };
 }
 
 /** Sparks of light, for screen effects that ride along with the night. */
 export function fx(w: World, x: number, y: number, n: number, color: string, speed = 90, size = 3): void {
+  // Before generation 5 the particles share the gameplay stream; older saves and dailies keep that.
+  const r = w.vs === undefined ? R : VR;
+  if (w.vs !== undefined) VR.s = w.vs;
   for (let i = 0; i < n && w.fx.length < 260; i++) {
-    const a = R.next() * Math.PI * 2;
-    const s = speed * (0.3 + R.next() * 0.7);
-    w.fx.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0.35 + R.next() * 0.35, color, size });
+    const a = r.next() * Math.PI * 2;
+    const s = speed * (0.3 + r.next() * 0.7);
+    w.fx.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0.35 + r.next() * 0.35, color, size });
   }
+  if (w.vs !== undefined) w.vs = VR.s;
 }

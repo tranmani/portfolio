@@ -84,7 +84,9 @@ export class Keys {
       if (!this.enabled || e.metaKey || e.ctrlKey || e.altKey) return;
       if (forControl(e)) return;
       if (this.capture.includes(e.code)) e.preventDefault();
-      if (!this.down.has(e.code)) this.pressed.push(e.code);
+      // An auto-repeat is never a press: a key held down through a menu and still held
+      // once play resumes must not count as a fresh press.
+      if (!e.repeat && !this.down.has(e.code)) this.pressed.push(e.code);
       this.down.add(e.code);
     });
     window.addEventListener("keyup", (e) => this.down.delete(e.code));

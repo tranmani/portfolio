@@ -19,6 +19,9 @@ import { bossTitle } from "./bosses";
 import { synergyPanel } from "./synergies";
 import { loadMeta, storeMeta, unlockFeats, type Meta } from "./meta";
 import { keeperPanel, workshopPanel, codexPanel, featsPanel, buildPanel } from "./menus";
+import { skillButton } from "./skill-button";
+import { skillReady } from "./skills";
+import { SKILLS, skillLevel } from "./skill-data";
 
 /**
  * Lantern Night: walk, and your lantern's weapons fight on their own. Every
@@ -63,11 +66,13 @@ const NEW_RULES_DAY = "2026-12-14";
 const GEN3_DAY = "2026-12-16";
 /** The first day the Daily plays with bigger chests and banishing (rules generation 4). */
 const GEN4_DAY = "2026-12-18";
+/** The first day the Daily plays with Lantern skills (rules generation 5). */
+const GEN5_DAY = "2026-12-20";
 
 /** The rules a new run plays by: the Daily by its date, so one day's board never mixes two rule sets. */
 function rulesFor(id: string, date: string): number {
-  if (id !== "daily") return 4;
-  return date < NEW_RULES_DAY ? 1 : date < GEN3_DAY ? 2 : date < GEN4_DAY ? 3 : 4;
+  if (id !== "daily") return 5;
+  return date < NEW_RULES_DAY ? 1 : date < GEN3_DAY ? 2 : date < GEN4_DAY ? 3 : date < GEN5_DAY ? 4 : 5;
 }
 
 const meta: Meta = loadMeta();
@@ -120,8 +125,9 @@ function begin(m: Mode, keeper: KeeperId, moon: number): void {
   runDate = todayKey();
   const seed = m.id === "daily" ? dailySeed(GAME) : randomSeed();
   warned = false;
-  // The daily is a shared race, so workshop upgrades stay home for it.
-  w = newWorld(m.id as RunMode, keeper, moon, seed, m.id === "daily" ? {} : meta.shop, rulesFor(m.id, runDate));
+  // The daily is a shared race, so workshop upgrades stay home for it, and every skill plays at level 1.
+  const daily = m.id === "daily";
+  w = newWorld(m.id as RunMode, keeper, moon, seed, daily ? {} : meta.shop, rulesFor(m.id, runDate), daily ? 1 : skillLevel(meta.dawns[keeper] ?? 0));
   clearFx();
   ended = false;
   calm();
@@ -134,6 +140,8 @@ function start(): void {
   hidePanel(sh);
   live = true;
   keys.enabled = true;
+  // A Space pressed in a menu is not a cast.
+  keys.take();
   setLive(true);
   focusStage(sh);
   persist();
@@ -411,6 +419,14 @@ function handle(): void {
         kick(e.big ? 9 : 3);
         noise(e.big ? 0.25 : 0.12, e.big ? 0.12 : 0.05, e.big ? 500 : 900);
         if (e.big) buzz(30);
+        break;
+      case "skill":
+        skillBtn.cast();
+        castFx(e.id);
+        break;
+      case "skillReady":
+        skillBtn.ready();
+        chime(784, 2, 0.035);
         break;
       case "bomb":
         bomb = 1;
@@ -709,11 +725,60 @@ setInterval(() => {
   }
 }, 1000);
 
+// ---- Lantern skill (rules generation 5) ----
+const skillBtn = skillButton(sh.canvas, trySkill);
+
+/** A press of the skill button or Space: the cast happens inside the next step, so replays match. */
+function trySkill(): void {
+  if (!live || !w?.sk || panelOpen(sh) || hold > 0) return;
+  if (skillReady(w)) w.sk.want = true;
+  else {
+    skillBtn.denied();
+    tone(160, 0.08, { type: "triangle", vol: 0.04 });
+  }
+}
+
+/** The sound and screen kick of each skill. */
+function castFx(id: keyof typeof SKILLS): void {
+  if (!w) return;
+  const color = SKILLS[id].color;
+  // The camera stays still for players who ask for reduced motion; light and sound still mark the cast.
+  const shake = (n: number) => {
+    if (!reduced()) kick(n);
+  };
+  buzz(20);
+  if (id === "sunburst") {
+    shake(8);
+    flash = Math.max(flash, 0.35);
+    burst(w.x, w.y, color, 300);
+    chime(523, 5, 0.06);
+  } else if (id === "vault") {
+    shake(3);
+    noise(0.18, 0.06, 2400);
+    tone(520, 0.15, { type: "triangle", vol: 0.05, to: 880 });
+  } else if (id === "ward") {
+    shake(5);
+    burst(w.x, w.y, color, 160);
+    chime(392, 4, 0.06);
+    tone(196, 0.9, { type: "sine", vol: 0.05 });
+  } else if (id === "overgrowth") {
+    shake(4);
+    burst(w.x, w.y, color, 240);
+    tone(220, 0.5, { type: "triangle", vol: 0.05, to: 330 });
+    chime(659, 3, 0.04);
+  } else {
+    shake(3);
+    burst(w.x, w.y, color, 220);
+    chime(880, 5, 0.035);
+  }
+}
+
 // ---- Loop ----
 function update(dt: number): void {
   flash = Math.max(0, flash - dt);
   bomb = Math.max(0, bomb - dt);
   if (!live || !w || panelOpen(sh)) return;
+  const pressed = keys.take();
   if (hold > 0) {
     // The night holds still while the gold edge swells, then the chest opens.
     hold = Math.max(0, hold - dt);
@@ -731,6 +796,7 @@ function update(dt: number): void {
       my = (dy / d) * m;
     }
   }
+  if (pressed.includes("Space")) trySkill();
   step(w, dt, mx, my);
   handle();
   if (live && w && !w.dead && hold <= 0 && (reveals.length || w.pending > 0 || w.relicOffer.length)) proceed();
@@ -739,6 +805,7 @@ function update(dt: number): void {
 function render(): boolean {
   const c = view.ctx;
   if (!w) {
+    skillBtn.sync(null, false);
     c.setTransform(S.dpr, 0, 0, S.dpr, 0, 0);
     c.fillStyle = "#151126";
     c.fillRect(0, 0, S.w, S.h);
@@ -749,6 +816,8 @@ function render(): boolean {
     c.fillRect(0, 0, S.w, S.h);
     return false;
   }
+  skillBtn.sync(w, live && !panelOpen(sh));
+  S.avoid = skillBtn.box();
   draw(c, w, S, stick, 0);
   if (flash > 0) {
     c.setTransform(S.dpr, 0, 0, S.dpr, 0, 0);

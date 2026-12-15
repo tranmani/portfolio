@@ -205,6 +205,13 @@ export function pointTo(c: CanvasRenderingContext2D, w: World, S: Screen, x: num
       ay = b.bottom + 12;
     } else ax = S.w / 2 + Math.sign(dx || 1) * Math.min(hw, b.half + 14);
   }
+  // An arrow behind the skill button slides along its edge to just past it: up the
+  // right edge to above the button, or along the bottom edge to its left.
+  const sb = S.avoid;
+  if (sb && ax > sb.left - 12 && ay > sb.top - 12) {
+    if (ax >= S.w / 2 + hw - 1) ay = Math.max(S.h / 2 - hh, sb.top - 14);
+    else ax = sb.left - 14;
+  }
   c.save();
   c.translate(ax, ay);
   c.rotate(Math.atan2(dy, dx));

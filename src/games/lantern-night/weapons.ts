@@ -106,14 +106,18 @@ export function fire(w: World, id: WeaponId, dt: number): void {
   }
 }
 
-/** Bond fireflies: homing shots with the Firefly Jar's numbers, from a point. */
-export function flies(w: World, x: number, y: number, n: number): void {
-  if (n <= 0 || w.shots.length > 400) return;
+/**
+ * Bond fireflies: homing shots with the Firefly Jar's numbers, from a point.
+ * The shot cap guards the automatic procs; a skill cast (force) always gets its swarm.
+ */
+export function flies(w: World, x: number, y: number, n: number, force = false): void {
+  if (n <= 0 || (!force && w.shots.length > 400)) return;
   const f = weaponNow(w, "fireflies", K.st);
   for (let i = 0; i < n; i++) {
     const sh = shoot(w, "fly", R.next() * Math.PI * 2, f.speed, f.dmg, f.dur, 0, 4);
     sh.x = x;
     sh.y = y;
+    if (force) sh.skill = true;
   }
 }
 
@@ -229,15 +233,17 @@ export function stepRings(w: World, dt: number): void {
     r.r += r.spd * dt;
     // Delayed Bell waves wake the Bell bonds as they leave the keeper.
     if (r.k === "bell" && before < 0 && r.r >= 0) bellWave(w, r.x, r.y);
-    if (r.k === "bell" && r.r > 0) {
-      near(w, r.x, r.y, r.r, (e) => {
+    if ((r.k === "bell" || (r.k === "skill" && r.dmg > 0)) && r.r > 0) {
+      // A skill wave stops at its stated reach; it never hits past it on its last step.
+      const reach = r.k === "skill" ? Math.min(r.r, r.max) : r.r;
+      near(w, r.x, r.y, reach, (e) => {
         if (r.hits.includes(e.id)) return;
         const d = Math.hypot(e.x - r.x, e.y - r.y);
         if (d + e.r < Math.max(0, before) - 4) return;
         r.hits.push(e.id);
         hit(w, e, r.dmg, r.knock, r.x, r.y);
         // Cathedral Bell: every hit heals, capped per wave so a dense crowd is not full HP.
-        if (w.awake.includes("bell") && r.hits.length <= 8) w.hp = Math.min(K.st.maxHp, w.hp + 1);
+        if (r.k === "bell" && w.awake.includes("bell") && r.hits.length <= 8) w.hp = Math.min(K.st.maxHp, w.hp + 1);
       });
     }
     if (r.r >= r.max) r.life = 0;

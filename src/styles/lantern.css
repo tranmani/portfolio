@@ -1,4 +1,4 @@
-/* Lantern Night: the chest reveal and the level-up banish. Shared panel and
+/* Lantern Night: the chest reveal, the level-up banish and the skill button. Shared panel and
    button styles live in games.css; only what this game adds is here. */
 
 /* ---- Chest reveal: a card per prize ---- */
@@ -171,7 +171,146 @@
   }
 }
 
+/* ---- Lantern skill: a round button over the play field, bottom right ---- */
+.ln-skill {
+  position: absolute;
+  /* Above the boss bar, which runs along the bottom of the field. */
+  right: max(0.9rem, env(safe-area-inset-right));
+  bottom: max(3.7rem, calc(env(safe-area-inset-bottom) + 3rem));
+  width: 4.1rem;
+  height: 4.1rem;
+  padding: 0;
+  border: 2px solid rgb(255 255 255 / 0.22);
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 38%, #3b2f5e, #171229 72%);
+  box-shadow: 0 6px 16px -6px rgb(0 0 0 / 0.75);
+  touch-action: none;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.ln-skill[hidden] {
+  display: none;
+}
+.ln-skill img {
+  position: absolute;
+  inset: 11%;
+  width: 78%;
+  height: 78%;
+  object-fit: contain;
+  filter: grayscale(0.65) brightness(0.7);
+  transition: filter 0.2s ease;
+  pointer-events: none;
+}
+/* The part of the cooldown still to run, as a dark wedge that shrinks clockwise. */
+.ln-skill-sweep {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: conic-gradient(rgb(8 5 18 / 0.6) calc(var(--p, 0) * 360deg), transparent 0);
+  pointer-events: none;
+  z-index: 1;
+}
+.ln-skill-num {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  z-index: 2;
+  color: #fff;
+  font-weight: 800;
+  font-size: 1.35rem;
+  text-shadow: 0 1px 3px rgb(0 0 0 / 0.9), 0 0 8px rgb(0 0 0 / 0.6);
+  pointer-events: none;
+}
+/* The skill's level, a small badge on the rim. */
+.ln-skill-lv {
+  position: absolute;
+  right: -0.2rem;
+  bottom: -0.2rem;
+  z-index: 3;
+  min-width: 1.3rem;
+  height: 1.3rem;
+  padding: 0 0.25rem;
+  border-radius: 999px;
+  background: #2a2140;
+  border: 2px solid var(--ln-skill, #ffc857);
+  color: #fff;
+  font-size: 0.75rem;
+  font-weight: 800;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+.ln-skill.ln-ready {
+  border-color: var(--ln-skill, #ffc857);
+  box-shadow: 0 0 0 2px rgb(0 0 0 / 0.35), 0 0 18px 2px var(--ln-skill, #ffc857);
+  animation: ln-skill-glow 1.6s ease-in-out infinite;
+}
+.ln-skill.ln-ready img {
+  filter: none;
+}
+/* The key to press, under the button, on screens with a mouse and keyboard. */
+@media (hover: hover) and (pointer: fine) {
+  .ln-skill::after {
+    content: "Space";
+    position: absolute;
+    left: 50%;
+    top: calc(100% + 0.3rem);
+    transform: translateX(-50%);
+    padding: 0.05rem 0.4rem;
+    border-radius: 0.3rem;
+    background: rgb(20 14 30 / 0.7);
+    color: rgb(255 255 255 / 0.85);
+    font-size: 0.7rem;
+    font-weight: 700;
+    pointer-events: none;
+  }
+}
+.ln-skill.ln-held {
+  transform: scale(0.93);
+  filter: brightness(1.15);
+}
+.ln-skill.ln-pulse {
+  animation: ln-skill-pulse 0.5s ease-out;
+}
+.ln-skill.ln-no {
+  animation: ln-skill-no 0.3s ease-in-out;
+}
+.ln-skill.ln-cast {
+  animation: ln-skill-cast 0.35s ease-out;
+}
+@keyframes ln-skill-glow {
+  50% {
+    box-shadow: 0 0 0 2px rgb(0 0 0 / 0.35), 0 0 26px 6px var(--ln-skill, #ffc857);
+  }
+}
+@keyframes ln-skill-pulse {
+  40% {
+    transform: scale(1.18);
+  }
+}
+@keyframes ln-skill-no {
+  25% {
+    transform: translateX(-4px);
+  }
+  75% {
+    transform: translateX(4px);
+  }
+}
+@keyframes ln-skill-cast {
+  0% {
+    transform: scale(0.86);
+    filter: brightness(1.8);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .ln-skill.ln-ready,
+  .ln-skill.ln-pulse,
+  .ln-skill.ln-no,
+  .ln-skill.ln-cast,
   .ln-card.ln-on .ln-reel,
   .ln-grown.ln-ready .ln-face,
   .ln-grown.ln-ready .ln-evo-img,

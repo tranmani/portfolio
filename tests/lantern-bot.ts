@@ -1,5 +1,6 @@
 import { DAWN, offers, type KeeperId, type Offer, lv } from "../src/games/lantern-night/content";
 import { newWorld, statsOf, step, takeRelic, withRng, type World } from "../src/games/lantern-night/sim";
+import { skillReady } from "../src/games/lantern-night/skills";
 
 /**
  * A plain bot for Lantern Night, used by the tests and by the balance report.
@@ -18,6 +19,8 @@ export interface NightResult {
   bonds: number;
   relics: number;
   awake: number;
+  /** Lantern skill casts (generation 5). */
+  casts: number;
 }
 
 export function pick(w: World, list: Offer[]): Offer {
@@ -152,8 +155,25 @@ export function steer(w: World): [number, number] {
   return [mx / l, my / l];
 }
 
-export function playNight(keeper: KeeperId, moon: number, seed: number, minutes = 15, mode: "dusk" | "endless" = "dusk", gen = 2): NightResult {
-  const w = newWorld(mode, keeper, moon, seed, {}, gen);
+/** Generation 5: casts the skill when a player would, in a crowd, at low HP, or near a boss. */
+export function useSkill(w: World): void {
+  if (!w.sk || !skillReady(w)) return;
+  let close = 0;
+  let boss = false;
+  for (const e of w.enemies) {
+    if (e.hp <= 0) continue;
+    const d2 = (e.x - w.x) ** 2 + (e.y - w.y) ** 2;
+    if (d2 < 110 * 110) close++;
+    if (e.boss && d2 < 220 * 220) boss = true;
+  }
+  const low = w.hp < statsOf(w).maxHp * (w.keeper === "ivy" ? 0.6 : 0.5);
+  const crowd = close >= (w.keeper === "oren" ? 6 : 8);
+  const loot = w.keeper === "sable" && w.gems.length >= 25;
+  if (crowd || low || boss || loot) w.sk.want = true;
+}
+
+export function playNight(keeper: KeeperId, moon: number, seed: number, minutes = 15, mode: "dusk" | "endless" = "dusk", gen = 2, skillLv = 1): NightResult {
+  const w = newWorld(mode, keeper, moon, seed, {}, gen, skillLv);
   w.viewR = 420;
   // Same fixed step as the browser loop.
   const dt = 1 / 60;
@@ -161,6 +181,7 @@ export function playNight(keeper: KeeperId, moon: number, seed: number, minutes 
   const end = w.t + minutes * 60 + (mode === "dusk" && w.t + minutes * 60 >= DAWN ? 30 : 0);
   while (!w.dead && w.t < end && !(mode === "dusk" && w.dawn)) {
     const [mx, my] = steer(w);
+    useSkill(w);
     step(w, dt, mx, my);
     w.ev = [];
     // A tick that ends the run hands out nothing: the game resolves death and dawn first.
@@ -174,5 +195,5 @@ export function playNight(keeper: KeeperId, moon: number, seed: number, minutes 
     }
   }
   return { t: Math.round(w.t - w.t0), won: w.dawn && !w.dead,
-    alive: !w.dead && !w.dawn, level: w.level, kills: w.kills, bonds: w.bonds.length, relics: w.relics.length, awake: w.awake.length };
+    alive: !w.dead && !w.dawn, level: w.level, kills: w.kills, bonds: w.bonds.length, relics: w.relics.length, awake: w.awake.length, casts: w.sk?.n ?? 0 };
 }

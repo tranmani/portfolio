@@ -6,6 +6,7 @@ import { drawOmens, markAura, markLabel, omenHud } from "./omen-draw";
 import { airLift, arenaLamps, bossBarMark, bossHud, drawArena, drawWarns, rageAura } from "./boss-draw";
 import { bossTitle } from "./bosses";
 import { counters } from "./hud-counters";
+import { rootMark, skillOver, skillUnder } from "./skill-draw";
 
 /**
  * Lantern Night on a canvas. The camera follows the keeper; the night is a
@@ -21,6 +22,8 @@ export interface Screen {
   dpr: number;
   /** World units to CSS pixels. */
   s: number;
+  /** A control over the field's lower right (the skill button) that warning arrows keep clear of. */
+  avoid?: { left: number; top: number } | null;
 }
 
 export interface Stick {
@@ -248,6 +251,7 @@ export function draw(c: CanvasRenderingContext2D, w: World, S: Screen, stick: St
       c.globalAlpha = 1;
     }
     if (e.ax || e.rich !== undefined) markAura(c, w, e);
+    if (e.root) rootMark(c, w, e);
     // Bond marks: Burn glows ember-red, Briar Mark green.
     if (e.burn > 0 || e.mark) {
       c.globalAlpha = 0.55 + 0.25 * Math.sin(w.t * 12 + e.id);
@@ -283,6 +287,7 @@ export function draw(c: CanvasRenderingContext2D, w: World, S: Screen, stick: St
   // Keeper
   const blink = w.inv > 0 && Math.floor(w.t * 20) % 2 === 0;
   const moving = stick.on;
+  skillUnder(c, w);
   if (!blink) {
     c.drawImage(shadowBlob, w.x - 11, w.y + 6, 22, 7);
     const step = moving ? Math.abs(Math.sin(w.t * 11)) : 0;
@@ -299,6 +304,7 @@ export function draw(c: CanvasRenderingContext2D, w: World, S: Screen, stick: St
       c.fill();
     }
   }
+  skillOver(c, w);
 
   // Thorns
   const th = lv(w.weapons, "thorns");
@@ -460,8 +466,8 @@ export function draw(c: CanvasRenderingContext2D, w: World, S: Screen, stick: St
     if (r.r <= 0) continue;
     const f = Math.max(0, 1 - r.r / r.max);
     c.globalAlpha = 0.25 + f * 0.6;
-    c.strokeStyle = r.k === "bell" ? "#ffe6a8" : r.k === "flare" ? "#ffd77a" : r.k === "wind" ? "#ffffff" : "#ffb36b";
-    c.lineWidth = r.k === "bell" ? 4 : r.k === "wind" ? 8 : 3;
+    c.strokeStyle = r.c ?? (r.k === "bell" ? "#ffe6a8" : r.k === "flare" ? "#ffd77a" : r.k === "wind" ? "#ffffff" : "#ffb36b");
+    c.lineWidth = r.k === "bell" ? 4 : r.k === "wind" ? 8 : r.k === "skill" ? 6 : 3;
     c.beginPath();
     c.arc(r.x, r.y, r.r, 0, Math.PI * 2);
     c.stroke();
