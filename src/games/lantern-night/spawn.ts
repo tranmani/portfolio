@@ -1,6 +1,6 @@
 import type { Rand } from "../core/rng";
 import { BOSS_EVERY, BOSS_ORDER, DAWN, ENEMIES, dmgScale, hpScale, moonMods, spawnRate, waveMix, type EnemyKind } from "./content";
-import type { Enemy, World } from "./sim";
+import type { Enemy, World } from "./world";
 import { elitePack, emberRain, fresh, rollAffix, treasureMoth } from "./omens";
 
 /**

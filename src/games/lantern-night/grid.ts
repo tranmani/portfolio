@@ -1,4 +1,4 @@
-import type { World, Enemy } from "./sim";
+import type { World, Enemy } from "./world";
 
 /**
  * The spatial grid over the area around the keeper, so a hit or a push only

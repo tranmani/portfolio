@@ -1,5 +1,5 @@
 import { gameBySlug } from "../catalog";
-import { artImg, fitCanvas, onArt, shortNum, adaptive } from "../core/canvas";
+import { fitCanvas, onArt, adaptive } from "../core/canvas";
 import { Loop, onLeave } from "../core/loop";
 import { Rand, dailySeed, randomSeed, todayKey, dailyStillOpen, dayOf } from "../core/rng";
 import { load, save, remove, buzz } from "../core/store";
@@ -7,35 +7,15 @@ import { tone, chime, noise } from "../core/audio";
 import { best } from "../core/scores";
 import { pointer, Keys } from "../core/input";
 import { shell, boot, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, renderPageBoards, toast, focusStage, h, runStart, track, type Action, type Mode } from "../core/ui";
-import {
-  KEEPERS,
-  WEAPONS,
-  CHARMS,
-  ENEMIES,
-  FEATS,
-  MOONS,
-  moonMods,
-  MAX_MOON,
-  lv,
-  offers,
-  offerName,
-  offerText,
-  moonScore,
-  weaponById,
-  WORKS,
-  workCost,
-  embersFor,
-  type WorkId,
-  type KeeperId,
-  type Offer,
-  type EnemyKind,
-} from "./content";
+import { KEEPERS, WEAPONS, CHARMS, ENEMIES, FEATS, MAX_MOON, lv, offers, offerName, offerText, moonScore, weaponById, embersFor, type KeeperId, type Offer } from "./content";
 import { newWorld, step, takeRelic, withRng, snapshot, statsOf, baseScore, type World, type RunMode } from "./sim";
 import { draw, kick, burst, clearFx, type Screen, type Stick } from "./draw";
-import { loadArt, keeperArt, weaponIcon, charmIcon, relicIcon, url as artUrl } from "./art";
-import { BONDS, RELICS, LIMIT_MAX, bondPower, relicById } from "./bonds";
+import { loadArt, weaponIcon, charmIcon, relicIcon, url as artUrl } from "./art";
+import { BONDS, RELICS, LIMIT_MAX, relicById } from "./bonds";
 import { BOONS, BOON_TIME } from "./omens";
 import { synergyPanel } from "./synergies";
+import { loadMeta, storeMeta, unlockFeats, type Meta } from "./meta";
+import { keeperPanel, workshopPanel, codexPanel, featsPanel, buildPanel } from "./menus";
 
 /**
  * Lantern Night: walk, and your lantern's weapons fight on their own. Every
@@ -47,17 +27,6 @@ const info = gameBySlug("lantern-night");
 const sh = shell();
 const GAME = info.slug;
 const SAVE = `save:${GAME}`;
-
-interface Meta {
-  moon: number;
-  dawns: Partial<Record<KeeperId, number>>;
-  feats: string[];
-  codex: Partial<Record<string, number>>;
-  bestTime: number;
-  /** Embers to spend in the Lantern Workshop, and the ranks already bought. */
-  embers: number;
-  shop: Partial<Record<WorkId, number>>;
-}
 
 interface Saved {
   w: World;
@@ -71,7 +40,7 @@ const DAILY_VIEW = 700;
 /** The first day the Daily plays with omens. Earlier dailies keep the old rules, so one board never mixes the two. */
 const NEW_RULES_DAY = "2026-12-14";
 
-let meta: Meta = loadMeta();
+const meta: Meta = loadMeta();
 let w: World | null = null;
 /** Set once a run is scored, so nothing saves or reopens it afterwards. */
 let ended = false;
@@ -83,23 +52,6 @@ const keys = new Keys(["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space
 const S: Screen = { w: 1, h: 1, dpr: 1, s: 1 };
 let lastKillSound = 0;
 let flash = 0;
-
-function loadMeta(): Meta {
-  const m = load<Partial<Meta>>(`${GAME}:meta`, {});
-  return {
-    moon: typeof m.moon === "number" ? Math.max(0, Math.min(MAX_MOON, m.moon)) : 0,
-    dawns: m.dawns ?? {},
-    feats: Array.isArray(m.feats) ? m.feats : [],
-    codex: m.codex ?? {},
-    bestTime: m.bestTime ?? 0,
-    embers: typeof m.embers === "number" && m.embers >= 0 ? Math.floor(m.embers) : 0,
-    shop: m.shop && typeof m.shop === "object" ? m.shop : {},
-  };
-}
-
-function saveMeta(): void {
-  save(`${GAME}:meta`, meta);
-}
 
 // ---- Screen ----
 const loop = new Loop(update, render);
@@ -404,7 +356,7 @@ function dawn(): void {
     meta.moon = w.moon + 1;
     unlocked = true;
   }
-  saveMeta();
+  storeMeta(meta);
   checkFeats();
   chime(392, 8, 0.1);
   flash = 1.2;
@@ -439,7 +391,7 @@ function finish(): void {
   const embers = embersFor(score);
   meta.embers += embers;
   checkFeats(true);
-  saveMeta();
+  storeMeta(meta);
   const keeper = KEEPERS.find((k) => k.id === ww.keeper)!;
   const build = [
     ...WEAPONS.filter((x) => lv(ww.weapons, x.id)).map((x) => `${ww.awake.includes(x.id) ? x.awake : x.name} ${lv(ww.weapons, x.id)}`),
@@ -472,34 +424,11 @@ function finish(): void {
 
 function checkFeats(end = false): void {
   if (!w) return;
-  const got: string[] = [];
-  const give = (id: string, ok: boolean) => {
-    if (ok && !meta.feats.includes(id)) {
-      meta.feats.push(id);
-      track("feat", { id });
-      got.push(FEATS.find((f) => f.id === id)?.name ?? id);
-    }
-  };
-  give("dawn", w.dawn);
-  give("allkeepers", KEEPERS.every((k) => (meta.dawns[k.id] ?? 0) > 0));
-  give("moon5", w.dawn && w.moon >= 5);
-  give("moon10", w.dawn && w.moon >= 10);
-  give("k1000", w.kills >= 1000);
-  give("k5000", w.kills >= 5000);
-  give("awake", w.awake.length >= 1);
-  give("awake3", w.awake.length >= 3);
-  give("full", Object.keys(w.weapons).length >= 5 && Object.keys(w.charms).length >= 5);
-  give("endless30", w.mode === "endless" && w.t - w.t0 >= 1800);
-  give("nowind", w.dawn && !w.windUsed && !w.lampUsed);
-  give("untouched", w.mode !== "endless" && w.t >= 180 && (w.firstHurt < 0 || w.firstHurt >= 180));
-  give("lvl50", w.level >= 50);
-  give("chests", w.chests >= 8);
-  give("shrines", (w.om?.lit ?? 0) >= 3);
-  give("moth", (w.om?.moths ?? 0) >= 1);
-  if (got.length) {
-    saveMeta();
-    if (!end) toast(sh, `Achievement: ${got.join(", ")}`, 2400);
-  }
+  const got = unlockFeats(meta, w);
+  if (!got.length) return;
+  for (const id of got) track("feat", { id });
+  storeMeta(meta);
+  if (!end) toast(sh, `Achievement: ${got.map((id) => FEATS.find((f) => f.id === id)?.name ?? id).join(", ")}`, 2400);
 }
 
 // ---- Menus ----
@@ -523,10 +452,10 @@ function showMenu(): void {
     onPlay: play,
     resume: resumeAct,
     extra: [
-      { label: "Upgrades", sub: `${meta.embers} gold to spend`, icon: artUrl("w-flare"), onClick: workshopPanel },
+      { label: "Upgrades", sub: `${meta.embers} gold to spend`, icon: artUrl("w-flare"), onClick: () => workshopPanel(sh, meta, showMenu) },
       { label: "Synergies", sub: "Evolutions, bonds and relics", icon: relicIcon("star"), onClick: () => synergyPanel(sh, showMenu) },
-      { label: "Bestiary", sub: "Every enemy you have met", icon: artUrl("shade"), onClick: codexPanel },
-      { label: "Achievements", sub: `${meta.feats.length}/${FEATS.length}`, onClick: featsPanel },
+      { label: "Bestiary", sub: "Every enemy you have met", icon: artUrl("shade"), onClick: () => codexPanel(sh, meta, showMenu) },
+      { label: "Achievements", sub: `${meta.feats.length}/${FEATS.length}`, onClick: () => featsPanel(sh, meta, showMenu) },
     ],
   });
   loop.wake();
@@ -541,7 +470,7 @@ function play(m: Mode): void {
     toast(sh, `Daily: ${k.name}, Difficulty 3`, 2200);
     return;
   }
-  keeperPanel(m);
+  keeperPanel(sh, meta, m, begin, showMenu);
 }
 
 /** A started run is saved; starting another replaces it, so say so once. */
@@ -553,144 +482,6 @@ function confirmReplace(): boolean {
   return false;
 }
 
-function keeperPanel(m: Mode): void {
-  const actions: Action[] = KEEPERS.map((k, i) => {
-    const d = meta.dawns[k.id] ?? 0;
-    return {
-      label: `${k.name}, ${k.title}${d ? ` · ${d} ${d === 1 ? "win" : "wins"}` : ""}`,
-      sub: `Starts with ${weaponById(k.start).name}. ${k.perk}`,
-      icon: keeperArt(k.id),
-      primary: i === 0,
-      onClick: () => (meta.moon > 0 ? moonPanel(m, k.id) : begin(m, k.id, 0)),
-    };
-  });
-  actions.push({ label: "Back", onClick: showMenu });
-  showPanel(sh, { kicker: m.label, title: "Choose your hero", actions });
-}
-
-function moonPanel(m: Mode, keeper: KeeperId): void {
-  const actions: Action[] = [];
-  for (let n = meta.moon; n >= 0; n--) {
-    actions.push({
-      label: n === 0 ? "Normal" : `Difficulty ${n}`,
-      sub: n === 0 ? "Base difficulty." : `${MOONS[n - 1]}${n > 1 ? " Plus all lower modifiers." : ""} Enemy HP +${Math.round((moonMods(n).hp - 1) * 100)}% in all. Score x${(1 + 0.2 * n).toFixed(1)}.`,
-      primary: n === meta.moon,
-      onClick: () => begin(m, keeper, n),
-    });
-  }
-  actions.push({ label: "Back", onClick: () => keeperPanel(m) });
-  showPanel(sh, {
-    kicker: "Difficulty",
-    title: "Select difficulty",
-    body: [h("p", { class: "gx-blurb" }, "Win on your highest difficulty to unlock the next one.")],
-    actions,
-  });
-}
-
-/** keep: after a purchase, the bought upgrade stays focused and the list keeps its scroll. */
-function workshopPanel(keep?: { idx: number; scroll: number }): void {
-  const actions: Action[] = WORKS.map((wk, idx) => {
-    const rank = meta.shop[wk.id] ?? 0;
-    const maxed = rank >= wk.max;
-    const cost = workCost(rank);
-    return {
-      label: `${wk.name} ${rank}/${wk.max}`,
-      sub: maxed ? `${wk.text}. Done.` : `${wk.text}. Next rank: ${cost} gold`,
-      icon: artUrl(wk.icon),
-      onClick: () => {
-        if (maxed) return toast(sh, "Max rank", 1400);
-        if (meta.embers < cost) return toast(sh, `Need ${cost - meta.embers} more gold`, 1600);
-        meta.embers -= cost;
-        meta.shop[wk.id] = rank + 1;
-        saveMeta();
-        chime(784, 3, 0.06);
-        workshopPanel({ idx, scroll: sh.panel.scrollTop });
-      },
-    };
-  });
-  actions.push({ label: "Back", primary: true, onClick: showMenu });
-  showPanel(sh, {
-    kicker: `${meta.embers} gold`,
-    title: "Upgrades",
-    body: [h("p", { class: "gx-blurb" }, "Every run pays 1 gold per 200 score. Upgrades are permanent. The Daily run ignores them so the leaderboard stays fair.")],
-    actions,
-  });
-  if (keep) {
-    sh.panel.scrollTop = keep.scroll;
-    sh.panel.querySelectorAll<HTMLButtonElement>(".gx-act")[keep.idx]?.focus({ preventScroll: true });
-  }
-}
-
-function codexPanel(): void {
-  const items = (Object.keys(ENEMIES) as EnemyKind[]).map((k) => {
-    const d = ENEMIES[k];
-    const n = meta.codex[k] ?? 0;
-    return h(
-      "li",
-      { class: n ? "ln-done ln-mon" : "ln-mon" },
-      artImg(h("img", { alt: "", width: "48", height: "48", loading: "lazy", class: n ? "" : "ln-unseen" }), artUrl(k)),
-      h("b", null, n ? d.name : "???"),
-      n ? ` ${d.text} Kills: ${n.toLocaleString("en")}.` : " Not encountered yet.",
-    );
-  });
-  showPanel(sh, {
-    kicker: "Enemies",
-    title: "Bestiary",
-    body: [h("ul", { class: "ln-list" }, ...items)],
-    actions: [{ label: "Back", primary: true, onClick: showMenu }],
-  });
-}
-
-/** The build guide: what evolves each weapon, which pairs bond, and every boss relic. */
-function featsPanel(): void {
-  const items = FEATS.map((f) => {
-    const done = meta.feats.includes(f.id);
-    return h("li", { class: done ? "ln-done" : "" }, h("b", null, `${done ? "✓ " : ""}${f.name}`), ` ${f.text}`);
-  });
-  const t = Math.floor(meta.bestTime);
-  showPanel(sh, {
-    kicker: `${meta.feats.length}/${FEATS.length} unlocked`,
-    title: "Achievements",
-    body: [
-      h(
-        "dl",
-        { class: "gx-facts" },
-        h("dt", null, "Longest run"),
-        h("dd", null, `${Math.floor(t / 60)} min ${t % 60} s`),
-        h("dt", null, "Difficulty unlocked"),
-        h("dd", null, `${meta.moon} of ${MAX_MOON}`),
-        h("dt", null, "Wins"),
-        h("dd", null, KEEPERS.map((k) => `${k.name} ${meta.dawns[k.id] ?? 0}`).join(" · ")),
-      ),
-      h("ul", { class: "ln-list" }, ...items),
-    ],
-    actions: [{ label: "Back", primary: true, onClick: showMenu }],
-  });
-}
-
-function buildPanel(): void {
-  if (!w) return;
-  const ww = w;
-  const items = [
-    ...WEAPONS.filter((x) => lv(ww.weapons, x.id)).map((x) =>
-      h("li", null, h("b", null, `${ww.awake.includes(x.id) ? x.awake : x.name} ${lv(ww.weapons, x.id)}`), ` ${x.text} Evolves with ${CHARMS.find((c) => c.id === x.charm)?.name}.${lv(ww.limit, x.id) ? ` Limit +${lv(ww.limit, x.id)}.` : ""}`),
-    ),
-    ...CHARMS.filter((x) => lv(ww.charms, x.id)).map((x) => h("li", null, h("b", null, `${x.name} ${lv(ww.charms, x.id)}`), ` ${x.text}`)),
-    ...BONDS.filter((b) => lv(ww.weapons, b.a) && lv(ww.weapons, b.b)).map((b) => {
-      const p = bondPower(ww.weapons, ww.awake, b.id);
-      const state = p === 2 ? "double power" : p ? "active" : `needs both at level 4`;
-      return h("li", { class: p ? "ln-done" : "" }, h("b", null, `Bond: ${b.name} (${state})`), ` ${b.text}`);
-    }),
-    ...ww.relics.map((id) => h("li", { class: "ln-done" }, h("b", null, `Relic: ${relicById(id).name}`), ` ${relicById(id).text}`)),
-  ];
-  showPanel(sh, {
-    kicker: `Level ${ww.level} · ${shortNum(moonScore(baseScore(ww), ww.moon))} points`,
-    title: "Inventory",
-    body: [h("ul", { class: "ln-list" }, ...items)],
-    actions: [{ label: "Back", primary: true, onClick: pausePanel }],
-  });
-}
-
 function pausePanel(): void {
   if (!w) return;
   const t = Math.floor(w.t);
@@ -699,7 +490,7 @@ function pausePanel(): void {
     title: "Paused",
     actions: [
       { label: "Resume", primary: true, onClick: start },
-      { label: "Inventory", onClick: buildPanel },
+      { label: "Inventory", onClick: () => w && buildPanel(sh, w, pausePanel) },
       { label: "Quit", sub: "End game, keep score", onClick: finish },
       { label: "Menu", sub: "Run is saved", onClick: showMenu },
     ],

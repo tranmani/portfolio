@@ -1,7 +1,7 @@
 import { roundRect } from "../core/canvas";
 import { glow, rgb } from "./art";
 import { AFFIXES, BOONS, BOON_TIME, SHRINE_R, fresh } from "./omens";
-import type { Enemy, World } from "./sim";
+import type { Enemy, World } from "./world";
 import type { Screen } from "./draw";
 
 /**

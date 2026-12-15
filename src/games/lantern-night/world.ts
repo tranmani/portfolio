@@ -1,0 +1,342 @@
+import { Rand } from "../core/rng";
+import { BOSS_EVERY, WEAPONS, lv, stats, weaponFinal, type EnemyKind, type KeeperId, type Levels, type Stats, type WeaponId, type WStat } from "./content";
+import { bondPower, type BondId } from "./bonds";
+import { useRand } from "./spawn";
+import { applyBoon, newOmens, useOmenRand, type Affix, type Boon, type OmenState } from "./omens";
+
+/**
+ * The night's data: the keeper, the shadows, every weapon and pickup. A World
+ * is plain data, so a run can be saved as JSON and picked up again. Only the
+ * short-lived things (shots, rings, sparks of light) are dropped from a save;
+ * they are back within a second anyway.
+ *
+ * This module also holds the step's shared state: the run's random numbers
+ * and the stats and bond powers worked out once at the start of each step.
+ */
+
+export type RunMode = "dusk" | "daily" | "endless";
+
+/** Endless opens two minutes into the night, with a head start of three upgrades. */
+export const ENDLESS_START = 120;
+
+export interface Enemy {
+  id: number;
+  k: EnemyKind;
+  x: number;
+  y: number;
+  kx: number;
+  ky: number;
+  hp: number;
+  max: number;
+  r: number;
+  spd: number;
+  dmg: number;
+  xp: number;
+  elite: boolean;
+  boss: boolean;
+  /** Ability timers. */
+  t: number;
+  t2: number;
+  /** Bats fly straight; this is their heading. */
+  dx: number;
+  dy: number;
+  flash: number;
+  thorn: number;
+  /** Seconds of Burn left, and its DMG per second. */
+  burn: number;
+  bd?: number;
+  /** Seconds to the next Burn tick, kept apart from the duration so a refresh never delays damage. */
+  bt?: number;
+  /** Seconds of Briar Mark left. */
+  mark?: number;
+  /** An elite's omen mark, and the seconds a treasure moth has left before it flies off. */
+  ax?: Affix;
+  rich?: number;
+}
+
+export interface Gem {
+  x: number;
+  y: number;
+  v: number;
+  pull: boolean;
+}
+
+export interface Item {
+  x: number;
+  y: number;
+  k: "heart" | "chest" | "magnet";
+  big: boolean;
+}
+
+export interface Shot {
+  k: "arrow" | "fly" | "kite" | "orb";
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  dmg: number;
+  life: number;
+  pierce: number;
+  r: number;
+  tgt: number;
+  back: boolean;
+  /** Seconds a boomerang has spent flying home. */
+  ret?: number;
+  /** Seconds to the next Fire Kite patch. */
+  tr?: number;
+  hits: number[];
+}
+
+export interface Ring {
+  k: "bell" | "flare" | "boom" | "wind";
+  x: number;
+  y: number;
+  r: number;
+  max: number;
+  spd: number;
+  dmg: number;
+  knock: number;
+  hits: number[];
+  life: number;
+}
+
+export interface Patch {
+  x: number;
+  y: number;
+  r: number;
+  dmg: number;
+  life: number;
+  tick: number;
+  /** Fire Kite trail: it has its own budget so it never evicts Ember Trail patches. */
+  kt?: boolean;
+}
+
+export interface Strike {
+  x: number;
+  y: number;
+  r: number;
+  dmg: number;
+  t: number;
+}
+
+export interface Fx {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  life: number;
+  color: string;
+  size: number;
+}
+
+export type Ev =
+  | { t: "level" }
+  | { t: "hurt" }
+  | { t: "kill"; boss: boolean }
+  | { t: "boss"; k: EnemyKind }
+  | { t: "bossdown"; k: EnemyKind }
+  | { t: "dawn" }
+  | { t: "dead" }
+  | { t: "wind" }
+  | { t: "heart" }
+  | { t: "chest"; text: string }
+  | { t: "awake"; id: WeaponId }
+  | { t: "elite" }
+  | { t: "bond"; id: BondId }
+  | { t: "relic" }
+  | { t: "shrine" }
+  | { t: "boon"; id: Boon }
+  | { t: "event"; text: string };
+
+export interface World {
+  mode: RunMode;
+  /** Rules generation: 2 adds the omens. Saves and dailies from before them stay at 1. */
+  gen: number;
+  om: OmenState;
+  keeper: KeeperId;
+  moon: number;
+  rs: number;
+  /** Seconds of night played. */
+  t: number;
+  kills: number;
+  bosses: number;
+  chests: number;
+  gold: number;
+  level: number;
+  xp: number;
+  pending: number;
+  rerolls: number;
+  /** Workshop ranks this night started with. Empty in the daily, so every player starts equal. */
+  shop: Levels;
+  x: number;
+  y: number;
+  hp: number;
+  inv: number;
+  fx0: number;
+  fy0: number;
+  weapons: Levels;
+  charms: Levels;
+  awake: string[];
+  /** Limit-break ranks of evolved weapons. */
+  limit: Levels;
+  /** Boss relics owned, and the choice of three waiting after a boss (empty when none). */
+  relics: string[];
+  relicOffer: string[];
+  /** Relic choices still owed, when two bosses fall before the player picks. */
+  relicDue: number;
+  /** Clock value the run started at: the Endless head start. */
+  t0: number;
+  /** Bonds awake now, so a newly woken one can be announced. */
+  bonds: BondId[];
+  /** Seconds left of a Resonance surge. */
+  reso: number;
+  lampUsed: boolean;
+  cds: Partial<Record<string, number>>;
+  enemies: Enemy[];
+  gems: Gem[];
+  items: Item[];
+  shots: Shot[];
+  rings: Ring[];
+  patches: Patch[];
+  strikes: Strike[];
+  fx: Fx[];
+  nextId: number;
+  spawnAcc: number;
+  nextElite: number;
+  nextBoss: number;
+  bossCount: number;
+  nextEvent: number;
+  eventN: number;
+  thornA: number;
+  /** True once the Eclipse has fallen. */
+  dawn: boolean;
+  dead: boolean;
+  windUsed: boolean;
+  hurtAt: number;
+  /** When the first hit landed, or -1. */
+  firstHurt: number;
+  codex: Partial<Record<string, number>>;
+  /** Half the view's diagonal in world units, set by the screen. */
+  viewR: number;
+  ev: Ev[];
+}
+
+/** The run's random numbers. Each step loads the world's seed into it and stores it back. */
+export const R = new Rand(1);
+useRand(R);
+useOmenRand(R);
+
+/** Worked out once per step: the keeper's stats, and the power of each awake bond (1, or 2 once both weapons are evolved). */
+export const K: { st: Stats; bp: Partial<Record<BondId, number>> } = { st: stats("wren", {}), bp: {} };
+
+export function newWorld(mode: RunMode, keeper: KeeperId, moon: number, seed: number, shop: Levels = {}, gen = 2): World {
+  const st = stats(keeper, {}, shop);
+  const start = WEAPONS.find((w) => w.id === ({ wren: "flare", oren: "arrows", bram: "bell", ivy: "thorns", sable: "fireflies" } as const)[keeper])!;
+  return {
+    mode,
+    gen,
+    om: newOmens(mode === "endless" ? ENDLESS_START : 0),
+    keeper,
+    moon,
+    rs: seed >>> 0,
+    t: mode === "endless" ? ENDLESS_START : 0,
+    kills: 0,
+    bosses: 0,
+    chests: 0,
+    gold: 0,
+    level: mode === "endless" ? 4 : 1,
+    xp: 0,
+    pending: mode === "endless" ? 3 : 0,
+    rerolls: 3 + lv(shop, "candles"),
+    shop: { ...shop },
+    x: 0,
+    y: 0,
+    hp: st.maxHp,
+    inv: 0,
+    fx0: 1,
+    fy0: 0,
+    weapons: { [start.id]: 1 },
+    charms: {},
+    awake: [],
+    limit: {},
+    relics: [],
+    relicOffer: [],
+    relicDue: 0,
+    t0: mode === "endless" ? ENDLESS_START : 0,
+    bonds: [],
+    reso: 0,
+    lampUsed: false,
+    cds: {},
+    enemies: [],
+    gems: [],
+    items: [],
+    shots: [],
+    rings: [],
+    patches: [],
+    strikes: [],
+    fx: [],
+    nextId: 1,
+    spawnAcc: 0,
+    nextElite: mode === "endless" ? ENDLESS_START + 20 : 60,
+    nextBoss: mode === "endless" ? ENDLESS_START + BOSS_EVERY : BOSS_EVERY,
+    bossCount: 0,
+    nextEvent: mode === "endless" ? ENDLESS_START + 30 : 120,
+    eventN: 0,
+    thornA: 0,
+    dawn: false,
+    dead: false,
+    windUsed: false,
+    hurtAt: -1,
+    firstHurt: -1,
+    codex: {},
+    viewR: 420,
+    ev: [],
+  };
+}
+
+/** The run's own random numbers, for things outside the step such as level-up offers. */
+export function withRng<T>(w: World, fn: (r: Rand) => T): T {
+  R.s = w.rs;
+  const out = fn(R);
+  w.rs = R.s;
+  return out;
+}
+
+export function statsOf(w: World): Stats {
+  return applyBoon(w, stats(w.keeper, w.charms, w.shop, w.relics));
+}
+
+/** A weapon's numbers right now: level, charms, relics, evolution, limit break and Resonance. */
+export function weaponNow(w: World, id: WeaponId, st: Stats = statsOf(w)): WStat {
+  const s = weaponFinal(id, lv(w.weapons, id), st, w.awake.includes(id), lv(w.limit, id));
+  if (id === "thorns" && w.reso > 0) {
+    // Evolved Resonance (power 2) spins 3x and reaches 80% wider.
+    const p = Math.max(1, bondPower(w.weapons, w.awake, "resonance"));
+    s.speed *= 1 + p;
+    s.area *= 1 + 0.4 * p;
+  }
+  return s;
+}
+
+export function playerSpeed(w: World): number {
+  return 105 * statsOf(w).speed;
+}
+
+export function bossAlive(w: World): Enemy | null {
+  for (const e of w.enemies) if (e.boss && e.hp > 0) return e;
+  return null;
+}
+
+/** For saving: the world without the short-lived things. */
+export function snapshot(w: World): World {
+  return { ...w, shots: [], rings: [], patches: [], strikes: [], fx: [], ev: [] };
+}
+
+/** Sparks of light, for screen effects that ride along with the night. */
+export function fx(w: World, x: number, y: number, n: number, color: string, speed = 90, size = 3): void {
+  for (let i = 0; i < n && w.fx.length < 260; i++) {
+    const a = R.next() * Math.PI * 2;
+    const s = speed * (0.3 + R.next() * 0.7);
+    w.fx.push({ x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, life: 0.35 + R.next() * 0.35, color, size });
+  }
+}

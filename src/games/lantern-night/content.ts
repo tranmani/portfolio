@@ -1,17 +1,19 @@
 import type { Rand } from "../core/rng";
 import { BONDS, LIMIT_MAX, limitCd, limitDmg } from "./bonds";
+import { moonMods } from "./enemies";
+
+export * from "./enemies";
 
 /**
  * Lantern Night's data and the rules that need no screen: keepers, weapons,
- * charms, awakenings, shadows, bosses, moons, feats and the level curve. The
- * simulation and the panels both read from here, so a number shown in a card
- * is the number the game uses.
+ * charms, awakenings, feats and the level curve. Shadows and moons live in
+ * enemies.ts and are re-exported here. The simulation and the panels both
+ * read from here, so a number shown in a card is the number the game uses.
  */
 
 export type WeaponId = "flare" | "arrows" | "bell" | "thorns" | "fireflies" | "comet" | "kite" | "embers";
 export type CharmId = "wick" | "oil" | "glass" | "wings" | "heart" | "moth" | "clock" | "echo" | "clover" | "iron";
 export type KeeperId = "wren" | "oren" | "bram" | "ivy" | "sable";
-export type EnemyKind = "wisp" | "shade" | "bat" | "brute" | "spitter" | "splitter" | "wraith" | "moth" | "warden" | "eclipse";
 
 export const SLOTS = 5;
 export const WEAPON_MAX = 8;
@@ -374,112 +376,6 @@ export function weaponUpText(id: WeaponId, nextLevel: number): string {
   return `${t[0]!.toUpperCase()}${t.slice(1)}.`;
 }
 
-// ---- Shadows ----
-
-export interface EnemyDef {
-  kind: EnemyKind;
-  name: string;
-  hp: number;
-  speed: number;
-  r: number;
-  dmg: number;
-  xp: number;
-  text: string;
-  color: string;
-  boss?: boolean;
-}
-
-export const ENEMIES: Record<EnemyKind, EnemyDef> = {
-  wisp: { kind: "wisp", name: "Wisp", hp: 6, speed: 64, r: 7, dmg: 5, xp: 1, text: "Fast, low HP. Spawns in swarms.", color: "#7a86d8" },
-  shade: { kind: "shade", name: "Shade", hp: 15, speed: 44, r: 10, dmg: 8, xp: 1, text: "Basic enemy. Slow, spawns in numbers.", color: "#3c3466" },
-  bat: { kind: "bat", name: "Dusk Bat", hp: 9, speed: 105, r: 7, dmg: 6, xp: 1, text: "Fast flyer. Charges in a straight line, in packs.", color: "#5a4a7a" },
-  brute: { kind: "brute", name: "Hulk", hp: 80, speed: 30, r: 17, dmg: 16, xp: 5, text: "Tank. High HP, slow, knockback resistant.", color: "#2c2450" },
-  spitter: { kind: "spitter", name: "Spitter", hp: 28, speed: 40, r: 11, dmg: 9, xp: 3, text: "Ranged. Keeps its distance and shoots.", color: "#4a2a5a" },
-  splitter: { kind: "splitter", name: "Mirror Shade", hp: 36, speed: 42, r: 13, dmg: 10, xp: 2, text: "Splits into two Wisps on death.", color: "#46407a" },
-  wraith: { kind: "wraith", name: "Wraith", hp: 50, speed: 72, r: 11, dmg: 12, xp: 3, text: "Fast, high DMG. Spawns after minute 8.", color: "#2a2040" },
-  moth: { kind: "moth", name: "Moth Queen", hp: 2600, speed: 52, r: 34, dmg: 18, xp: 60, text: "Boss at 5:00. Summons Wisps and dive-attacks.", color: "#6a4a9a", boss: true },
-  warden: { kind: "warden", name: "Hollow Warden", hp: 8000, speed: 42, r: 38, dmg: 22, xp: 120, text: "Boss at 10:00. Fires bullet rings.", color: "#3a3060", boss: true },
-  eclipse: { kind: "eclipse", name: "The Eclipse", hp: 18000, speed: 46, r: 44, dmg: 28, xp: 200, text: "Final boss at 15:00. Shrinks your vision. Kill it to win.", color: "#140f24", boss: true },
-};
-
-export const BOSS_ORDER: EnemyKind[] = ["moth", "warden", "eclipse"];
-
-/** Shadows grow tougher as the night goes on. */
-/** Enemy DMG over the night: a slow climb, then a steep one past minute 25 (Overtime and Endless). */
-export function dmgScale(seconds: number): number {
-  const m = seconds / 60;
-  return (1 + m / 30) * (1 + Math.pow(Math.max(0, m - 25) / 10, 2));
-}
-
-export function hpScale(seconds: number): number {
-  const m = seconds / 60;
-  // The cube term only bites past ten minutes: it is what keeps Overtime and Endless honest.
-  return 1 + m * 0.13 + Math.pow(m / 10, 2) * 0.9 + Math.pow(m / 10, 3) * 0.35;
-}
-
-/** Weighted mix of shadows for a minute of the night. */
-export function waveMix(seconds: number): [EnemyKind, number][] {
-  const m = seconds / 60;
-  const mix: [EnemyKind, number][] = [
-    ["wisp", m < 3 ? 3 : 1.5],
-    ["shade", 3],
-  ];
-  if (m >= 1.5) mix.push(["bat", 1]);
-  if (m >= 3) mix.push(["brute", 0.5 + m * 0.04]);
-  if (m >= 4) mix.push(["spitter", 0.6]);
-  if (m >= 6) mix.push(["splitter", 0.9]);
-  if (m >= 8) mix.push(["wraith", 1 + (m - 8) * 0.1]);
-  return mix;
-}
-
-/** Spawns per second, and the most shadows on the field at once. */
-export function spawnRate(seconds: number, moon: number): { rate: number; cap: number } {
-  const m = seconds / 60;
-  return { rate: (1.3 + m * 0.5) * (1 + moon * 0.06), cap: Math.min(320, Math.floor(70 + m * 16 + moon * 6)) };
-}
-
-// ---- Moons ----
-
-export const MOONS: string[] = [
-  "Enemies +15% HP.",
-  "Enemies +10% DMG.",
-  "2x Elite spawns.",
-  "Enemies +8% Move Speed.",
-  "+25% Spawn rate.",
-  "-50% Heal drops.",
-  "Bosses +30% HP.",
-  "Enemies +25% HP again.",
-  "Spitters fire twice.",
-  "No free Revive (Ever Lamp still works).",
-];
-
-export interface MoonMods {
-  hp: number;
-  dmg: number;
-  speed: number;
-  eliteEvery: number;
-  spawn: number;
-  heart: number;
-  boss: number;
-  doubleSpit: boolean;
-  secondWind: boolean;
-  score: number;
-}
-
-export function moonMods(moon: number): MoonMods {
-  return {
-    hp: (moon >= 1 ? 1.15 : 1) * (moon >= 8 ? 1.25 : 1) * (1 + 0.04 * moon),
-    dmg: moon >= 2 ? 1.1 : 1,
-    speed: moon >= 4 ? 1.08 : 1,
-    eliteEvery: moon >= 3 ? 30 : 60,
-    spawn: moon >= 5 ? 1.25 : 1,
-    heart: moon >= 6 ? 0.5 : 1,
-    boss: moon >= 7 ? 1.3 : 1,
-    doubleSpit: moon >= 9,
-    secondWind: moon < 10,
-    score: 1 + 0.2 * moon,
-  };
-}
 
 // ---- Levels and offers ----
 

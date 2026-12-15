@@ -1,0 +1,66 @@
+import { describe, expect, it } from "vitest";
+import { playNight } from "./lantern-bot";
+import { newWorld, step } from "../src/games/lantern-night/sim";
+
+/**
+ * Replay guard: a fixed seed played by the bot must give the same night
+ * after a refactor. If a change is meant to alter play, it must come with a
+ * new rules generation, so these older generations still replay exactly.
+ */
+
+/** FNV-1a over the whole world as JSON, floats rounded so the hash reads state, not last-bit noise. */
+function worldHash(w: object): string {
+  const text = JSON.stringify(w, (_k, v: unknown) => (typeof v === "number" && !Number.isInteger(v) ? Math.round(v * 1e4) / 1e4 : v));
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return `${text.length}:${h.toString(16)}`;
+}
+
+function fullRun(seed: number, gen: number, seconds: number): string {
+  const w = newWorld("dusk", "oren", 2, seed, { hearth: 2, whet: 1 }, gen);
+  w.viewR = 420;
+  for (let i = 0; i < seconds * 60; i++) {
+    const a = i / 70;
+    step(w, 1 / 60, Math.cos(a), Math.sin(a * 0.7));
+    w.pending = 0;
+    w.relicOffer = [];
+    if (w.hp < 30) w.hp = 30;
+  }
+  return worldHash(w);
+}
+
+function digest(seed: number, gen: number, seconds: number): string {
+  const w = newWorld("dusk", "wren", 0, seed, {}, gen);
+  w.viewR = 420;
+  for (let i = 0; i < seconds * 60; i++) {
+    const a = i / 90;
+    step(w, 1 / 60, Math.cos(a), Math.sin(a));
+    w.ev = [];
+    w.pending = 0;
+    w.relicOffer = [];
+    // Kept alive so the replay reaches the first boss and its attacks.
+    if (w.hp < 30) w.hp = 30;
+  }
+  return [w.kills, w.level, w.bosses, w.chests, Math.round(w.enemies.find((e) => e.boss)?.hp ?? -1), Math.round(w.hp * 100), Math.round(w.x), Math.round(w.y), w.enemies.length, w.gems.length, w.rs].join(",");
+}
+
+describe("Lantern Night replay", () => {
+  it("replays generation 1 and 2 nights exactly", () => {
+    expect(digest(4242, 1, 330)).toMatchInlineSnapshot(`"560,10,0,0,2582,3000,14,1,157,181,321142237"`);
+    expect(digest(4242, 2, 330)).toMatchInlineSnapshot(`"524,10,0,0,2582,3000,14,1,154,176,4086096560"`);
+  });
+
+  it("hashes the whole world after a fixed-seed minute", () => {
+    // Every field: gold, enemy positions, shots, gems, fx and the RNG state.
+    expect(fullRun(31337, 1, 60)).toMatchInlineSnapshot(`"11902:b76250e2"`);
+    expect(fullRun(31337, 2, 60)).toMatchInlineSnapshot(`"11902:26b68e5b"`);
+  });
+
+  it("replays a bot night through the first boss exactly", () => {
+    const r = playNight("bram", 0, 977, 6);
+    expect([r.t, r.level, r.kills, r.relics, r.awake].join(",")).toMatchInlineSnapshot(`"360,20,1332,0,0"`);
+  });
+});

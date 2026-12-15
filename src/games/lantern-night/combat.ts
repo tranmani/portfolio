@@ -1,0 +1,112 @@
+import { ENEMIES, lv, moonMods, type EnemyKind } from "./content";
+import { limitDmg } from "./bonds";
+import { spawn } from "./spawn";
+import { omenKill, type OmenHooks } from "./omens";
+import { K, R, fx, type Enemy, type World } from "./world";
+import { dropGem, rollRelics } from "./pickups";
+
+/** Damage both ways: hits on shadows, kills and their drops, and hits on the keeper. */
+
+/**
+ * Hooks for the renderer's effects: damage numbers and death pops. They only
+ * watch; the night plays the same with or without them.
+ */
+export const watch: {
+  hit: ((x: number, y: number, dmg: number, big: boolean, crit: boolean) => void) | null;
+  kill: ((x: number, y: number, k: EnemyKind, r: number, elite: boolean) => void) | null;
+} = { hit: null, kill: null };
+
+export function hit(w: World, e: Enemy, dmg: number, knock = 0, fromX = w.x, fromY = w.y, canCrit = true): void {
+  if (e.hp <= 0) return;
+  if (e.hp < e.max / 2 && w.relics.includes("sickle")) dmg *= 1.3;
+  if (e.ax === "warded") dmg *= 0.55;
+  const crit = canCrit && R.chance(K.st.crit);
+  if (crit) dmg *= K.st.critDmg;
+  e.hp -= dmg;
+  watch.hit?.(e.x, e.y - e.r, dmg, e.boss || e.elite || crit, crit);
+  e.flash = 0.08;
+  if (knock > 0 && !e.boss) {
+    const dx = e.x - fromX;
+    const dy = e.y - fromY;
+    const l = Math.hypot(dx, dy) || 1;
+    const k = e.k === "brute" || e.elite ? knock * 0.35 : knock;
+    e.kx += (dx / l) * k * 4;
+    e.ky += (dy / l) * k * 4;
+  }
+  if (e.hp <= 0) kill(w, e);
+}
+
+export function kill(w: World, e: Enemy): void {
+  w.kills++;
+  watch.kill?.(e.x, e.y, e.k, e.r, e.elite);
+  w.codex[e.k] = (w.codex[e.k] ?? 0) + 1;
+  const st = K.st;
+  const d = ENEMIES[e.k];
+  fx(w, e.x, e.y, e.boss ? 40 : e.elite ? 14 : 5, e.elite ? "#ffd36b" : "#b8b0ff", e.boss ? 200 : 90);
+  dropGem(w, e.x, e.y, e.xp);
+  if (e.elite) w.items.push({ x: e.x, y: e.y, k: "chest", big: false });
+  else if (!e.boss && R.chance(0.004 * st.luck * moonMods(w.moon).heart)) w.items.push({ x: e.x, y: e.y, k: "heart", big: false });
+  else if (!e.boss && R.chance(0.0015 * st.luck)) w.items.push({ x: e.x, y: e.y, k: "magnet", big: false });
+  if (w.relics.includes("bloom") && w.kills % 8 === 0) w.hp = Math.min(K.st.maxHp, w.hp + 1);
+  if (e.k === "splitter") {
+    for (let i = 0; i < 2; i++) spawn(w, "wisp", e.x + (i ? 8 : -8), e.y);
+  }
+  if (e.ax || e.rich !== undefined) omenKill(w, e, HOOKS);
+  if (e.boss) {
+    w.bosses++;
+    w.items.push({ x: e.x, y: e.y, k: "chest", big: true });
+    for (let i = 0; i < 12; i++) dropGem(w, e.x + (R.next() - 0.5) * 60, e.y + (R.next() - 0.5) * 60, Math.ceil(d.xp / 6));
+    w.ev.push({ t: "bossdown", k: e.k });
+    // Every boss offers a choice of three relics the run does not have yet.
+    if (w.relicOffer.length) w.relicDue++;
+    else rollRelics(w);
+    if (e.k === "eclipse" && !w.dawn && w.mode !== "endless") {
+      w.dawn = true;
+      w.ev.push({ t: "dawn" });
+    }
+  }
+  w.ev.push({ t: "kill", boss: e.boss });
+}
+
+/** What the omens may do to the night, lent so they never reach into this module's state. */
+export const HOOKS: OmenHooks = {
+  hurt: (w, n) => hurt(w, n, null),
+  hit: (w, e, dmg, x, y) => hit(w, e, dmg, 20, x, y),
+  gem: (w, x, y, v) => dropGem(w, x, y, v),
+};
+
+export function hurt(w: World, amount: number, src: Enemy | null): void {
+  if (w.inv > 0 || w.dead) return;
+  const st = K.st;
+  // Armor blocks at most 70% of a hit, so a stacked build still feels the late night.
+  const dmg = Math.max(1, amount * 0.3, amount - st.armor);
+  w.hp -= dmg;
+  w.inv = 0.45;
+  w.hurtAt = w.t;
+  if (w.firstHurt < 0) w.firstHurt = w.t;
+  w.ev.push({ t: "hurt" });
+  if (src?.ax === "leech") src.hp = Math.min(src.max, src.hp + src.max * 0.2);
+  if (src && w.awake.includes("thorns")) {
+    if (K.bp.briar) src.mark = 3;
+    hit(w, src, 30 * st.might * limitDmg(lv(w.limit, "thorns")), 30);
+  }
+  if (w.hp <= 0) {
+    const wind = !w.windUsed && moonMods(w.moon).secondWind;
+    if (wind || (!w.lampUsed && w.relics.includes("lamp"))) {
+      if (wind) w.windUsed = true;
+      else w.lampUsed = true;
+      w.hp = st.maxHp * 0.5;
+      w.inv = 2;
+      w.rings.push({ k: "wind", x: w.x, y: w.y, r: 0, max: 260, spd: 520, dmg: 0, knock: 0, hits: [], life: 1 });
+      for (const e of w.enemies) {
+        if ((e.x - w.x) ** 2 + (e.y - w.y) ** 2 < 260 * 260) hit(w, e, e.boss ? 400 : 99999, 60);
+      }
+      w.shots = w.shots.filter((s) => s.k !== "orb");
+      w.ev.push({ t: "wind" });
+    } else {
+      w.hp = 0;
+      w.dead = true;
+      w.ev.push({ t: "dead" });
+    }
+  }
+}

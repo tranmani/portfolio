@@ -2,7 +2,7 @@ import type { Rand } from "../core/rng";
 import { dmgScale, hpScale, waveMix, type Stats } from "./content";
 import { near } from "./grid";
 import { edgePoint, spawn } from "./spawn";
-import type { Enemy, World } from "./sim";
+import type { Enemy, World } from "./world";
 
 /**
  * Omens: the parts of the night that make one run differ from the next.
