@@ -413,7 +413,7 @@ export function bondHint(id: WeaponId, weapons: Levels): string {
 }
 
 /** Everything that could be offered at this level-up. */
-export function offerPool(weapons: Levels, charms: Levels, awake: readonly string[] = [], limit: Levels = {}): Offer[] {
+export function offerPool(weapons: Levels, charms: Levels, awake: readonly string[] = [], limit: Levels = {}, banned: readonly string[] = []): Offer[] {
   const pool: Offer[] = [];
   const wCount = Object.keys(weapons).length;
   const cCount = Object.keys(charms).length;
@@ -430,22 +430,46 @@ export function offerPool(weapons: Levels, charms: Levels, awake: readonly strin
     const l = lv(limit, id);
     if (l < LIMIT_MAX) pool.push({ t: "limit", id: id as WeaponId, level: l + 1 });
   }
-  return pool;
+  return banned.length ? pool.filter((o) => !banned.includes(offerKey(o))) : pool;
+}
+
+/**
+ * What a banish removes: a weapon and its limit breaks share one key, so a
+ * banished weapon never comes back in any form. Heal and gold cannot be banished.
+ */
+export function offerKey(o: Offer): string {
+  return o.t === "heal" || o.t === "gold" ? o.t : o.id;
+}
+
+function weight(o: Offer): number {
+  return o.t === "weapon" ? (o.level > 1 ? 1.6 : 1.1) : o.t === "charm" ? (o.level > 1 ? 1.2 : 0.9) : o.t === "limit" ? 1.3 : 0.3;
 }
 
 /** Three choices, four with luck. Upgrades to what you own are more likely than new things. */
-export function offers(rng: Rand, weapons: Levels, charms: Levels, luck: number, awake: readonly string[] = [], limit: Levels = {}): Offer[] {
-  const pool = offerPool(weapons, charms, awake, limit);
+export function offers(rng: Rand, weapons: Levels, charms: Levels, luck: number, awake: readonly string[] = [], limit: Levels = {}, banned: readonly string[] = []): Offer[] {
+  const pool = offerPool(weapons, charms, awake, limit, banned);
   const n = rng.chance(Math.max(0, luck - 1) * 1.5) ? 4 : 3;
   const out: Offer[] = [];
   while (out.length < n && pool.length) {
-    const weights = pool.map((o): [Offer, number] => [o, o.t === "weapon" ? (o.level > 1 ? 1.6 : 1.1) : o.t === "charm" ? (o.level > 1 ? 1.2 : 0.9) : o.t === "limit" ? 1.3 : 0.3]);
-    const o = rng.weighted(weights);
+    const o = rng.weighted(pool.map((o): [Offer, number] => [o, weight(o)]));
     out.push(o);
     pool.splice(pool.indexOf(o), 1);
   }
   if (out.length < 2) out.push({ t: "heal" }, { t: "gold" });
   return out.slice(0, Math.max(n, 2));
+}
+
+/**
+ * One new choice for the slot a banish emptied: drawn from the same pool and
+ * weights, never one already on screen. Heal, then gold, when the pool is dry;
+ * null when both are already showing.
+ */
+export function offerFor(rng: Rand, shown: readonly Offer[], weapons: Levels, charms: Levels, awake: readonly string[], limit: Levels, banned: readonly string[]): Offer | null {
+  const keys = shown.map(offerKey);
+  const pool = offerPool(weapons, charms, awake, limit, banned).filter((o) => !keys.includes(offerKey(o)));
+  if (pool.length) return rng.weighted(pool.map((o): [Offer, number] => [o, weight(o)]));
+  if (!keys.includes("heal")) return { t: "heal" };
+  return keys.includes("gold") ? null : { t: "gold" };
 }
 
 /** Weapons at their top level with their paired charm owned, not yet awakened. */

@@ -192,7 +192,7 @@ export type Ev =
   | { t: "dead" }
   | { t: "wind" }
   | { t: "heart" }
-  | { t: "chest"; text: string }
+  | { t: "chest"; text: string; big: boolean; prizes: Prize[] }
   | { t: "awake"; id: WeaponId }
   | { t: "elite" }
   | { t: "bond"; id: BondId }
@@ -205,9 +205,16 @@ export type Ev =
   | { t: "arena"; up: boolean; k?: EnemyKind }
   | { t: "bomb" };
 
+/** One thing a chest gave, in the order the reveal shows it. */
+export type Prize =
+  | { k: "weapon" | "charm"; id: string; level: number }
+  | { k: "awake"; id: WeaponId }
+  | { k: "gold"; v: number }
+  | { k: "heal" };
+
 export interface World {
   mode: RunMode;
-  /** Rules generation: 2 adds the omens, 3 the boss attacks, arena and Flash Powder. Saves and dailies keep the rules they began with. */
+  /** Rules generation: 2 adds the omens, 3 the boss attacks, arena and Flash Powder, 4 bigger chests and banishing. Saves and dailies keep the rules they began with. */
   gen: number;
   om: OmenState;
   keeper: KeeperId;
@@ -281,6 +288,9 @@ export interface World {
   /** Generation 3: boss warnings on the ground, and the arena while one stands. Absent before. */
   warns?: Warn[];
   arena?: Arena;
+  /** Generation 4: banishes left this run, and the upgrades banished from the level-up pool. Absent before. */
+  banish?: number;
+  banned?: string[];
 }
 
 /** The run's random numbers. Each step loads the world's seed into it and stores it back. */
@@ -353,8 +363,12 @@ export function newWorld(mode: RunMode, keeper: KeeperId, moon: number, seed: nu
     codex: {},
     viewR: 420,
     ev: [],
+    ...(gen >= 4 ? { banish: BANISHES, banned: [] } : {}),
   };
 }
+
+/** Banishes a run starts with (generation 4 on). */
+export const BANISHES = 2;
 
 /** The run's own random numbers, for things outside the step such as level-up offers. */
 export function withRng<T>(w: World, fn: (r: Rand) => T): T {

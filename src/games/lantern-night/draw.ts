@@ -1,10 +1,11 @@
 import { sprite, roundRect, shortNum, compact } from "../core/canvas";
 import { ENEMIES, WEAPONS, CHARMS, DAWN, xpNeed, lv, type EnemyKind } from "./content";
 import { lightRadius, statsOf, bossAlive, watch, weaponNow, type World } from "./sim";
-import { art, glow, rgb, darkness, DARK, groundPattern, keeperArt, enemyArt, weaponIcon, charmIcon, url } from "./art";
+import { art, glow, rgb, darkness, DARK, groundPattern, keeperArt, enemyArt, weaponIcon, awakeIcon, charmIcon, url } from "./art";
 import { drawOmens, markAura, markLabel, omenHud } from "./omen-draw";
 import { airLift, arenaLamps, bossBarMark, bossHud, drawArena, drawWarns, rageAura } from "./boss-draw";
 import { bossTitle } from "./bosses";
+import { counters } from "./hud-counters";
 
 /**
  * Lantern Night on a canvas. The camera follows the keeper; the night is a
@@ -533,8 +534,8 @@ function hud(c: CanvasRenderingContext2D, w: World, S: Screen, stick: Stick): vo
   c.font = "800 13px Nunito, system-ui, sans-serif";
   c.textAlign = "left";
   c.fillText(`Lv ${w.level}`, 10, 22);
-  c.textAlign = "right";
-  c.fillText(`${shortNum(w.kills)} ✦`, S.w - 10, 22);
+  counters(c, w, S, performance.now());
+  c.fillStyle = "#fff4e0";
   c.textAlign = "center";
   c.font = "700 20px Fraunces, Georgia, serif";
   const t = Math.floor(w.t);
@@ -555,7 +556,8 @@ function hud(c: CanvasRenderingContext2D, w: World, S: Screen, stick: Stick): vo
   for (const wp of WEAPONS) {
     const l = lv(w.weapons, wp.id);
     if (!l) continue;
-    slot(c, x, y, weaponIcon(wp.id), lv(w.limit, wp.id) ? `+${lv(w.limit, wp.id)}` : l, w.awake.includes(wp.id), S.dpr);
+    const up = w.awake.includes(wp.id);
+    slot(c, x, y, up ? awakeIcon(wp.id) : weaponIcon(wp.id), lv(w.limit, wp.id) ? `+${lv(w.limit, wp.id)}` : l, up, S.dpr, weaponIcon(wp.id));
     x += 24;
   }
   x = 10;
@@ -599,11 +601,12 @@ function hud(c: CanvasRenderingContext2D, w: World, S: Screen, stick: Stick): vo
   }
 }
 
-function slot(c: CanvasRenderingContext2D, x: number, y: number, icon: string, l: number | string, awake: boolean, dpr: number): void {
+/** One pack slot. fallback is drawn until icon has loaded (an evolved painting arrives on first use). */
+function slot(c: CanvasRenderingContext2D, x: number, y: number, icon: string, l: number | string, awake: boolean, dpr: number, fallback = icon): void {
   c.fillStyle = awake ? "rgba(255,211,107,0.9)" : "rgba(10,8,26,0.72)";
   roundRect(c, x, y, 21, 21, 5);
   c.fill();
-  const im = art(icon, 17 * dpr);
+  const im = art(icon, 17 * dpr) ?? art(fallback, 17 * dpr);
   if (im) {
     const dw = (im.width / im.height) * 17;
     c.drawImage(im, x + 10.5 - dw / 2, y + 2, dw, 17);

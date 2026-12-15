@@ -1,9 +1,9 @@
-import { CHARMS, WEAPONS, WEAPON_MAX, canAwaken, lv, xpNeed } from "./content";
+import { CHARMS, WEAPONS, WEAPON_MAX, canAwaken, lv, weaponById, xpNeed } from "./content";
 import { RELICS } from "./bonds";
 import { xpBoost } from "./omens";
 import { compact } from "../core/canvas";
 import { aliveV } from "./grid";
-import { K, R, statsOf, withRng, type World } from "./world";
+import { K, R, statsOf, withRng, type Prize, type World } from "./world";
 import { flashPowder } from "./combat";
 
 /** What the night drops and the keeper picks up: XP, hearts, magnets, chests and boss relics. */
@@ -28,16 +28,42 @@ export function dropGem(w: World, x: number, y: number, v: number, here = false)
   w.gems.push({ x, y, v, pull: false });
 }
 
+/**
+ * Upgrades a chest holds from generation 4: an elite chest 1 to 3, a boss chest
+ * 3 to 5, with Luck raising the odds of each extra one.
+ */
+function chestSize(big: boolean, luck: number): number {
+  let n = big ? 3 : 1;
+  if (R.chance((big ? 0.4 : 0.2) * luck)) {
+    n++;
+    if (R.chance((big ? 0.3 : 0.25) * luck)) n++;
+  }
+  return n;
+}
+
+/**
+ * Opens a chest: an evolution when one is ready (always from a boss chest), then
+ * random ranks for what the keeper already carries. Everything is decided here,
+ * with the run's own random numbers, so the reveal on screen only shows it.
+ */
 export function openChest(w: World, big: boolean): void {
   w.chests++;
+  const g4 = w.gen >= 4;
+  const luck = K.st.luck;
+  const prizes: Prize[] = [];
   const ready = canAwaken(w.weapons, w.charms, w.awake);
-  if (ready.length && (big || R.chance(0.25 * K.st.luck))) {
+  if (ready.length && (big || R.chance(0.25 * luck))) {
     const id = ready[Math.floor(R.next() * ready.length)]!;
     w.awake.push(id);
     w.ev.push({ t: "awake", id });
-    return;
+    prizes.push({ k: "awake", id });
+    // Before generation 4 an evolution was the whole chest (and left the stats as they were).
+    if (!g4) {
+      w.ev.push({ t: "chest", text: `${weaponById(id).awake} evolved!`, big, prizes });
+      return;
+    }
   }
-  const n = big ? 3 : R.chance(0.15 * K.st.luck) ? 3 : 1;
+  const n = g4 ? chestSize(big, luck) - prizes.length : big ? 3 : R.chance(0.15 * luck) ? 3 : 1;
   const names: string[] = [];
   for (let i = 0; i < n; i++) {
     const opts: [string, "w" | "c"][] = [];
@@ -48,17 +74,33 @@ export function openChest(w: World, big: boolean): void {
     if (t === "w") {
       w.weapons[id] = lv(w.weapons, id) + 1;
       names.push(WEAPONS.find((x) => x.id === id)!.name);
+      prizes.push({ k: "weapon", id, level: w.weapons[id]! });
     } else {
       w.charms[id] = lv(w.charms, id) + 1;
       names.push(CHARMS.find((x) => x.id === id)!.name);
+      prizes.push({ k: "charm", id, level: w.charms[id]! });
       if (id === "heart") w.hp += 20;
     }
   }
-  if (!names.length) {
-    w.gold += 800;
+  let text: string;
+  if (!prizes.length) {
+    // Generation 4 pays every slot of a maxed build too (never less than before),
+    // so taking the last rank before a boss chest never costs score.
+    const v = g4 ? Math.max(800, 400 * n) : 800;
+    w.gold += v;
     w.hp = K.st.maxHp;
-    w.ev.push({ t: "chest", text: "Chest: +800 Score, full HP" });
-  } else w.ev.push({ t: "chest", text: `Chest: ${names.join(", ")} up` });
+    prizes.push({ k: "heal" }, { k: "gold", v });
+    text = `Chest: +${v} Score, full HP`;
+  } else {
+    // A pack with nothing left to rank up still pays for every slot.
+    const empty = n - names.length;
+    if (g4 && empty > 0) {
+      w.gold += 400 * empty;
+      prizes.push({ k: "gold", v: 400 * empty });
+    }
+    text = `Chest: ${[...prizes.flatMap((p) => (p.k === "awake" ? [`${weaponById(p.id).awake} evolved`] : [])), ...names].join(", ")}${names.length ? " up" : ""}`;
+  }
+  w.ev.push({ t: "chest", text, big, prizes });
   K.st = statsOf(w);
 }
 

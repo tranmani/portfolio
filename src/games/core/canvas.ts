@@ -87,7 +87,7 @@ const settled = new Map<string, Promise<void>>();
  * in an hd/ folder next to it); phones get the lighter one. Decided once per load.
  */
 const HD = typeof screen !== "undefined" && Math.min(screen.width, screen.height) >= 700;
-const ART = /^(\/games\/(?!covers\/)[a-z0-9-]+\/)([^/]+\.webp)$/;
+const ART = /^(\/games\/(?!covers\/)[a-z0-9-]+\/)((?:[a-z0-9-]+\/)?[^/]+\.webp)$/;
 
 /** The file to fetch for a game picture on this device. */
 export function artSrc(url: string): string {

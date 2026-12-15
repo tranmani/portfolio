@@ -1,5 +1,5 @@
 import { gameBySlug } from "../catalog";
-import { fitCanvas, onArt, adaptive } from "../core/canvas";
+import { fitCanvas, onArt, adaptive, preload } from "../core/canvas";
 import { Loop, onLeave } from "../core/loop";
 import { Rand, dailySeed, randomSeed, todayKey, dailyStillOpen, dayOf } from "../core/rng";
 import { load, save, remove, buzz } from "../core/store";
@@ -7,10 +7,12 @@ import { tone, chime, noise } from "../core/audio";
 import { best } from "../core/scores";
 import { pointer, Keys } from "../core/input";
 import { shell, boot, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, renderPageBoards, toast, focusStage, h, runStart, track, type Action, type Mode } from "../core/ui";
-import { KEEPERS, WEAPONS, CHARMS, ENEMIES, FEATS, MAX_MOON, lv, offers, offerName, offerText, moonScore, weaponById, embersFor, type KeeperId, type Offer } from "./content";
+import { KEEPERS, WEAPONS, CHARMS, ENEMIES, FEATS, MAX_MOON, lv, offers, offerFor, offerKey, offerName, offerText, moonScore, embersFor, type KeeperId, type Offer } from "./content";
 import { newWorld, step, takeRelic, withRng, snapshot, statsOf, baseScore, type World, type RunMode } from "./sim";
 import { draw, kick, burst, clearFx, type Screen, type Stick } from "./draw";
-import { loadArt, weaponIcon, charmIcon, relicIcon, url as artUrl } from "./art";
+import { loadArt, weaponIcon, awakeIcon, charmIcon, relicIcon, url as artUrl } from "./art";
+import { chestReveal, prizeText, reduced } from "./chest-reveal";
+import type { Ev } from "./world";
 import { BONDS, RELICS, LIMIT_MAX, relicById } from "./bonds";
 import { BOONS, BOON_TIME } from "./omens";
 import { bossTitle } from "./bosses";
@@ -41,7 +43,11 @@ interface Saved {
   date: string;
   /** The level-up choices on screen when the run was saved, so a reload cannot reroll them. */
   offered?: Offer[];
+  /** Chests opened but not yet shown (the one on screen first), so a reload still shows what they held. */
+  reveals?: ChestEv[];
 }
+
+type ChestEv = Extract<Ev, { t: "chest" }>;
 
 /** Daily nights spawn at one fixed distance, so every screen size plays the same night. */
 const DAILY_VIEW = 700;
@@ -55,11 +61,13 @@ const DAILY_FLASH = 320;
 const NEW_RULES_DAY = "2026-12-14";
 /** The first day the Daily plays with boss attacks, the arena and Flash Powder (rules generation 3). */
 const GEN3_DAY = "2026-12-16";
+/** The first day the Daily plays with bigger chests and banishing (rules generation 4). */
+const GEN4_DAY = "2026-12-18";
 
 /** The rules a new run plays by: the Daily by its date, so one day's board never mixes two rule sets. */
 function rulesFor(id: string, date: string): number {
-  if (id !== "daily") return 3;
-  return date < NEW_RULES_DAY ? 1 : date < GEN3_DAY ? 2 : 3;
+  if (id !== "daily") return 4;
+  return date < NEW_RULES_DAY ? 1 : date < GEN3_DAY ? 2 : date < GEN4_DAY ? 3 : 4;
 }
 
 const meta: Meta = loadMeta();
@@ -77,6 +85,17 @@ let flash = 0;
 /** Flash Powder's own flash, drawn over the box it clears (fixed in the Daily, so it can be smaller than the screen). */
 let bomb = 0;
 let bombBox: { hw: number; hh: number } | null = null;
+/** Chests opened but not yet shown, in the order they were picked up. */
+let reveals: ChestEv[] = [];
+/** The chest on screen right now. */
+let showing: ChestEv | null = null;
+/**
+ * Real seconds left of the held breath before an evolution's chest opens. The
+ * night stands still for it (no steps at all), so the moment never changes the
+ * run: a reload in the middle simply opens the chest straight away.
+ */
+let hold = 0;
+const HOLD_TIME = 0.8;
 
 // ---- Screen ----
 const loop = new Loop(update, render);
@@ -105,6 +124,7 @@ function begin(m: Mode, keeper: KeeperId, moon: number): void {
   w = newWorld(m.id as RunMode, keeper, moon, seed, m.id === "daily" ? {} : meta.shop, rulesFor(m.id, runDate));
   clearFx();
   ended = false;
+  calm();
   fitView(w);
   start();
   toast(sh, m.id === "endless" ? "Endless: starts at minute 2 with 3 upgrades. Never ends." : "Survive 15 minutes and kill the final boss", 2000);
@@ -124,6 +144,8 @@ function persist(): void {
   if (!w || w.dead || ended) return;
   // Offers are saved only while their panel is up; a level not yet shown gets fresh choices on resume.
   const s: Saved = { w: snapshot(w), date: runDate, offered: w.pending > 0 && offerShown ? offered : undefined };
+  const queued = showing ? [showing, ...reveals] : reveals;
+  if (queued.length) s.reveals = queued;
   save(SAVE, s);
 }
 
@@ -145,12 +167,18 @@ function resume(s: Saved): void {
   // Saves from before firstHurt existed: the last hit is the best guess.
   if (s.w.firstHurt === undefined) w.firstHurt = s.w.hurtAt ?? -1;
   ended = false;
+  calm();
   fitView(w);
   mode = info.modes.find((m) => m.id === s.w.mode) ?? info.modes[0]!;
   runStart(mode.id, { resumed: true });
   runDate = s.date;
-  // Same order as live play: the boss relic first, then any level-ups.
-  if (w.relicOffer.length) {
+  const chests = Array.isArray(s.reveals) ? s.reveals.filter((e) => e && e.t === "chest" && Array.isArray(e.prizes)) : [];
+  // Same order as live play: unopened chests, the boss relic, then any level-ups.
+  if (chests.length) {
+    setLive(true);
+    reveals = chests;
+    proceed();
+  } else if (w.relicOffer.length) {
     setLive(true);
     relicPanel();
   } else if (w.pending > 0) {
@@ -158,6 +186,14 @@ function resume(s: Saved): void {
     offered = Array.isArray(s.offered) ? s.offered : [];
     levelPanel(false);
   } else start();
+}
+
+/** Forgets chest reveals and an evolution's held moment that belonged to another run. */
+function calm(): void {
+  reveals = [];
+  showing = null;
+  hold = 0;
+  banishing = false;
 }
 
 function fitView(ww: World): void {
@@ -169,27 +205,71 @@ function fitView(ww: World): void {
 // ---- Level-ups ----
 let offered: Offer[] = [];
 let offerShown = false;
+/** The level-up panel is waiting for the choice to banish. */
+let banishing = false;
 
-function levelPanel(fresh = true): void {
+/** Heal and gold are the fallbacks for an empty pool, so they cannot be banished. */
+const banishable = (o: Offer) => o.t !== "heal" && o.t !== "gold";
+
+/**
+ * The level-up choices. fresh draws new ones; otherwise the ones on screen stay
+ * (a reload, a banish, or cancelling one). swapped marks a slot a banish refilled.
+ */
+function levelPanel(fresh = true, swapped = -1): void {
   if (!w) return;
   const ww = w;
   live = false;
   keys.enabled = false;
-  if (fresh || !offered.length) offered = withRng(ww, (r) => offers(r, ww.weapons, ww.charms, statsOf(ww).luck, ww.awake, ww.limit));
+  if (fresh || !offered.length) offered = withRng(ww, (r) => offers(r, ww.weapons, ww.charms, statsOf(ww).luck, ww.awake, ww.limit, ww.banned ?? []));
   offerShown = true;
   persist();
-  chime(660, 3, 0.06);
-  const actions: Action[] = offered.map((o, i) => ({ label: offerName(o), sub: offerText(o, ww.weapons), icon: offerIcon(o), primary: i === 0, onClick: () => take(o) }));
-  if (ww.rerolls > 0) actions.push({ label: `Reroll (${ww.rerolls} left)`, sub: "Three new choices", onClick: () => { ww.rerolls--; levelPanel(true); } });
-  actions.push({ label: "Skip", sub: "Restore 15 HP instead", onClick: () => { ww.hp = Math.min(statsOf(ww).maxHp, ww.hp + 15); after(); } });
+  if (fresh) chime(660, 3, 0.06);
+  // Banishing is a rules generation 4 feature: older saves and dailies have no count.
+  const left = ww.banish ?? 0;
+  const actions: Action[] = offered.map((o, i) =>
+    banishing
+      ? { label: offerName(o), sub: banishable(o) ? "Banish this" : "Cannot be banished", icon: offerIcon(o), disabled: !banishable(o), onClick: () => banish(i) }
+      : { label: offerName(o), sub: offerText(o, ww.weapons), icon: offerIcon(o), primary: i === 0, onClick: () => take(o) },
+  );
+  if (banishing) actions.push({ label: "Cancel", sub: "Keep every choice", primary: true, onClick: () => { banishing = false; levelPanel(false); } });
+  else {
+    if (ww.rerolls > 0) actions.push({ label: `Reroll (${ww.rerolls} left)`, sub: "Three new choices", onClick: () => { ww.rerolls--; levelPanel(true); } });
+    if (left > 0 && offered.some(banishable)) actions.push({ label: `Banish (${left} left)`, sub: "Remove a choice for the rest of the run", onClick: () => { banishing = true; levelPanel(false); } });
+    actions.push({ label: "Skip", sub: "Restore 15 HP instead", onClick: () => { ww.hp = Math.min(statsOf(ww).maxHp, ww.hp + 15); after(); } });
+  }
   const owned = WEAPONS.filter((x) => lv(ww.weapons, x.id)).length;
   const charms = CHARMS.filter((x) => lv(ww.charms, x.id)).length;
   showPanel(sh, {
-    kicker: `Level ${ww.level}${ww.pending > 1 ? ` · ${ww.pending} to pick` : ""}`,
-    title: "Level Up!",
-    body: [h("p", { class: "gx-blurb" }, `Weapons ${owned}/5 · Passives ${charms}/5`)],
+    kicker: banishing ? `Banish · ${left} left` : `Level ${ww.level}${ww.pending > 1 ? ` · ${ww.pending} to pick` : ""}`,
+    title: banishing ? "Banish a Choice" : "Level Up!",
+    body: [
+      banishing
+        ? h("p", { class: "gx-blurb ln-banish-note" }, "Pick one to banish. It will not be offered again this run, and a new choice takes its place.")
+        : h("p", { class: "gx-blurb" }, `Weapons ${owned}/5 · Passives ${charms}/5`),
+    ],
     actions,
   });
+  const buttons = sh.panel.querySelectorAll<HTMLButtonElement>(".gx-acts > .gx-act");
+  if (banishing) buttons[offered.length]?.classList.add("ln-keep");
+  if (swapped >= 0) buttons[swapped]?.classList.add("ln-new");
+}
+
+/** Banishes the choice in slot i: gone for the rest of the run, and only that slot is drawn again. */
+function banish(i: number): void {
+  if (!w) return;
+  const ww = w;
+  const o = offered[i];
+  banishing = false;
+  if (!o || !banishable(o) || !ww.banned || !((ww.banish ?? 0) > 0)) return levelPanel(false);
+  ww.banned.push(offerKey(o));
+  ww.banish = (ww.banish ?? 0) - 1;
+  const rest = offered.filter((_, j) => j !== i);
+  const next = withRng(ww, (r) => offerFor(r, rest, ww.weapons, ww.charms, ww.awake, ww.limit, ww.banned ?? []));
+  if (next) offered[i] = next;
+  else offered.splice(i, 1);
+  noise(0.3, 0.07, 700);
+  tone(330, 0.25, { type: "sine", vol: 0.07, to: 150 });
+  levelPanel(false, next ? i : -1);
 }
 
 function offerIcon(o: Offer): string {
@@ -220,12 +300,32 @@ function after(): void {
   proceed();
 }
 
-/** After a panel closes: a waiting relic choice first, then level-ups, then back to the night. */
+/** After a panel closes: unopened chests first, then a waiting relic choice, then level-ups, then back to the night. */
 function proceed(): void {
   if (!w) return;
-  if (w.relicOffer.length) relicPanel();
+  if (reveals.length) revealChest(reveals.shift()!);
+  else if (w.relicOffer.length) relicPanel();
   else if (w.pending > 0) levelPanel(true);
   else start();
+}
+
+/** Opens the next chest on screen; collecting it carries on to whatever else is waiting. */
+function revealChest(e: ChestEv): void {
+  if (!w) return;
+  const ww = w;
+  live = false;
+  keys.enabled = false;
+  stick.on = false;
+  showing = e;
+  persist();
+  // The reels spin through what the keeper carries, so the near misses are real choices.
+  const pool = [...WEAPONS.filter((x) => lv(ww.weapons, x.id)).map((x) => (ww.awake.includes(x.id) ? awakeIcon(x.id) : weaponIcon(x.id))), ...CHARMS.filter((x) => lv(ww.charms, x.id)).map((x) => charmIcon(x.id))];
+  chestReveal(sh, e.prizes, e.big, pool.length ? pool : [artUrl("chest")], () => {
+    showing = null;
+    persist();
+    checkFeats();
+    proceed();
+  });
 }
 
 function relicPanel(): void {
@@ -349,11 +449,30 @@ function handle(): void {
       case "heart":
         tone(660, 0.15, { type: "sine", vol: 0.07 });
         break;
-      case "chest":
+      case "chest": {
         burst(w.x, w.y, "#ffd36b", 120);
-        chime(784, 3, 0.06);
-        toast(sh, e.text, 2200);
+        if (died) break;
+        // A win owns the screen, so a chest opened in the same tick is a toast.
+        if (won) {
+          toast(sh, `Chest: ${prizeText(e.prizes)}`, 2600);
+          break;
+        }
+        reveals.push(e);
+        const evo = e.prizes.find((p) => p.k === "awake");
+        if (evo && evo.k === "awake") {
+          // An evolution gets a moment first: the night holds still and turns gold, then the chest opens.
+          // With reduced motion there is no shake and no swelling edge: the still reveal opens at once.
+          void preload([awakeIcon(evo.id)]);
+          tone(196, HOLD_TIME, { type: "triangle", vol: 0.09, to: 784 });
+          noise(HOLD_TIME, 0.04, 2400);
+          buzz([30, 60, 30]);
+          if (!reduced()) {
+            hold = HOLD_TIME;
+            kick(6);
+          }
+        } else chime(784, 3, 0.06);
         break;
+      }
       case "wind":
         toast(sh, "Revived!", 2000);
         noise(0.6, 0.18, 900);
@@ -361,11 +480,8 @@ function handle(): void {
         kick(8);
         break;
       case "awake":
-        if (died) break;
-        if (won) {
-          toast(sh, `${weaponById(e.id).awake} evolved!`, 2200);
-          checkFeats();
-        } else awakened(e.id);
+        // Shown by the chest that holds it (or its toast after a win).
+        if (!died) checkFeats();
         break;
       case "dawn":
         if (!died) dawn();
@@ -386,21 +502,6 @@ function handle(): void {
       }
     }
   }
-}
-
-function awakened(id: string): void {
-  const wp = weaponById(id);
-  live = false;
-  keys.enabled = false;
-  chime(523, 6, 0.08);
-  flash = 1;
-  checkFeats();
-  showPanel(sh, {
-    kicker: "Evolution!",
-    title: wp.awake,
-    body: [h("p", { class: "gx-blurb" }, `${wp.name} evolved. ${wp.awakeText}`)],
-    actions: [{ label: "Continue", primary: true, onClick: proceed }],
-  });
 }
 
 function dawn(): void {
@@ -439,6 +540,7 @@ function finish(): void {
   live = false;
   keys.enabled = false;
   setLive(false);
+  calm();
   remove(SAVE);
   for (const [k, n] of Object.entries(ww.codex)) meta.codex[k] = (meta.codex[k] ?? 0) + (n ?? 0);
   // Endless starts its clock at 5:00 for difficulty; records and results use real time played.
@@ -612,6 +714,12 @@ function update(dt: number): void {
   flash = Math.max(0, flash - dt);
   bomb = Math.max(0, bomb - dt);
   if (!live || !w || panelOpen(sh)) return;
+  if (hold > 0) {
+    // The night holds still while the gold edge swells, then the chest opens.
+    hold = Math.max(0, hold - dt);
+    if (hold <= 0 && !w.dead) proceed();
+    return;
+  }
   let [mx, my] = keys.axis();
   if (stick.on) {
     const dx = stick.x - stick.ox;
@@ -625,7 +733,7 @@ function update(dt: number): void {
   }
   step(w, dt, mx, my);
   handle();
-  if (live && w && !w.dead && (w.pending > 0 || w.relicOffer.length)) proceed();
+  if (live && w && !w.dead && hold <= 0 && (reveals.length || w.pending > 0 || w.relicOffer.length)) proceed();
 }
 
 function render(): boolean {
@@ -655,6 +763,16 @@ function render(): boolean {
       const bh = bombBox.hh * S.s;
       c.fillRect(S.w / 2 - bw, S.h / 2 - bh, bw * 2, bh * 2);
     } else c.fillRect(0, 0, S.w, S.h);
+  }
+  if (hold > 0) {
+    // A gold edge that swells in and lets go, around the stilled night.
+    c.setTransform(S.dpr, 0, 0, S.dpr, 0, 0);
+    const k = Math.min(1, (HOLD_TIME - hold) / 0.15, hold / 0.25 + 0.4);
+    const g = c.createRadialGradient(S.w / 2, S.h / 2, Math.min(S.w, S.h) * 0.22, S.w / 2, S.h / 2, Math.hypot(S.w, S.h) / 2);
+    g.addColorStop(0, "rgba(255,200,90,0)");
+    g.addColorStop(1, `rgba(255,190,80,${(0.6 * k).toFixed(3)})`);
+    c.fillStyle = g;
+    c.fillRect(0, 0, S.w, S.h);
   }
   return live || flash > 0 || bomb > 0;
 }

@@ -1,7 +1,8 @@
 import { roundRect } from "../core/canvas";
 import { glow, rgb } from "./art";
 import { AFFIXES, BOONS, BOON_TIME, SHRINE_R, fresh } from "./omens";
-import type { Enemy, World } from "./world";
+import { bossAlive, type Enemy, type World } from "./world";
+import { BOSS_EVERY } from "./content";
 import type { Screen } from "./draw";
 
 /**
@@ -159,16 +160,53 @@ export function omenHud(c: CanvasRenderingContext2D, w: World, S: Screen): void 
   for (const e of w.enemies) if (e.rich !== undefined && e.hp > 0) pointTo(c, w, S, e.x, e.y, "#ffb84d", 0.8);
 }
 
+/**
+ * Where the boss countdown and name card sit: about a quarter down, but never over
+ * the blessing pill (y 50 to 78) on a short landscape screen.
+ */
+export function bannerY(S: Screen): number {
+  return Math.max(Math.round(S.h * 0.27), 122);
+}
+
+/**
+ * The boss banner on the screen now (the countdown or the name card, boss-draw.ts):
+ * its half width and its top and bottom, or null when neither is up.
+ */
+function banner(w: World, S: Screen): { half: number; top: number; bottom: number } | null {
+  const y = bannerY(S);
+  const left = w.nextBoss - w.t;
+  if (!bossAlive(w)) return left > 0 && left <= 5 ? { half: 110, top: y - 34, bottom: y + 38 } : null;
+  const age = w.t - (w.nextBoss - BOSS_EVERY);
+  return age >= 0 && age < 2.6 ? { half: Math.min(S.w - 24, 340) / 2, top: y - 28, bottom: y + 28 } : null;
+}
+
 /** An arrow at the screen's edge toward something off the screen. */
 export function pointTo(c: CanvasRenderingContext2D, w: World, S: Screen, x: number, y: number, col: string, size: number): void {
   const dx = (x - w.x) * S.s;
   const dy = (y - w.y) * S.s;
   const hw = S.w / 2 - 22;
   const hh = S.h / 2 - 22;
+  // Anything on the screen needs no arrow, even when it is behind the HUD.
   if (Math.abs(dx) < hw && Math.abs(dy) < hh) return;
-  const k = Math.min(hw / Math.abs(dx || 1e-6), hh / Math.abs(dy || 1e-6));
+  // Arrows along the top sit below the HUD: the charm slots and the blessing pill
+  // both end near y 79, under the kill and score pills.
+  const hy = dy < 0 ? S.h / 2 - 92 : hh;
+  const k = Math.min(hw / Math.abs(dx || 1e-6), hy / Math.abs(dy || 1e-6));
+  let ax = S.w / 2 + dx * k;
+  let ay = S.h / 2 + dy * k;
+  // An arrow that would sit on the boss banner moves off it: down its own line to just
+  // below the banner when there is room above the keeper, else out past the banner's side.
+  const b = dy < 0 ? banner(w, S) : null;
+  if (b && Math.abs(ax - S.w / 2) < b.half + 12 && ay > b.top - 12 && ay < b.bottom + 12) {
+    const room = S.h / 2 - (b.bottom + 12);
+    if (room > 20) {
+      const k2 = room / -dy;
+      ax = S.w / 2 + dx * k2;
+      ay = b.bottom + 12;
+    } else ax = S.w / 2 + Math.sign(dx || 1) * Math.min(hw, b.half + 14);
+  }
   c.save();
-  c.translate(S.w / 2 + dx * k, S.h / 2 + dy * k);
+  c.translate(ax, ay);
   c.rotate(Math.atan2(dy, dx));
   c.scale(size, size);
   c.globalAlpha = 0.75 + 0.25 * Math.sin(w.t * 6);

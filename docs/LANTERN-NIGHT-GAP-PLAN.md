@@ -130,6 +130,16 @@ Status:
   - Balance bot results, gen 2 against gen 3 over 15 minutes of dusk:
     - Moon 0: 24/30 wins for gen 2, 26/30 for gen 3.
     - Moon 4: 18/20 for gen 2, 20/20 for gen 3.
+- Phase 2 shipped as rules generation 4. It is live for the Daily from 2026-12-18; Survival and Endless use it at once.
+  - Chests open on a reveal screen. Each prize spins on a reel of the keeper's own icons and lands in turn. "Reveal all" skips to the end. Reduced motion shows the result at once.
+  - Elite chests hold 1 to 3 prizes and boss chests 3 to 5, with luck raising the odds. A slot with nothing left to rank up pays 400 score. A maxed build gets a full heal and 400 per slot, never less than 800.
+  - An evolution holds the night still for 0.8 s with a gold edge, then the chest opens. The weapon's icon grows into its evolved painting. The 8 evolved paintings sit in `evo/`, so the loading screen does not wait for them.
+  - Level-ups get two banishes per run and a Skip. A banished choice never comes back that run, and its slot refills at once.
+  - The top right of the HUD counts kills and the score the run has earned so far.
+  - An unopened chest survives a reload: the save keeps the reveal queue.
+  - Balance bot results, gen 3 against gen 4 over 15 minutes of dusk, 12 seeds:
+    - Moon 0: 41/48 wins for both.
+    - Moon 3: 47/48 wins for both.
 
 | Phase | Contents | Why this order |
 |---|---|---|

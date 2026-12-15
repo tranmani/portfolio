@@ -13,6 +13,11 @@ export const url = (name: string) => `${BASE}${name}.webp`;
 export const keeperArt = (k: KeeperId) => url(k);
 export const enemyArt = (k: EnemyKind) => url(k);
 export const weaponIcon = (id: WeaponId) => url(`w-${id}`);
+/**
+ * An evolved weapon's own painting. These sit in a subfolder so the page's
+ * loading screen does not wait for them; they load when an evolution is near.
+ */
+export const awakeIcon = (id: WeaponId) => url(`evo/a-${id}`);
 export const charmIcon = (id: CharmId) => url(`c-${id}`);
 
 const ENEMY_KINDS: EnemyKind[] = ["wisp", "shade", "bat", "brute", "spitter", "splitter", "wraith", "moth", "warden", "eclipse"];

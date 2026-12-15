@@ -1,0 +1,192 @@
+/* Lantern Night: the chest reveal and the level-up banish. Shared panel and
+   button styles live in games.css; only what this game adds is here. */
+
+/* ---- Chest reveal: a card per prize ---- */
+.ln-chest {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.5rem;
+  margin: 0.8rem 0 0.2rem;
+  padding: 0;
+  list-style: none;
+}
+.ln-card {
+  width: 5rem;
+  display: grid;
+  align-content: start;
+  justify-items: center;
+  text-align: center;
+  gap: 0.15rem;
+  font-size: 0.82rem;
+  line-height: 1.2;
+}
+.ln-card b {
+  color: var(--sk-ink, var(--ink));
+  overflow-wrap: anywhere;
+}
+.ln-card small {
+  color: var(--sk-soft, var(--soft));
+  font-size: 0.74rem;
+}
+.ln-card:not(.ln-on) b {
+  color: var(--sk-soft, var(--soft));
+}
+.ln-reel {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 4.4rem;
+  height: 4.4rem;
+  border-radius: 12px;
+  background: radial-gradient(circle at 50% 40%, #2c2450, #0d0a1c 75%);
+  box-shadow:
+    inset 0 0 0 2px #4a3f7a,
+    0 3px 8px -3px rgb(0 0 0 / 0.5);
+  overflow: hidden;
+}
+.ln-reel img {
+  grid-area: 1 / 1;
+  width: 3.4rem;
+  height: 3.4rem;
+  object-fit: contain;
+  filter: drop-shadow(0 2px 2px rgb(0 0 0 / 0.5));
+}
+/* Spinning: the icons blur a little, as if moving. */
+.ln-card:not(.ln-on) .ln-face {
+  filter: blur(0.6px) brightness(0.8);
+}
+.ln-card.ln-on .ln-reel {
+  box-shadow:
+    inset 0 0 0 2px #ffd36b,
+    0 0 14px -2px rgb(255 211 107 / 0.75);
+  animation: ln-land 0.32s cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+@keyframes ln-land {
+  from {
+    transform: scale(0.82);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+
+/* ---- Evolution: the old weapon turns into the new one ---- */
+.ln-evo-img {
+  opacity: 0;
+  transform: scale(0.4) rotate(-12deg);
+}
+.ln-evo .ln-reel::after {
+  content: "";
+  position: absolute;
+  inset: -40%;
+  background: radial-gradient(circle, rgb(255 236 170 / 0.95), rgb(255 190 80 / 0.4) 35%, transparent 62%);
+  opacity: 0;
+  pointer-events: none;
+}
+.ln-grown .ln-reel {
+  background: radial-gradient(circle at 50% 40%, #ffe7a3, #d98a1e 80%);
+  box-shadow:
+    inset 0 0 0 2px #fff1c4,
+    0 0 22px 2px rgb(255 200 90 / 0.85);
+}
+.ln-grown.ln-ready .ln-face {
+  animation: ln-out 0.45s ease-in forwards;
+}
+.ln-grown.ln-ready .ln-evo-img {
+  animation: ln-in 0.6s 0.15s cubic-bezier(0.25, 1.5, 0.5, 1) forwards;
+}
+.ln-grown .ln-reel::after {
+  animation: ln-flare 0.9s ease-out;
+}
+.ln-grown b {
+  color: #ffd77a;
+}
+@keyframes ln-out {
+  to {
+    opacity: 0;
+    transform: scale(1.5);
+    filter: brightness(3) blur(2px);
+  }
+}
+@keyframes ln-in {
+  to {
+    opacity: 1;
+    transform: scale(1) rotate(0);
+  }
+}
+@keyframes ln-flare {
+  0% {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+  30% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.3);
+  }
+}
+/* Reveal all, or a still reveal: the evolved art is simply there. */
+.ln-still.ln-grown.ln-ready .ln-face,
+.ln-still.ln-grown.ln-ready .ln-evo-img,
+.ln-still.ln-grown .ln-reel::after {
+  animation: none;
+}
+.ln-still.ln-grown.ln-ready .ln-face {
+  opacity: 0;
+}
+.ln-still.ln-grown.ln-ready .ln-evo-img {
+  opacity: 1;
+  transform: none;
+}
+
+/* The evolution's text waits for the change, then fades in. */
+.ln-evo-text {
+  margin-top: 0.6rem;
+  transition: opacity 0.4s;
+}
+.ln-evo-text.ln-wait {
+  opacity: 0;
+}
+
+/* ---- Level-up banish ---- */
+/* Picking which choice to banish: the choices turn red-edged, so the mode cannot be missed. */
+.gx-panel:has(.ln-banish-note) .gx-act:not(.ln-keep) {
+  box-shadow: inset 0 0 0 2px #ff6b5a;
+}
+.gx-panel:has(.ln-banish-note) .gx-act:not(.ln-keep) small {
+  color: #ff9d8f;
+  font-weight: 700;
+}
+/* A replacement choice slides in where the banished one was. */
+.ln-new {
+  animation: ln-new 0.35s ease-out;
+}
+@keyframes ln-new {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ln-card.ln-on .ln-reel,
+  .ln-grown.ln-ready .ln-face,
+  .ln-grown.ln-ready .ln-evo-img,
+  .ln-grown .ln-reel::after,
+  .ln-new {
+    animation: none;
+  }
+  .ln-grown.ln-ready .ln-face {
+    opacity: 0;
+  }
+  .ln-grown.ln-ready .ln-evo-img {
+    opacity: 1;
+    transform: none;
+  }
+  .ln-evo-text {
+    transition: none;
+  }
+}

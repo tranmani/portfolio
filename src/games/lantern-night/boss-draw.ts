@@ -4,7 +4,7 @@ import { bossAlive, type Enemy, type World } from "./sim";
 import { art, glow, rgb, url } from "./art";
 import { ARENA_POSTS, airborne, bossTitle } from "./bosses";
 import { bossAt } from "./spawn";
-import { pointTo } from "./omen-draw";
+import { bannerY, pointTo } from "./omen-draw";
 import type { Screen } from "./draw";
 
 /**
@@ -201,14 +201,6 @@ export function bossHud(c: CanvasRenderingContext2D, w: World, S: Screen): void 
     pointTo(c, w, S, e.x, e.y, "#ffd36b", 0.75);
     n++;
   }
-}
-
-/**
- * Where the countdown and the name card sit: about a quarter down, but never over
- * the blessing pill (y 50 to 78, omen-draw.ts) on a short landscape screen.
- */
-function bannerY(S: Screen): number {
-  return Math.max(Math.round(S.h * 0.27), 122);
 }
 
 function countdown(c: CanvasRenderingContext2D, w: World, S: Screen, left: number): void {
