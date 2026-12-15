@@ -2,6 +2,7 @@ import { moonMods, type EnemyKind } from "./content";
 import { BRIDGE_HW, COURT, hold, shapeOf } from "./shape";
 import { spawn } from "./spawn";
 import type { Rand } from "../core/rng";
+import { edictMods } from "./weekly";
 import type { Enemy, World } from "./world";
 
 /**
@@ -54,7 +55,7 @@ function member(w: World, k: EnemyKind, x: number, y: number, f: Formation, marc
   if (shapeOf(w) === "court" && !inCourt(x, y)) return null;
   const e = spawn(w, k, x, y);
   e.fm = f;
-  if (march) e.spd = march * moonMods(w.moon).speed;
+  if (march) e.spd = march * moonMods(w.moon).speed * edictMods(w).speed;
   hold(w, e, e.r);
   return e;
 }
@@ -193,7 +194,8 @@ export function formMove(w: World, e: Enemy): [number, number] | null {
   if (f.k === "wall") return [e.dx * e.spd, e.dy * e.spd];
   const px = e.x - f.x;
   const py = e.y - f.y;
-  const sp = moonMods(w.moon).speed;
+  // Restless hurries every shape, not just the shadows that hunt alone.
+  const sp = moonMods(w.moon).speed * edictMods(w).speed;
   if (f.k === "spiral") {
     const d = Math.hypot(px, py);
     if (d < BREAK) return brk(e);

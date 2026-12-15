@@ -1,5 +1,5 @@
 import { load, save, keys, remove } from "./store";
-import { todayKey } from "./rng";
+import { todayKey, weekKey } from "./rng";
 import type { Posted } from "./online";
 
 /**
@@ -27,7 +27,8 @@ export const TOP = 10;
 const MAX_NAME = 14;
 
 export function boardKey(game: string, mode: string, now = new Date()): string {
-  return mode === "daily" ? `board:${game}:daily:${todayKey(now)}` : `board:${game}:${mode}`;
+  if (mode === "daily") return `board:${game}:daily:${todayKey(now)}`;
+  return mode === "weekly" ? `board:${game}:weekly:${weekKey(now)}` : `board:${game}:${mode}`;
 }
 
 export function getBoard(game: string, mode: string, now = new Date()): Board {
@@ -93,6 +94,7 @@ export function submit(game: string, mode: string, score: number, detail?: strin
   }
   save(key, board);
   if (mode === "daily") pruneDaily(game, key);
+  if (mode === "weekly") pruneWeekly(game, key);
   return { rank, record: score > 0 && score > previous, board, id };
 }
 
@@ -125,6 +127,14 @@ function pruneDaily(game: string, keep: string): void {
   const today = boardKey(game, "daily");
   const yesterday = boardKey(game, "daily", new Date(Date.now() - 86400000));
   for (const k of keys(`board:${game}:daily:`)) if (k !== keep && k !== today && k !== yesterday) remove(k);
+}
+
+function pruneWeekly(game: string, keep: string): void {
+  // A run dealt late on Sunday may finish on Monday (weekStillOpen): keep this week's and last week's boards.
+  const now = Date.now();
+  const thisWeek = boardKey(game, "weekly");
+  const lastWeek = boardKey(game, "weekly", new Date(now - 7 * 86400000));
+  for (const k of keys(`board:${game}:weekly:`)) if (k !== keep && k !== thisWeek && k !== lastWeek) remove(k);
 }
 
 /** Lifetime counters per game, shown on the library page. */

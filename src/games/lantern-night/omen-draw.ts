@@ -1,6 +1,6 @@
 import { roundRect } from "../core/canvas";
 import { glow, rgb } from "./art";
-import { AFFIXES, BOONS, BOON_TIME, SHRINE_R, fresh } from "./omens";
+import { AFFIXES, BOONS, BOON_TIME, SHRINE_R, boonText, fresh } from "./omens";
 import { bossAlive, type Enemy, type World } from "./world";
 import { BOSS_EVERY } from "./content";
 import type { Screen } from "./draw";
@@ -134,11 +134,12 @@ export function omenHud(c: CanvasRenderingContext2D, w: World, S: Screen): void 
     // Name and time left, with the effect on a second line, so the pill says what the
     // blessing does even when another toast has covered its announcement.
     const b = BOONS[o.boon];
+    const effect = boonText(w, o.boon);
     const txt = `${b.name} ${Math.ceil(o.boonT)}s`;
     c.font = "800 11px Nunito, system-ui, sans-serif";
     const w1 = c.measureText(txt).width;
     c.font = "700 9px Nunito, system-ui, sans-serif";
-    const w2 = c.measureText(b.text).width;
+    const w2 = c.measureText(effect).width;
     const tw = Math.max(w1, w2) + 16;
     // Kept right of the charm slots, which run to x=127 on the left.
     const x = Math.max(S.w / 2 - tw / 2, 136);
@@ -154,7 +155,7 @@ export function omenHud(c: CanvasRenderingContext2D, w: World, S: Screen): void 
     c.fillText(txt, x + tw / 2, y + 8);
     c.font = "700 9px Nunito, system-ui, sans-serif";
     c.fillStyle = "rgba(255,240,215,0.85)";
-    c.fillText(b.text, x + tw / 2, y + 18);
+    c.fillText(effect, x + tw / 2, y + 18);
   }
   for (const s of o.shrines) pointTo(c, w, S, s.x, s.y, "#ffd77a", 1);
   for (const e of w.enemies) if (e.rich !== undefined && e.hp > 0) pointTo(c, w, S, e.x, e.y, "#ffb84d", 0.8);

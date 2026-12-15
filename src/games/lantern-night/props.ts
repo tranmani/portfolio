@@ -1,4 +1,5 @@
 import { onGround } from "./shape";
+import { edictMods } from "./weekly";
 import { K, R, fx, type Item, type Prop, type World } from "./world";
 import { flashPowder } from "./combat";
 
@@ -119,7 +120,8 @@ export function stepProps(w: World, lightR: number): void {
 function breakProp(w: World, p: Prop): void {
   fx(w, p.x, p.y, 10, p.k === "lantern" ? "#ffcf7a" : "#c9b48f", 110, 3);
   w.ev.push({ t: "prop", k: p.k });
-  const loot = pick(LOOT[p.k]);
+  // Drought (a Weekly edict): props hold no hearts either.
+  const loot = pick(edictMods(w).heart > 0 ? LOOT[p.k] : LOOT[p.k].filter(([k]) => k !== "heart"));
   if (loot === "coin") {
     const v = p.k === "urn" ? 3 + Math.floor(R.next() * 3) : 2 + Math.floor(R.next() * 2);
     // The stack bursts into a few piles a step away, for the keeper to sweep up.

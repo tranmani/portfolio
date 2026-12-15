@@ -1,4 +1,5 @@
 import { CHARMS, WEAPONS, WEAPON_MAX, canAwaken, lv, weaponById, xpNeed } from "./content";
+import { edictMods } from "./weekly";
 import { onGround } from "./shape";
 import { RELICS } from "./bonds";
 import { xpBoost } from "./omens";
@@ -166,7 +167,7 @@ export function stepPickups(w: World, dt: number): void {
   }
   if (got) {
     compact(w.gems, aliveV);
-    w.xp += got * K.st.luck * xpBoost(w) * forkXp(w.shop) * (1 + tv(w.shop, "map", MAP));
+    w.xp += got * K.st.luck * xpBoost(w) * forkXp(w.shop) * (1 + tv(w.shop, "map", MAP)) * edictMods(w).xp;
     w.gold += got;
     while (w.xp >= xpNeed(w.level)) {
       w.xp -= xpNeed(w.level);

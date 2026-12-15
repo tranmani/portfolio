@@ -1,9 +1,9 @@
 import { artImg, shortNum } from "../core/canvas";
 import { showPanel, h, type Action, type Mode, type Shell } from "../core/ui";
-import { KEEPERS, WEAPONS, CHARMS, ENEMIES, FEATS, MOONS, moonMods, MAX_MOON, lv, weaponById, type KeeperId, type EnemyKind } from "./content";
+import { KEEPERS, WEAPONS, CHARMS, ENEMIES, FEATS, MOONS, moonMods, MAX_MOON, lv, stats, weaponById, type KeeperId, type EnemyKind } from "./content";
 import { BONDS, bondPower, relicById } from "./bonds";
 import { gearIcon, keeperArt, loadNightArt, url as artUrl } from "./art";
-import { NIGHTS, bossWhen, toughText, finalBoss, mileKey, mileList, nightArt, nightMode, nightOfMode, nightsOpen } from "./nights";
+import { NIGHTS, bossWhen, toughText, finalBoss, mileKey, mileList, nightArt, nightDef, nightMode, nightOfMode, nightsOpen } from "./nights";
 import { runScore } from "./score";
 import { BOSSES, PATTERNS, type PatternId } from "./bosses";
 import type { World } from "./world";
@@ -13,6 +13,7 @@ import { SKILL_MAX, skillLevel, skillOf, winsToNext } from "./skill-data";
 import { runSkillCd } from "./skills";
 import { wornLine } from "./loadout";
 import { trinketPanel } from "./trinket-menu";
+import { EDICTS, WEEKLY_MOON, weekLabel, weeklyDraw, type Edict, type WeeklyDraw } from "./weekly";
 
 /**
  * The panels around a run: choosing a hero and difficulty, the workshop, the
@@ -61,28 +62,75 @@ export function nightPanel(sh: Shell, meta: Meta, begin: Begin, back: () => void
   });
 }
 
-export function keeperPanel(sh: Shell, meta: Meta, m: Mode, begin: Begin, back: () => void): void {
+export function keeperPanel(sh: Shell, meta: Meta, m: Mode, begin: Begin, back: () => void, edicts: readonly Edict[] = []): void {
   const actions: Action[] = KEEPERS.map((k, i) => {
     const d = meta.dawns[k.id] ?? 0;
+    // Drought stops every kind of healing over time, a keeper's own Regen too.
+    const perk = edicts.includes("drought") && stats(k.id, {}).regen > 0 ? `${k.perk} (off this week: Drought)` : k.perk;
     return {
       label: `${k.name}, ${k.title}${d ? ` · ${d} ${d === 1 ? "dawn" : "dawns"}` : ""}`,
-      sub: `Starts with ${weaponById(k.start).name}. ${k.perk} ${skillLine(k.id, d, m.id === "daily")}`,
+      sub: `Starts with ${weaponById(k.start).name}. ${perk} ${skillLine(k.id, d, race(m))}`,
       icon: keeperArt(k.id),
       primary: i === 0,
       // Long Shadow plays at one fixed difficulty, so its board holds comparable runs.
-      onClick: () => (m.id === "shadow" ? begin(m, k.id, SHADOW_MOON) : meta.moon > 0 ? moonPanel(sh, meta, m, k.id, begin, back) : begin(m, k.id, 0)),
+      // The Weekly is a shared race at one fixed difficulty too.
+      onClick: () => (m.id === "shadow" ? begin(m, k.id, SHADOW_MOON) : m.id === "weekly" ? begin(m, k.id, WEEKLY_MOON) : meta.moon > 0 ? moonPanel(sh, meta, m, k.id, begin, back) : begin(m, k.id, 0)),
     };
   });
-  // Trinkets can be changed on the way into a run; the Daily leaves them at home.
-  if (m.id !== "daily") actions.push({ label: "Trinkets", sub: wornLine(meta), icon: gearIcon("t-thimble"), onClick: () => trinketPanel(sh, meta, () => keeperPanel(sh, meta, m, begin, back), undefined, m.id === "shadow") });
+  // Trinkets can be changed on the way into a run; the Daily and the Weekly leave them at home.
+  if (!race(m)) actions.push({ label: "Trinkets", sub: wornLine(meta), icon: gearIcon("t-thimble"), onClick: () => trinketPanel(sh, meta, () => keeperPanel(sh, meta, m, begin, back), undefined, m.id === "shadow") });
   actions.push({ label: "Back", onClick: back });
   showPanel(sh, { kicker: m.label, title: "Choose your hero", actions });
 }
 
+/** The shared races: everyone starts equal, with no workshop, no trinkets and level 1 skills. */
+const race = (m: Mode) => m.id === "daily" || m.id === "weekly";
+
+/**
+ * The Weekly's card: this week's Night and edicts, how long they last, and what
+ * stays home. The hero is picked next.
+ */
+export function weeklyPanel(sh: Shell, meta: Meta, m: Mode, d: WeeklyDraw, begin: Begin, back: () => void, now = Date.now(), turned = false): void {
+  // A card left open past Monday 00:00 UTC would start a run on rules nobody saw:
+  // starting checks the week again and shows the new one instead.
+  const current = (then: () => void) => {
+    const fresh = weeklyDraw();
+    if (fresh.week === d.week) then();
+    else weeklyPanel(sh, meta, m, fresh, begin, back, Date.now(), true);
+  };
+  const go: Begin = (mm, k, moon) => current(() => begin(mm, k, moon));
+  const nd = nightDef(d.night);
+  // The week ends at the next Monday 00:00 UTC.
+  const day = new Date(now).getUTCDay();
+  const midnight = Date.UTC(new Date(now).getUTCFullYear(), new Date(now).getUTCMonth(), new Date(now).getUTCDate());
+  const ends = midnight + (((8 - day) % 7) || 7) * 86400000;
+  const hours = Math.max(1, Math.ceil((ends - now) / 3600000));
+  const left = hours > 48 ? `${Math.floor(hours / 24)} days` : `${hours} ${hours === 1 ? "hour" : "hours"}`;
+  showPanel(sh, {
+    kicker: `${m.label} · ${weekLabel(d.week)}`,
+    title: "This week's edicts",
+    body: [
+      ...(turned ? [h("p", { class: "gx-blurb" }, "A new week has begun, with new edicts.")] : []),
+      h("p", { class: "gx-blurb" }, `Night ${nd.n}: ${nd.name}.${nd.rule ? ` ${nd.rule}` : ""}`),
+      h("ul", { class: "ln-list" }, ...d.edicts.map((e) => h("li", null, h("b", null, EDICTS[e].name), ` ${EDICTS[e].text}`))),
+      h("p", { class: "gx-blurb" }, `The same for everyone until Monday 00:00 UTC (${left} left). Difficulty ${WEEKLY_MOON}; upgrades and trinkets stay home and skills play at level 1. Pick any hero.`),
+    ],
+    actions: [
+      {
+        label: "Choose your hero",
+        primary: true,
+        // Back from the heroes checks the week too, so it never shows edicts that have ended.
+        onClick: () => current(() => keeperPanel(sh, meta, m, go, () => current(() => weeklyPanel(sh, meta, m, d, begin, back)), d.edicts)),
+      },
+      { label: "Back", onClick: back },
+    ],
+  });
+}
+
 /** The hero list's line on a keeper's skill: what it does and how dawns raise it. */
-function skillLine(k: KeeperId, wins: number, daily: boolean): string {
+function skillLine(k: KeeperId, wins: number, shared: boolean): string {
   const sk = skillOf(k);
-  if (daily) return `Skill: ${sk.name}, ${sk.short} (level 1 in the Daily).`;
+  if (shared) return `Skill: ${sk.name}, ${sk.short} (level 1 in this race).`;
   const l = skillLevel(wins);
   const next = winsToNext(wins);
   const more = l >= SKILL_MAX ? "max level" : `${next} more ${next === 1 ? "dawn" : "dawns"} for level ${l + 1}`;

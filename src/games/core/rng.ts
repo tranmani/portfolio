@@ -81,6 +81,25 @@ export function randomSeed(): number {
   return (Math.random() * 4294967296) >>> 0;
 }
 
+/**
+ * The ISO week of a moment in UTC, such as "2026-W51". Weeks start on Monday
+ * 00:00 UTC, and the Thursday of a week decides the year it belongs to.
+ */
+export function weekKey(now = new Date()): string {
+  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const day = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - day);
+  const y = d.getUTCFullYear();
+  const week = Math.ceil(((d.getTime() - Date.UTC(y, 0, 1)) / 86400000 + 1) / 7);
+  return `${y}-W${String(week).padStart(2, "0")}`;
+}
+
+/** True for a day key in this week, or in last week while today is still Monday: a weekly run dealt late on Sunday can be finished. */
+export function weekStillOpen(dayKey: string, now = new Date()): boolean {
+  const w = weekKey(dayOf(dayKey));
+  return w === weekKey(now) || w === weekKey(new Date(now.getTime() - 86400000));
+}
+
 /** True for today's or yesterday's daily key: a daily run dealt before midnight can still be finished. */
 export function dailyStillOpen(key: string, now = new Date()): boolean {
   const y = new Date(now.getTime() - 86400000);

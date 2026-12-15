@@ -35,9 +35,9 @@ export const savedId = (s: { id?: string; w: World }): string => s.id ?? legacyR
  * live: the id of the run this tab is playing, or null when none is live.
  * stop: halts the run here and tells the player where it went.
  */
-export function followRunTabs(saveKey: string, live: () => string | null, stop: () => void): void {
+export function followRunTabs(saveKeys: readonly string[], live: () => string | null, stop: () => void): void {
   if (typeof window === "undefined") return;
   window.addEventListener("storage", (e) => {
-    if (touchesRun(saveKey, live(), e)) stop();
+    if (saveKeys.some((k) => touchesRun(k, live(), e))) stop();
   });
 }

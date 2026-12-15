@@ -1,5 +1,5 @@
 import { load, save } from "./store";
-import { todayKey } from "./rng";
+import { dailyStillOpen, todayKey, weekKey, weekStillOpen } from "./rng";
 
 /**
  * The world leaderboards, kept by a small Cloudflare Worker (workers/scores).
@@ -29,9 +29,25 @@ export interface WorldBoard {
 
 export const online = (): boolean => SCORES_API !== "";
 
-/** The board a mode posts to: the daily board is per UTC day, the day the run was dealt. */
+/** The board a mode posts to: the daily board is per UTC day and the weekly per ISO week, both of the moment the run was dealt. */
 export function worldBoard(mode: string, when = new Date()): string {
-  return mode === "daily" ? `daily:${todayKey(when)}` : mode;
+  return mode === "daily" ? `daily:${todayKey(when)}` : mode === "weekly" ? `weekly:${weekKey(when)}` : mode;
+}
+
+/**
+ * False once the board a run was dealt for has closed: a Daily after the day
+ * that followed it, a Weekly after the Monday that followed its week. The
+ * Worker refuses those boards, so the score stays on this device.
+ */
+export function boardOpen(mode: string, when: Date, now = new Date()): boolean {
+  if (mode === "daily") return dailyStillOpen(todayKey(when), now);
+  if (mode === "weekly") return weekStillOpen(todayKey(when), now);
+  return true;
+}
+
+/** What a result card says in place of the world board once that board has closed. */
+export function closedText(mode: string): string {
+  return `${mode === "weekly" ? "That week's" : "That day's"} world board has closed, so this score is kept on this device only.`;
 }
 
 let memoId = "";

@@ -4,7 +4,7 @@ The world leaderboards for the games on tranmani.com. A Cloudflare Worker with o
 Players have no accounts: each browser keeps a random player id, and the database keeps that
 player's best score per board.
 
-- `GET /top?game=<slug>&board=<mode or daily:YYYY-MM-DD>&pid=<id>`: the top 20 and the caller's rank.
+- `GET /top?game=<slug>&board=<mode, daily:YYYY-MM-DD or weekly:YYYY-Www>&pid=<id>`: the top 20 and the caller's rank.
 - `POST /score` with `{game, board, pid, name, score, detail}`: keeps the best score, always takes the new name.
 
 Posts are only accepted from tranmani.com and localhost, plus any exact preview origins listed,

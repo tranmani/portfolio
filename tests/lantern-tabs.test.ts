@@ -23,6 +23,11 @@ describe("one run, one tab", () => {
     expect(touchesRun(SAVE, "a1", ev("tm-games:v1:lantern-night:meta", { id: "a1" }))).toBe(false);
     expect(touchesRun(SAVE, null, ev(key, { id: "a1" }))).toBe(false);
     expect(touchesRun(SAVE, "a1", { key, newValue: "{not json", oldValue: null })).toBe(false);
+    // The Weekly's own slot is a different key: a change there is not this slot's.
+    expect(touchesRun(SAVE, "a1", ev("tm-games:v1:save-weekly:lantern-night", { id: "a1" }))).toBe(false);
+    expect(touchesRun("save-weekly:lantern-night", "a1", ev("tm-games:v1:save-weekly:lantern-night", { id: "a1" }))).toBe(true);
+    // A replaced mark carries no run id, so a run live in another tab plays on.
+    expect(touchesRun(SAVE, "a1", ev(key, { replaced: 1 }, { id: "a1" }))).toBe(false);
   });
 
   it("gives fresh runs distinct ids and old saves one shared id", () => {

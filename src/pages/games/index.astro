@@ -76,7 +76,7 @@ const share = { src: versioned(OG_LIBRARY), alt: `${Count} free browser games by
 
     document.querySelectorAll<HTMLElement>("[data-best]").forEach((el) => {
       const slug = el.dataset.best!;
-      const modes = (el.dataset.modes ?? "").split(",").filter((m) => m && m !== "daily");
+      const modes = (el.dataset.modes ?? "").split(",").filter((m) => m && m !== "daily" && m !== "weekly");
       const top = Math.max(0, ...modes.map((m) => best(slug, m)));
       const { plays } = getStats(slug);
       if (plays > 0) el.textContent = top > 0 ? `Your best ${shortNum(top)} · ${plays} ${plays === 1 ? "run" : "runs"}` : `${plays} ${plays === 1 ? "run" : "runs"}`;

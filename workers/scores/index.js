@@ -24,6 +24,8 @@ export const MODES = {
   worldseed: ["run"],
   skyrift: ["run"],
 };
+/** Games that also have a weekly board, one per ISO week (src/games/catalog.ts, mode "weekly"). */
+export const WEEKLY = ["lantern-night"];
 const GAMES = new Set(Object.keys(MODES));
 const ORIGINS = [/^https:\/\/(www\.)?tranmani\.com$/, /^http:\/\/localhost:\d+$/, /^http:\/\/127\.0\.0\.1:\d+$/];
 
@@ -44,7 +46,7 @@ const PER_IP = 120;
 
 /** Names on a public board: the worst words are swapped for "Player". Leetspeak and spacing are folded first. */
 const BLOCK = /n[i1!]gg|f[a@4]gg?[o0]t|r[e3]t[a@4]rd|k[i1]ke|sp[i1]c\b|ch[i1]nk|tr[a@4]nn|c[u\*]nt|wh[o0]re|sl[u\*]t|n[a@4]z[i1]|h[i1]tl[e3]r/;
-const BOARD = /^(?:[a-z0-9-]{1,16}|daily:\d{4}-\d{2}-\d{2})$/;
+const BOARD = /^(?:[a-z0-9-]{1,16}|daily:\d{4}-\d{2}-\d{2}|weekly:\d{4}-W\d{2})$/;
 const PID = /^[a-z0-9]{12,32}$/;
 
 export default {
@@ -80,9 +82,28 @@ function json(body, cors, status = 200, maxAge = 0) {
   });
 }
 
-/** Daily boards take only today and yesterday (UTC), so a run that crossed midnight still counts. */
-function boardOk(game, board, now = Date.now()) {
+/** The ISO week of a moment in UTC, such as "2026-W51" (the same as src/games/core/rng.ts). */
+export function weekKey(ms) {
+  const n = new Date(ms);
+  const d = new Date(Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate()));
+  const day = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - day);
+  const y = d.getUTCFullYear();
+  const week = Math.ceil(((d.getTime() - Date.UTC(y, 0, 1)) / 86400_000 + 1) / 7);
+  return `${y}-W${String(week).padStart(2, "0")}`;
+}
+
+/**
+ * Daily boards take only today and yesterday (UTC), so a run that crossed midnight
+ * still counts. Weekly boards take this week, and last week while today is still
+ * Monday, for a run dealt late on Sunday.
+ */
+export function boardOk(game, board, now = Date.now()) {
   if (!BOARD.test(board)) return false;
+  if (board.startsWith("weekly:")) {
+    const week = board.slice(7);
+    return WEEKLY.includes(game) && (week === weekKey(now) || week === weekKey(now - 86400_000));
+  }
   if (!board.startsWith("daily:")) return MODES[game]?.includes(board) ?? false;
   const day = board.slice(6);
   const today = new Date(now).toISOString().slice(0, 10);
@@ -192,13 +213,15 @@ async function post(env, req, cors) {
     rankStmt(env, game, board, pid),
     countStmt(env, game, board),
   ]);
-  // Now and then, drop old rate-limit rows and daily boards past their day.
+  // Now and then, drop old rate-limit rows, daily boards past their day and weekly boards three weeks old.
   if (Math.random() < 0.02) {
     const cutoff = new Date(now - 3 * 86400_000).toISOString().slice(0, 10);
+    const weekCutoff = weekKey(now - 21 * 86400_000);
     // The score is already saved; a failed cleanup must not turn that into an error.
     await env.DB.batch([
       env.DB.prepare("DELETE FROM hits WHERE at < ?").bind(now - HOUR),
       env.DB.prepare("DELETE FROM scores WHERE board LIKE 'daily:%' AND substr(board, 7) < ?").bind(cutoff),
+      env.DB.prepare("DELETE FROM scores WHERE board LIKE 'weekly:%' AND substr(board, 8) < ?").bind(weekCutoff),
     ]).catch(() => {});
   }
   const me = rankRow(written[1]);

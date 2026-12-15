@@ -1,24 +1,27 @@
 import { gameBySlug } from "../catalog";
 import { fitCanvas, onArt, adaptive, preload } from "../core/canvas";
 import { Loop, onLeave } from "../core/loop";
-import { Rand, dailySeed, randomSeed, todayKey, dailyStillOpen, dayOf } from "../core/rng";
+import { dailySeed, hashString, randomSeed, todayKey, dayOf, weekKey } from "../core/rng";
 import { load, save, remove, buzz } from "../core/store";
 import { tone, chime, noise } from "../core/audio";
 import { best } from "../core/scores";
 import { pointer, Keys } from "../core/input";
-import { shell, boot, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, renderPageBoards, toast, focusStage, h, runStart, track, type Action, type Mode } from "../core/ui";
+import { shell, boot, menu, showPanel, hidePanel, panelOpen, bindPause, hapticsAction, endRun, renderPageBoards, toast, focusStage, h, runStart, track, type Action, type Mode } from "../core/ui";
+import { boardOpen, closedText } from "../core/online";
 import { KEEPERS, WEAPONS, CHARMS, ENEMIES, FEATS, MAX_MOON, lv, offers, offerFor, offerKey, offerName, offerText, type KeeperId, type Offer } from "./content";
-import { newWorld, step, takeRelic, withRng, snapshot, statsOf, type World, type RunMode } from "./sim";
+import { applyEdicts, newWorld, step, takeRelic, withRng, snapshot, statsOf, type World, type RunMode } from "./sim";
 import { draw, kick, burst, clearFx, type Screen, type Stick } from "./draw";
 import { loadArt, loadNightArt, weaponIcon, awakeIcon, charmIcon, relicIcon, gearIcon, url as artUrl } from "./art";
 import { chestReveal, prizeText, reduced } from "./chest-reveal";
 import { RACE_VIEW, draftBanned, raceView, type Ev } from "./world";
 import { BONDS, RELICS, LIMIT_MAX, relicById } from "./bonds";
-import { BOONS, BOON_TIME } from "./omens";
+import { BOONS, BOON_TIME, boonText } from "./omens";
 import { bossTitle } from "./bosses";
 import { synergyPanel } from "./synergies";
 import { followOtherTabs, freshTasks, lanternText, lightLanterns, loadMeta, storeMeta, syncMeta, unlockFeats, type Meta } from "./meta";
-import { keeperPanel, codexPanel, featsPanel, buildPanel, nightPanel, otherTabPanel } from "./menus";
+import { keeperPanel, codexPanel, featsPanel, buildPanel, nightPanel, otherTabPanel, weeklyPanel } from "./menus";
+import { dailyDraw, rulesFor, stillPlayable } from "./rules";
+import { EDICTS, WEEKLY_MOON, awakeNote, cleanEdicts, edictNames, weekLabel, weeklyDraw } from "./weekly";
 import { NIGHTS, nightArt, nightDef, nightMode, nightOfMode, nightsOpen } from "./nights";
 import { skillButton } from "./skill-button";
 import { skillReady } from "./skills";
@@ -49,6 +52,9 @@ sr.setAttribute("aria-live", "polite");
 sh.stage.append(sr);
 const GAME = info.slug;
 const SAVE = `save:${GAME}`;
+/** Weekly runs keep a slot of their own, which a page from before the Weekly never reads or overwrites. */
+const SAVE_WK = `save-weekly:${GAME}`;
+const SLOTS = [SAVE, SAVE_WK];
 
 interface Saved {
   w: World;
@@ -65,25 +71,6 @@ interface Saved {
 
 type ChestEv = Extract<Ev, { t: "chest" }>;
 
-/** The first day the Daily plays with omens. Earlier dailies keep the old rules, so one board never mixes the two. */
-const NEW_RULES_DAY = "2026-12-14";
-/** The first day the Daily plays with boss attacks, the arena and Flash Powder (rules generation 3). */
-const GEN3_DAY = "2026-12-16";
-/** The first day the Daily plays with bigger chests and banishing (rules generation 4). */
-const GEN4_DAY = "2026-12-18";
-/** The first day the Daily plays with Lantern skills (rules generation 5). */
-const GEN5_DAY = "2026-12-20";
-/** The first day the Daily plays on any of the Nights, with formations (rules generation 6). */
-const GEN6_DAY = "2026-12-22";
-/** The first day the Daily plays with the second arsenal, props and ember coins (rules generation 7). */
-const GEN7_DAY = "2026-12-24";
-
-/** The rules a new run plays by: the Daily by its date, so one day's board never mixes two rule sets. */
-function rulesFor(id: string, date: string): number {
-  if (id !== "daily") return 7;
-  return date < NEW_RULES_DAY ? 1 : date < GEN3_DAY ? 2 : date < GEN4_DAY ? 3 : date < GEN5_DAY ? 4 : date < GEN6_DAY ? 5 : date < GEN7_DAY ? 6 : 7;
-}
-
 /** Every leaderboard: Survival once per Night, the Daily and Endless. */
 const BOARD_MODES: Mode[] = [...NIGHTS.map((d) => nightMode(d.n)), ...info.modes.filter((m) => !nightOfMode(m.id))];
 
@@ -91,13 +78,6 @@ const BOARD_MODES: Mode[] = [...NIGHTS.map((d) => nightMode(d.n)), ...info.modes
 function modeOf(ww: World): Mode {
   if (ww.mode === "dusk") return nightMode(ww.night ?? 1);
   return info.modes.find((m) => m.id === ww.mode) ?? info.modes[0]!;
-}
-
-/** The Daily's keeper and, from generation 6, its Night: the same for everyone on a day. */
-function dailyDraw(gen: number): { keeper: KeeperId; night: number } {
-  const r = new Rand(dailySeed(GAME) ^ 0x2545f491);
-  const keeper = KEEPERS[r.int(0, KEEPERS.length - 1)]!.id;
-  return { keeper, night: gen >= 6 ? r.int(1, NIGHTS.length) : 1 };
 }
 
 const meta: Meta = loadMeta();
@@ -151,35 +131,43 @@ function begin(m: Mode, keeper: KeeperId, moon: number): void {
   runStart(m.id);
   mode = m;
   runDate = todayKey();
-  const seed = m.id === "daily" ? dailySeed(GAME) : randomSeed();
+  // The Weekly is dealt by the week of the day the run begins, which is also the board it posts to.
+  const week = m.id === "weekly" ? weeklyDraw(weekKey(dayOf(runDate))) : null;
+  const seed = m.id === "daily" ? dailySeed(GAME) : week ? hashString(`${GAME}:weekly:${week.week}`) : randomSeed();
   warned = false;
-  // The daily is a shared race, so workshop upgrades stay home for it, and every skill plays at level 1.
+  // The Daily and the Weekly are shared races, so workshop upgrades stay home, and every skill plays at level 1.
   const daily = m.id === "daily";
+  const race = daily || !!week;
   const gen = rulesFor(m.id, runDate);
   // Survival modes carry their Night in the id (dusk, dusk2, ...); all of them run as "dusk".
-  const night = daily ? dailyDraw(gen).night : nightOfMode(m.id) || 1;
+  const night = daily ? dailyDraw(gen).night : week ? week.night : nightOfMode(m.id) || 1;
   const run: RunMode = nightOfMode(m.id) ? "dusk" : (m.id as RunMode);
-  const skill = daily ? 1 : skillLevel(meta.dawns[keeper] ?? 0);
+  const skill = race ? 1 : skillLevel(meta.dawns[keeper] ?? 0);
   // Workshop ranks, fork paths and worn trinkets travel as one table (loadout.ts).
   const gear = loadout(meta);
-  w = run === "shadow" ? newShadow(keeper, seed, gear, gen, skill) : newWorld(run, keeper, moon, seed, daily ? {} : gear, gen, skill, night);
+  w = run === "shadow" ? newShadow(keeper, seed, gear, gen, skill) : newWorld(run, keeper, moon, seed, race ? {} : gear, gen, skill, night);
+  if (week) applyEdicts(w, week.edicts);
   if (night > 1) void loadNightArt(nightArt(night));
   clearFx();
   ended = false;
   runId = newRunId();
+  // The run this one replaces may sit in the other slot: mark it replaced so it never comes back as Continue.
+  // A mark, not a removal: as with one slot, a run still live in another tab plays on there (run-tabs.ts).
+  save(run === "weekly" ? SAVE : SAVE_WK, { replaced: Date.now() });
   calm();
   fitView(w);
   start();
   const rule = nightDef(w.night).rule;
-  const intro =
-    m.id === "endless"
+  const intro = week
+    ? `${weekLabel(week.week)}: ${nightDef(w.night).name}. ${edictNames(week.edicts)}.`
+    : m.id === "endless"
       ? "Endless: starts at minute 2 with 3 upgrades. Never ends."
       : m.id === "shadow"
         ? "Long Shadow: the Eclipse cannot fall. Your damage is your score."
         : rule
           ? `${nightDef(w.night).name}. ${rule}`
           : "Survive 15 minutes and kill the final boss";
-  const ms = rule || m.id === "shadow" ? 3200 : 2000;
+  const ms = week ? 3600 : rule || m.id === "shadow" ? 3200 : 2000;
   // A run that opens on owed picks (Endless, Long Shadow) shows its intro once the draft
   // closes, so the toast never covers the first pick.
   introLater = w.pending > 0 ? [intro, ms] : null;
@@ -199,6 +187,8 @@ function start(): void {
   focusStage(sh);
   persist();
   loop.wake();
+  // A Daily or Weekly paused past its board's close plays on, but only for this device.
+  if (w && !boardOpen(w.mode, dayOf(runDate))) toast(sh, closedText(w.mode), 3200);
 }
 
 function persist(): void {
@@ -207,16 +197,18 @@ function persist(): void {
   const s: Saved = { w: snapshot(w), date: runDate, offered: w.pending > 0 && offerShown ? offered : undefined, id: runId, at: Date.now() };
   const queued = showing ? [showing, ...reveals] : reveals;
   if (queued.length) s.reveals = queued;
-  save(SAVE, s);
+  save(w.mode === "weekly" ? SAVE_WK : SAVE, s);
 }
 
+/** The run to continue: the newer of the two slots, when both hold one. */
 function savedRun(): Saved | null {
-  const s = load<Saved | null>(SAVE, null);
+  const [a, b] = SLOTS.map((k) => usable(load<Saved | null>(k, null)));
+  return a && b ? ((b.at ?? 0) >= (a.at ?? 0) ? b : a) : (a ?? b ?? null);
+}
+
+function usable(s: Saved | null): Saved | null {
   if (!s || !s.w || typeof s.w.t !== "number" || !Array.isArray(s.w.enemies)) return null;
-  if (s.w.mode === "daily" && !dailyStillOpen(s.date)) return null;
-  // A Daily begun on an old page after the switch would put old-rules scores on the new board.
-  if (s.w.mode === "daily" && (s.w.gen ?? 1) < rulesFor("daily", s.date)) return null;
-  return s;
+  return stillPlayable(s.w, s.date) ? s : null;
 }
 
 function resume(s: Saved): void {
@@ -227,6 +219,7 @@ function resume(s: Saved): void {
   if (s.w.t0 === undefined) w.t0 = s.w.mode === "endless" ? 300 : 0;
   // Saves from before firstHurt existed: the last hit is the best guess.
   if (s.w.firstHurt === undefined) w.firstHurt = s.w.hurtAt ?? -1;
+  if (s.w.edicts !== undefined) w.edicts = cleanEdicts(s.w.edicts);
   ended = false;
   runId = savedId(s);
   introLater = null;
@@ -264,7 +257,7 @@ function calm(): void {
 
 function fitView(ww: World): void {
   // The Daily and Long Shadow are ranked races, so aim and reach never depend on the screen size.
-  const fixed = ww.mode === "daily" || ww.mode === "shadow";
+  const fixed = ww.mode === "daily" || ww.mode === "weekly" || ww.mode === "shadow";
   ww.viewR = fixed ? RACE_VIEW : Math.hypot(S.w, S.h) / 2 / S.s;
   ww.view = fixed ? raceView() : { hw: S.w / 2 / S.s, hh: S.h / 2 / S.s };
 }
@@ -399,7 +392,7 @@ function revealChest(e: ChestEv): void {
     persist();
     checkFeats();
     proceed();
-  });
+  }, (id) => awakeNote(ww, id));
 }
 
 function relicPanel(): void {
@@ -509,6 +502,7 @@ function handle(): void {
         flash = 0.6;
         kick(14);
         burst(w.x, w.y, "#ffd36b", 260);
+        buzz([40, 40, 90]);
         break;
       case "elite":
         toast(sh, "Treasure enemy spawned!", 1800);
@@ -522,7 +516,7 @@ function handle(): void {
         break;
       case "boon": {
         const b = BOONS[e.id];
-        toast(sh, `Shrine lit: ${b.name}! ${b.text} for ${BOON_TIME}s`, 2400);
+        toast(sh, `Shrine lit: ${b.name}! ${boonText(w, e.id)} for ${BOON_TIME}s`, 2400);
         burst(w.x, w.y, b.color, 200);
         chime(784, 4, 0.07);
         checkFeats();
@@ -563,6 +557,7 @@ function handle(): void {
       }
       case "wind":
         toast(sh, "Revived!", 2000);
+        buzz([80, 40, 80]);
         noise(0.6, 0.18, 900);
         flash = 0.8;
         kick(8);
@@ -639,8 +634,10 @@ function finish(): void {
   calm();
   syncMeta(meta);
   // Another run (begun in another tab) may hold the slot now; only this run's own save is cleared.
-  const slot = load<Saved | null>(SAVE, null);
-  if (!slot?.id || slot.id === runId) remove(SAVE);
+  // Only this run's own slot; the other slot holds another run, or a replaced mark that the next save there overwrites.
+  const own = ww.mode === "weekly" ? SAVE_WK : SAVE;
+  const id = load<Saved | null>(own, null)?.id;
+  if (!id || id === runId) remove(own);
   for (const [k, n] of Object.entries(ww.codex)) meta.codex[k] = (meta.codex[k] ?? 0) + (n ?? 0);
   if (ww.mode === "shadow" && !meta.met.includes(SHADOW_BOSS)) meta.met.push(SHADOW_BOSS);
   // Endless starts its clock at 5:00 for difficulty; records and results use real time played.
@@ -699,12 +696,15 @@ function finish(): void {
           ["Bosses", String(ww.bosses)],
           ["Level", String(ww.level)],
           ["Difficulty", String(ww.moon)],
+          ...(ww.edicts?.length ? [["Edicts", edictNames(ww.edicts)] as [string, string]] : []),
           gold,
           ...(lit.length ? [["Lanterns lit", lanternText(lit)] as [string, string]] : []),
           ...done,
           ["Build", build.join(", ")],
         ],
-    onAgain: () => (ww.mode === "daily" ? play(mode) : begin(mode, ww.keeper, ww.moon)),
+    // Again deals a fresh Daily (it may be a new day); the Weekly keeps the hero and deals this week's edicts.
+    // A Weekly whose week has turned shows the new card first, so its edicts are seen before a hero is chosen.
+    onAgain: () => (ww.mode === "daily" || (ww.mode === "weekly" && weeklyDraw().week !== weekKey(dayOf(runDate))) ? play(mode) : begin(mode, ww.keeper, ww.mode === "weekly" ? WEEKLY_MOON : ww.moon)),
     onMenu: showMenu,
   });
 }
@@ -741,7 +741,8 @@ function showMenu(): void {
   menu(sh, {
     reopen: showMenu,
     blurb: "Move, and your weapons auto-attack. Level up, pick upgrades, evolve weapons, and survive until the final boss.",
-    modes: info.modes,
+    // The Weekly's line names this week's edicts.
+    modes: info.modes.map((m) => (m.id === "weekly" ? { ...m, blurb: `${weekLabel(weekKey())}: ${edictNames(weeklyDraw().edicts)}` } : m)),
     best: (m) => best(GAME, m.id),
     onPlay: play,
     resume: resumeAct,
@@ -766,7 +767,11 @@ function play(m: Mode): void {
     toast(sh, `Daily: ${k.name}, Difficulty 3${d.night > 1 ? `, ${nightDef(d.night).name}. ${nightDef(d.night).rule}` : ""}`, d.night > 1 ? 3600 : 2400);
     return;
   }
-  if (nightOfMode(m.id)) nightPanel(sh, meta, begin, showMenu);
+  if (m.id === "weekly") {
+    const d = weeklyDraw();
+    void loadNightArt(nightArt(d.night));
+    weeklyPanel(sh, meta, m, d, begin, showMenu);
+  } else if (nightOfMode(m.id)) nightPanel(sh, meta, begin, showMenu);
   else keeperPanel(sh, meta, m, begin, showMenu);
 }
 
@@ -785,12 +790,15 @@ function pausePanel(): void {
   showPanel(sh, {
     kicker: `${mode.label} · ${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`,
     title: "Paused",
+    // A Weekly run keeps its edicts in view, since they change how the night plays.
+    body: w.edicts?.length ? [h("ul", { class: "ln-list" }, ...w.edicts.map((e) => h("li", null, h("b", null, EDICTS[e].name), ` ${EDICTS[e].text}`)))] : undefined,
     actions: [
       { label: "Resume", primary: true, onClick: start },
       { label: "Inventory", onClick: () => w && buildPanel(sh, w, pausePanel) },
+      hapticsAction(),
       { label: "Quit", sub: "End game, keep score", onClick: finish },
       { label: "Menu", sub: "Run is saved", onClick: showMenu },
-    ],
+    ].filter((a): a is Action => a !== null),
   });
 }
 
@@ -806,7 +814,7 @@ onLeave(() => {
   if (live && !panelOpen(sh)) sh.pause.click();
 });
 window.addEventListener("pagehide", persist);
-followRunTabs(SAVE, () => (w && !ended ? runId : null), () => {
+followRunTabs(SLOTS, () => (w && !ended ? runId : null), () => {
   ended = true;
   live = false;
   keys.enabled = false;

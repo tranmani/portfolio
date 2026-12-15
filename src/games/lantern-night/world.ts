@@ -1,5 +1,6 @@
 import { Rand } from "../core/rng";
 import { ARSENAL_GEN, BOSS_EVERY, WEAPONS, lv, stats, weaponFinal, type EnemyKind, type KeeperId, type Levels, type Stats, type WeaponId, type WStat } from "./content";
+import { edictMods, edictStats, type Edict } from "./weekly";
 import { bondPower, type BondId } from "./bonds";
 import { useRand } from "./spawn";
 import { applyBoon, newOmens, useOmenRand, type Affix, type Boon, type OmenState } from "./omens";
@@ -19,7 +20,7 @@ import { INK, SUNPIN, THIMBLE, tv } from "./trinkets";
  * and the stats and bond powers worked out once at the start of each step.
  */
 
-export type RunMode = "dusk" | "daily" | "endless" | "shadow";
+export type RunMode = "dusk" | "daily" | "weekly" | "endless" | "shadow";
 
 /** Endless opens two minutes into the night, with a head start of three upgrades. */
 export const ENDLESS_START = 120;
@@ -272,6 +273,8 @@ export interface World {
    * rules they began with.
    */
   gen: number;
+  /** The Weekly's edicts (weekly.ts), kept with the run so it ends by the rules it was dealt. */
+  edicts?: Edict[];
   /** Generation 6: the Night (nights.ts). Absent on Night 1, the meadow, as in every older save. */
   night?: number;
   om: OmenState;
@@ -479,8 +482,18 @@ export function withRng<T>(w: World, fn: (r: Rand) => T): T {
   return out;
 }
 
+/**
+ * Deals a Weekly's edicts to a new run: the night starts full by their measure
+ * (Glass Lantern halves Max HP) and Marked brings the first elite forward too.
+ */
+export function applyEdicts(w: World, edicts: readonly Edict[]): void {
+  w.edicts = [...edicts];
+  w.hp = statsOf(w).maxHp;
+  w.nextElite *= edictMods(w).elite;
+}
+
 export function statsOf(w: World): Stats {
-  return skillStats(w.keeper, w.sk, applyBoon(w, stats(w.keeper, w.charms, w.shop, w.relics)));
+  return edictStats(w, skillStats(w.keeper, w.sk, applyBoon(w, stats(w.keeper, w.charms, w.shop, w.relics))));
 }
 
 /** A weapon's numbers right now: level, charms, relics, evolution, limit break and Resonance. */
@@ -513,9 +526,11 @@ export function bossAlive(w: World): Enemy | null {
  * where a Falling Star still on its way keeps its damage).
  */
 export function snapshot(w: World): World {
-  // Long Shadow is a ranked damage race, so a reload keeps everything in flight
-  // (the Eclipse's orbs too) and plays on exactly as if it had never stopped.
-  const all = w.mode === "shadow";
+  // Long Shadow and the Weekly keep everything in flight on a reload (a boss's
+  // orbs too), so a run plays on exactly as if it had never stopped and a pause
+  // never dodges a volley. The Daily keeps its older reload rules, so players on
+  // an old page and a new one still resume a day's run the same way.
+  const all = w.mode === "shadow" || w.mode === "weekly";
   return {
     ...w,
     shots: all ? w.shots : w.shots.filter((s) => s.skill),

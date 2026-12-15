@@ -76,7 +76,7 @@ export function gameFaq(game: GameInfo, online: boolean): Faq[] {
     },
     {
       q: `Does ${t} save my progress?`,
-      a: `Yes, automatically. ${game.saves}${game.modes.some((m) => m.id === "daily") ? " A Daily run can be picked up again until the end of the next day (UTC); after that it closes." : ""} Unlocks and records are kept too. Saves stay in this browser on this device and do not sync to another one. If the browser blocks site storage, as some private windows do, or its storage is full, the game still plays but cannot save.`,
+      a: `Yes, automatically. ${game.saves}${game.modes.some((m) => m.id === "daily") ? " A Daily run can be picked up again until the end of the next day (UTC); after that it closes." : ""}${game.modes.some((m) => m.id === "weekly") ? " A Weekly run can be picked up again until the end of the Monday after its week (UTC)." : ""} Unlocks and records are kept too. Saves stay in this browser on this device and do not sync to another one. If the browser blocks site storage, as some private windows do, or its storage is full, the game still plays but cannot save.`,
     },
     { q: `Is there a ${t} leaderboard?`, a: leaderboardAnswer(game, online) },
   ];
@@ -92,6 +92,7 @@ function leaderboardAnswer(game: GameInfo, online: boolean): string {
   if (unranked.length > 0) parts.push(`${listWords(unranked.map((m) => m.label))} counts stars instead of scores, so it has no leaderboard.`);
   if (online) parts.push("Posting to the world board is optional: pick a nickname after a run, no account needed.");
   if (ranked.some((m) => m.id === "daily")) parts.push("Daily is its own mode, the same for everyone that day, and its board resets at midnight UTC.");
+  if (ranked.some((m) => m.id === "weekly")) parts.push("Weekly is the same for everyone that week, and its board resets on Monday at midnight UTC.");
   return parts.join(" ");
 }
 

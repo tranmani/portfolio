@@ -1,9 +1,9 @@
 import { getBoard, findEntry, rename, submit, playerName, cleanName, addStats, type Result } from "./scores";
-import { autoPost, fetchWorld, online, postWorld, setAutoPost, setWorldName, worldBoard, worldName, type Posted, type WorldBoard } from "./online";
-import { settings, setSettings, load, save, remove } from "./store";
+import { autoPost, boardOpen, closedText, fetchWorld, online, postWorld, setAutoPost, setWorldName, worldBoard, worldName, type Posted, type WorldBoard } from "./online";
+import { settings, setSettings, onSettings, load, save, remove, buzz } from "./store";
 import { unlock, chime } from "./audio";
 import { artImg, preloadEach, shortNum } from "./canvas";
-import { todayKey } from "./rng";
+import { todayKey, weekKey } from "./rng";
 import { startTelemetry, track } from "./telemetry";
 export { track, runStart } from "./telemetry";
 
@@ -38,6 +38,8 @@ export interface Action {
   icon?: string;
   /** Still pressable, but drawn faded with a grey picture, such as an item not won yet. */
   dim?: boolean;
+  /** Handed the button once it is made, for an action that updates its own text in place. */
+  ref?: (b: HTMLButtonElement) => void;
 }
 
 type Child = Node | string | null | undefined | false;
@@ -115,6 +117,7 @@ export function shell(): Shell {
   const sound = q<HTMLButtonElement>(".gx-sound");
   const paint = () => sound.setAttribute("aria-pressed", String(settings().sound));
   paint();
+  onSettings(paint);
   sound.addEventListener("click", (e) => {
     setSettings({ sound: !settings().sound });
     paint();
@@ -364,6 +367,7 @@ function button(a: Action): HTMLButtonElement {
   }
   if (a.disabled) b.disabled = true;
   if (a.dim) b.classList.add("gx-dim");
+  a.ref?.(b);
   b.addEventListener("click", () => {
     unlock();
     a.onClick();
@@ -433,6 +437,50 @@ export function toast(sh: Shell, text: string, ms = 1600): void {
 }
 
 /** Shows the pause button while a run is live; Escape and P pause from the keyboard. */
+/**
+ * A row that turns vibration on or off for every game, for a pause or settings
+ * panel. Null where the device cannot vibrate (desktops, iPhone Safari), so the
+ * row never offers a switch that does nothing. redraw shows the panel again.
+ */
+/** The vibration row on screen, if any, so a change in another tab repaints it. */
+let hapticsRow: (() => void) | null = null;
+let hapticsWatched = false;
+
+/**
+ * The vibration toggle for a pause panel, or null where the device cannot vibrate.
+ * It changes its own label in place, so focus stays on it and a second press undoes the first.
+ */
+export function hapticsAction(): Action | null {
+  if (typeof navigator === "undefined" || typeof navigator.vibrate !== "function") return null;
+  let btn: HTMLButtonElement | null = null;
+  const text = (): [string, string] => (settings().haptics ? ["Vibration: on", "Shakes on hits, boss kills and big moments"] : ["Vibration: off", "Turned off in every game"]);
+  const paint = (): void => {
+    if (!btn?.isConnected) return;
+    const [label, sub] = text();
+    btn.querySelector("span")!.textContent = label;
+    btn.querySelector("small")!.textContent = sub;
+  };
+  hapticsRow = paint;
+  if (!hapticsWatched) {
+    hapticsWatched = true;
+    onSettings(() => hapticsRow?.());
+  }
+  const [label, sub] = text();
+  return {
+    label,
+    sub,
+    ref: (b) => (btn = b),
+    onClick: () => {
+      // Read it again: another tab may have changed it while this panel was open.
+      const next = !settings().haptics;
+      setSettings({ haptics: next });
+      // A short buzz shows it works when it comes back on.
+      if (next) buzz(30);
+      paint();
+    },
+  };
+}
+
 export function bindPause(sh: Shell, onPause: () => void): (live: boolean) => void {
   sh.pause.addEventListener("click", onPause);
   window.addEventListener("keydown", (e) => {
@@ -497,10 +545,26 @@ export function worldTable(w: WorldBoard | null): HTMLElement {
 }
 
 /** A world table that fills in when the server answers. */
-function worldHost(game: string, mode: string, fresh = false): HTMLElement {
+function worldHost(game: string, mode: string, fresh = false, when = new Date()): HTMLElement {
   const host = h("div", { class: "gx-world", "aria-live": "polite" }, h("p", { class: "gx-empty" }, "Loading the world board..."));
-  void fetchWorld(game, worldBoard(mode), fresh).then((w) => host.replaceChildren(worldTable(w)));
+  void fetchWorld(game, worldBoard(mode, when), fresh).then((w) => host.replaceChildren(worldTable(w)));
   return host;
+}
+
+/**
+ * On Monday (UTC) last week's Weekly board still takes runs dealt on Sunday,
+ * so it is shown under this week's: a score finished late can still be found.
+ */
+function lastWeek(game: string, mode: string, fresh: boolean): HTMLElement[] {
+  const now = new Date();
+  const prev = new Date(now.getTime() - 86400000);
+  if (mode !== "weekly" || weekKey(prev) === weekKey(now)) return [];
+  return [
+    h("h4", null, "Last week"),
+    h("p", { class: "gx-empty" }, "Runs begun last week still count here until midnight UTC tonight."),
+    ...(online() ? [h("h4", null, "Last week: world"), worldHost(game, mode, fresh, prev), h("h4", null, "Last week: this device")] : []),
+    boardTable(game, mode, null, prev),
+  ];
 }
 
 export interface Mode {
@@ -526,9 +590,10 @@ export function renderPageBoards(game: string, modes: readonly Mode[], fresh = f
       h(
         "div",
         { class: "gx-board-card" },
-        h("h3", null, m.label, m.id === "daily" ? h("small", null, " today") : null),
+        h("h3", null, m.label, m.id === "daily" ? h("small", null, " today") : m.id === "weekly" ? h("small", null, " this week") : null),
         ...(online() ? [h("h4", null, "World"), worldHost(game, m.id, fresh), h("h4", null, "This device")] : []),
         boardTable(game, m.id),
+        ...lastWeek(game, m.id, fresh),
       ),
     ),
     ...(online() ? [autoPostToggle()] : []),
@@ -559,8 +624,10 @@ export function boardsPanel(sh: Shell, modes: readonly Mode[], back: () => void,
     });
     host.replaceChildren(
       ...(m.id === "daily" ? [h("p", { class: "gx-empty" }, "Today's board. It resets at midnight UTC.")] : []),
+      ...(m.id === "weekly" ? [h("p", { class: "gx-empty" }, "This week's board. It resets on Monday at midnight UTC.")] : []),
       ...(online() ? [h("h4", null, "World"), worldHost(sh.game, m.id, fresh), h("h4", null, "This device")] : []),
       boardTable(sh.game, m.id),
+      ...lastWeek(sh.game, m.id, fresh),
     );
   };
   // Left open past midnight UTC, or while a score lands, the panel draws its boards again; once closed it lets go.
@@ -643,7 +710,7 @@ export function recordRun(sh: Shell, o: Pick<EndOpts, "mode" | "score" | "detail
   addStats(sh.game, o.seconds, play);
   // Only a player who picked a public nickname and asked for it posts on their own; see endRun().
   const alias = worldName();
-  if (alias && autoPost()) res.posted = postWorld(sh.game, worldBoard(o.mode.id, when), o.score, alias, o.detail);
+  if (alias && autoPost() && boardOpen(o.mode.id, when)) res.posted = postWorld(sh.game, worldBoard(o.mode.id, when), o.score, alias, o.detail);
   return res;
 }
 
@@ -658,7 +725,8 @@ export function endRun(sh: Shell, o: EndOpts): Result {
     h("p", { class: "gx-big" }, shortNum(o.score)),
     res.record ? h("p", { class: "gx-flag" }, "New best!") : res.rank != null ? h("p", { class: "gx-flag" }, `Number ${res.rank + 1} on your board`) : null,
   ];
-  if (online() && o.score > 0) body.push(worldBox(sh, o, res, when));
+  // A Daily or Weekly finished after its board closed stays on this device: the world board no longer takes it.
+  if (online() && o.score > 0) body.push(boardOpen(o.mode.id, when) ? worldBox(sh, o, res, when) : h("p", { class: "gx-world-rank" }, closedText(o.mode.id)));
   if (o.facts?.length) {
     body.push(h("dl", { class: "gx-facts" }, ...o.facts.flatMap(([k, v]) => [h("dt", null, k), h("dd", null, v)])));
   }
@@ -743,6 +811,13 @@ export function worldBox(sh: Shell, o: Pick<EndOpts, "mode" | "modes" | "score" 
   }
   const post = (): void => {
     if (pending) return;
+    // A result card left open past the board's close: say so rather than offer a retry that cannot work.
+    if (!boardOpen(o.mode.id, when)) {
+      // A score already posted stays on the board; only a new name is refused.
+      status.textContent = posted ? "Your score stays on the world board, but that board has closed, so the name can no longer change." : closedText(o.mode.id);
+      go.disabled = true;
+      return;
+    }
     if (!pick.value.trim()) {
       pick.focus();
       return;

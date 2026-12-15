@@ -1,4 +1,5 @@
 import { ENEMIES, lv, moonMods, type EnemyKind } from "./content";
+import { edictMods } from "./weekly";
 import { limitDmg } from "./bonds";
 import { spawn } from "./spawn";
 import { omenKill, type OmenHooks } from "./omens";
@@ -55,7 +56,7 @@ export function kill(w: World, e: Enemy): void {
   // Long Shadow has no XP: its build comes from the draft.
   if (w.mode !== "shadow") dropGem(w, gx, gy, e.xp);
   if (e.elite) w.items.push({ x: gx, y: gy, k: "chest", big: false });
-  else if (!e.boss && R.chance(0.004 * st.luck * moonMods(w.moon).heart)) w.items.push({ x: gx, y: gy, k: "heart", big: false });
+  else if (!e.boss && R.chance(0.004 * st.luck * moonMods(w.moon).heart * edictMods(w).heart)) w.items.push({ x: gx, y: gy, k: "heart", big: false });
   // A magnet only gathers XP, which Long Shadow does not have.
   else if (!e.boss && w.mode !== "shadow" && R.chance(0.0015 * st.luck)) w.items.push({ x: gx, y: gy, k: "magnet", big: false });
   else if (!e.boss && w.gen >= 3 && R.chance(0.0008 * st.luck * (1 + tv(w.shop, "hook", HOOK)))) w.items.push({ x: gx, y: gy, k: "bomb", big: false });
@@ -97,7 +98,7 @@ export function hurt(w: World, amount: number, src: Enemy | null): void {
   if (w.inv > 0 || w.dead || (w.sk && w.sk.safe > 0)) return;
   const st = K.st;
   // Armor blocks at most 70% of a hit, so a stacked build still feels the late night.
-  let dmg = Math.max(1, amount * 0.3, amount - st.armor);
+  let dmg = Math.max(1, amount * 0.3, amount - st.armor) * edictMods(w).hurt;
   // Iron Locket: a keeper low on health takes less from each hit.
   if (w.hp < st.maxHp * LOCKET_AT) dmg *= 1 - tv(w.shop, "locket", LOCKET);
   w.hp -= dmg;

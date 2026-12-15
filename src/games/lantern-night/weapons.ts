@@ -3,6 +3,7 @@ import { lv, type WeaponId } from "./content";
 import { near, nearest, aliveLife, aliveT } from "./grid";
 import { K, R, fx, weaponNow, type Patch, type Shot, type World } from "./world";
 import { hit, hurt } from "./combat";
+import { drought } from "./weekly";
 import { POOL_HOLD, chargedSpark, fireArsenal, starPool, stepSeals, templeBell } from "./arsenal";
 
 /** Every weapon firing, and everything it leaves in flight: shots, rings, falling stars and ember patches. */
@@ -51,7 +52,8 @@ export function fire(w: World, id: WeaponId, dt: number): void {
         }
       });
       if (K.bp.moths) flies(w, w.x, w.y, Math.min(3, Math.floor(n / 4)) * K.bp.moths);
-      if (awake) w.hp = Math.min(K.st.maxHp, w.hp + 1);
+      // Under Drought nothing heals over time, so Sunrise heals only when its pulse hits.
+      if (awake && (n > 0 || !drought(w))) w.hp = Math.min(K.st.maxHp, w.hp + 1);
       break;
     }
     case "arrows": {

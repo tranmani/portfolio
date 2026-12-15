@@ -69,7 +69,8 @@ let current = 0;
  * Shows the reveal. pool is the icons the reels spin through (what the keeper
  * carries). done runs when the player collects.
  */
-export function chestReveal(sh: Shell, prizes: readonly Prize[], big: boolean, pool: readonly string[], done: () => void): void {
+/** note: added after an evolution's text, such as how a Weekly edict changes it. */
+export function chestReveal(sh: Shell, prizes: readonly Prize[], big: boolean, pool: readonly string[], done: () => void, note: (id: string) => string = () => ""): void {
   const token = ++current;
   const still = reduced();
   const timers: number[] = [];
@@ -95,7 +96,7 @@ export function chestReveal(sh: Shell, prizes: readonly Prize[], big: boolean, p
   // Filled once every card has settled, so a screen reader hears what the chest gave.
   const sr = h("p", { class: "gx-sr", role: "status" });
   let told = false;
-  const blurb = evo ? h("p", { class: "gx-blurb ln-evo-text" }, `${weaponById(evo.id).name} evolved. ${weaponById(evo.id).awakeText}`) : null;
+  const blurb = evo ? h("p", { class: "gx-blurb ln-evo-text" }, `${weaponById(evo.id).name} evolved. ${weaponById(evo.id).awakeText}${note(evo.id)}`) : null;
   const n = prizes.length;
   showPanel(sh, {
     kicker: evo ? (big ? "Boss Chest" : "Treasure Chest") : `${n} prize${n === 1 ? "" : "s"}`,

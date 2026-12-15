@@ -1,4 +1,4 @@
-import { Rand, hashString, todayKey } from "../core/rng";
+import { Rand, hashString, todayKey, weekKey } from "../core/rng";
 import { KEEPERS, type KeeperId } from "./content";
 import type { World } from "./world";
 
@@ -84,16 +84,8 @@ export interface TaskSet {
 
 export const DAILY_N = 3;
 
-/** The ISO week of a date in UTC, such as "2026-W51". Weeks start on Monday. */
-export function isoWeek(now = new Date()): string {
-  const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-  const day = d.getUTCDay() || 7;
-  // The Thursday of this week decides the year the week belongs to.
-  d.setUTCDate(d.getUTCDate() + 4 - day);
-  const y = d.getUTCFullYear();
-  const week = Math.ceil(((d.getTime() - Date.UTC(y, 0, 1)) / 86400000 + 1) / 7);
-  return `${y}-W${String(week).padStart(2, "0")}`;
-}
+/** The ISO week key (UTC), such as "2026-W51"; the weekly task changes each Monday. */
+export const isoWeek = weekKey;
 
 /** The three daily tasks for a day key, the same on every device. */
 export function rollDaily(day: string): TaskSet {

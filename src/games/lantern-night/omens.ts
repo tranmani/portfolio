@@ -4,6 +4,7 @@ import { near } from "./grid";
 import { eliteAt, spawn } from "./spawn";
 import { nightMix } from "./nights";
 import { COURT, onGround, shapeOf } from "./shape";
+import { drought, edictMods } from "./weekly";
 import type { Enemy, World } from "./world";
 
 /**
@@ -31,6 +32,12 @@ export const BOONS: Record<Boon, { name: string; text: string; color: string }> 
   ward: { name: "Ward", text: "+6 Armor, +3 HP/s", color: "#9be07a" },
   harvest: { name: "Harvest", text: "2x XP, 3x Pickup Range", color: "#ffd36b" },
 };
+/** A blessing's effect as it plays in this run: under Drought no HP/s, so that part is left out. */
+export function boonText(w: Pick<World, "edicts">, id: Boon): string {
+  const t = BOONS[id].text;
+  return drought(w) ? t.replace(/,? ?\+[\d.]+ HP\/s/, "") : t;
+}
+
 const BOON_IDS = Object.keys(BOONS) as Boon[];
 
 export interface Shrine {
@@ -277,9 +284,11 @@ export function treasureMoth(w: World): void {
   let y = w.y + Math.sin(a) * MOTH_FAR;
   if (shape !== "open") [x, y] = onGround(w, x, y, 10);
   const e = spawn(w, "wisp", x, y);
-  e.max = e.hp = 60 * hpScale(w.t);
+  // Its own toughness and pace replace the wisp's, so the Weekly's edicts (Swarm, Bulwark, Restless) apply here too.
+  const em = edictMods(w);
+  e.max = e.hp = 60 * hpScale(w.t) * em.hp;
   e.r = 10;
-  e.spd = 84;
+  e.spd = 84 * em.speed;
   e.dmg = 0;
   e.xp = 10;
   e.rich = MOTH_TIME;

@@ -59,7 +59,7 @@ export const games: readonly GameInfo[] = [
     keys: "WASD or the arrow keys to move. Space for your hero's skill. P or Escape to pause.",
     free: ["All five heroes unlocked from the start", "A free Revive every run, except on Difficulty 10", "Three free rerolls per run", "No energy, no timers, no ads"],
     saves: "Your night is saved from time to time as you play and whenever you switch away from the tab.",
-    modes: [{ id: "dusk", label: "Survival", blurb: "Survive 15 minutes" }, daily("run"), { id: "endless", label: "Endless", blurb: "Head start, harder night, no end" }, { id: "shadow", label: "Long Shadow", blurb: "3 minutes, one boss that cannot fall, score the damage" }],
+    modes: [{ id: "dusk", label: "Survival", blurb: "Survive 15 minutes" }, daily("run"), { id: "weekly", label: "Weekly", blurb: "Three rules, the same for everyone this week" }, { id: "endless", label: "Endless", blurb: "Head start, harder night, no end" }, { id: "shadow", label: "Long Shadow", blurb: "3 minutes, one boss that cannot fall, score the damage" }],
     hue: "#3b3561",
   },
   {

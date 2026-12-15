@@ -37,6 +37,7 @@ const graph = gameGraph(game, home, online);
 const facts = gameFacts(game);
 const boardModes = listWords(rankedModes(game).map((m) => m.label));
 const unranked = game.modes.filter((m) => m.unranked).map((m) => m.label);
+const weeklyNote = game.modes.some((m) => m.id === "weekly") ? " The weekly board resets on Monday at midnight UTC." : "";
 const starsNote = unranked.length > 0 ? ` ${listWords(unranked)} counts stars instead of scores, so it has no board.` : "";
 const faq = gameFaq(game, online);
 const share = { src: versioned(ogImagePath(game.slug)), alt: `${game.title}: ${game.tagline}`, ...OG_SIZE };
@@ -123,8 +124,8 @@ const share = { src: versioned(ogImagePath(game.slug)), alt: `${game.title}: ${g
         <p>
           {
             online
-              ? `The world top 20 for ${boardModes}, with your best score and the name you set, plus your own top ten kept on this device. No account needed. The daily board resets at midnight UTC.${starsNote}`
-              : `Your top ten for ${boardModes}, kept on this device. The daily board resets at midnight UTC.${starsNote}`
+              ? `The world top 20 for ${boardModes}, with your best score and the name you set, plus your own top ten kept on this device. No account needed. The daily board resets at midnight UTC.${weeklyNote}${starsNote}`
+              : `Your top ten for ${boardModes}, kept on this device. The daily board resets at midnight UTC.${weeklyNote}${starsNote}`
           }
         </p>
         <div id="gx-boards" class="gx-boards"></div>

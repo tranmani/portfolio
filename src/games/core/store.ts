@@ -53,16 +53,44 @@ export interface Settings {
 
 /** Kept in memory too, so a toggle still holds for this visit when storage refuses the write. */
 let cached: Settings | null = null;
+/** Changes storage refused to keep (full or blocked): held here and laid over every fresh read. */
+let unsaved: Partial<Settings> = {};
+const watchers = new Set<() => void>();
+let listening = false;
+
+/**
+ * Another open tab changed the settings: drop this tab's copy, so the next read
+ * takes the stored value, and tell whoever shows a setting to repaint.
+ */
+function listen(): void {
+  if (listening || typeof window === "undefined") return;
+  listening = true;
+  window.addEventListener("storage", (e) => {
+    if (e.key !== null && e.key !== NS + "settings") return;
+    cached = null;
+    for (const fn of watchers) fn();
+  });
+}
 
 export function settings(): Settings {
-  cached ??= { sound: true, haptics: true, ...load<Partial<Settings>>("settings", {}) };
+  listen();
+  cached ??= { sound: true, haptics: true, ...load<Partial<Settings>>("settings", {}), ...unsaved };
   return { ...cached };
 }
 
+/** Builds on the newest settings (another tab's change clears the copy), so it never undoes one made there. */
 export function setSettings(patch: Partial<Settings>): Settings {
+  // Read the stored copy afresh: another tab may have changed it before its storage event reached this one.
+  cached = null;
   cached = { ...settings(), ...patch };
-  save("settings", cached);
+  unsaved = save("settings", cached) ? {} : { ...unsaved, ...patch };
   return { ...cached };
+}
+
+/** Calls fn whenever another tab changes the settings. */
+export function onSettings(fn: () => void): void {
+  listen();
+  watchers.add(fn);
 }
 
 export function buzz(ms: number | number[]): void {

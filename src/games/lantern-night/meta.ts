@@ -182,7 +182,7 @@ export function unlockFeats(meta: Meta, w: World): string[] {
   give("endless30", w.mode === "endless" && w.t - w.t0 >= 1800);
   // The Candle Stub's save counts as a revive too.
   give("nowind", w.dawn && !w.windUsed && !w.lampUsed && !w.stubUsed);
-  give("untouched", (w.mode === "dusk" || w.mode === "daily" || w.mode === "shadow") && w.t >= 180 && (w.firstHurt < 0 || w.firstHurt >= 180));
+  give("untouched", (w.mode === "dusk" || w.mode === "daily" || w.mode === "weekly" || w.mode === "shadow") && w.t >= 180 && (w.firstHurt < 0 || w.firstHurt >= 180));
   give("lvl50", w.level >= 50);
   give("chests", w.chests >= 8);
   give("shrines", (w.om?.lit ?? 0) >= 3);

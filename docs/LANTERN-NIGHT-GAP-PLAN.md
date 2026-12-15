@@ -208,6 +208,13 @@ Status:
     - Night 1, moon 4, 4 seeds per keeper: 20/20 wins in all three; the all-gear run lost one.
     - Night 3, moon 0: 17/20 wins with no gear, 18/20 with the workshop, 20/20 with all gear.
     - Long Shadow: about 24,400 damage with no gear, 40,700 with the old workshop, and 45,200 to 46,400 with all gear. Phase 7 adds about 11 to 14% on top of the old workshop.
+- Phase 8a shipped: haptics (F4) and the Weekly challenge (M5). Companions, constellations and Nights 4 to 6 follow as 8b, 8c and 8d.
+  - Haptics: short vibrations on hits, boss kills, evolutions and other big moments, on devices that can vibrate. A "Vibration" row in the pause menu turns it off for every game; it changes in place and follows a change made in another tab.
+  - Weekly: one run per ISO week, the same for everyone. It draws a Night and three of seven edicts (Swarm, Marked, Glass Lantern, Drought, Restless, Narrow Light, Bulwark) from the week, at difficulty 2, with no upgrades or trinkets and skills at level 1. The player picks the hero. Glass Lantern and Drought never come together.
+  - Edicts change enemy numbers, HP, speed and elites, XP, hearts and healing over time. They also reach formations and treasure moths. Under Drought the Ward blessing and Sunrise are described and played without passive healing.
+  - The Weekly has its own world board (`weekly:<ISO week>`). A run dealt on Sunday can still be finished and posted on Monday (UTC); the leaderboards then show last week's board under this week's. After that the run is kept on this device only.
+  - A Weekly run saves in its own slot (`save-weekly:lantern-night`), so a page from before the Weekly never reads or overwrites it.
+  - The scores Worker needs a redeploy to accept the weekly boards (`workers/scores`).
 
 | Phase | Contents | Why this order |
 |---|---|---|
