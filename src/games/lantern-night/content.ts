@@ -11,7 +11,7 @@ export * from "./enemies";
  * read from here, so a number shown in a card is the number the game uses.
  */
 
-export type WeaponId = "flare" | "arrows" | "bell" | "thorns" | "fireflies" | "comet" | "kite" | "embers";
+export type WeaponId = "flare" | "arrows" | "bell" | "thorns" | "fireflies" | "comet" | "kite" | "embers" | "storm" | "beam" | "pool" | "seal";
 export type CharmId = "wick" | "oil" | "glass" | "wings" | "heart" | "moth" | "clock" | "echo" | "clover" | "iron";
 export type KeeperId = "wren" | "oren" | "bram" | "ivy" | "sable";
 
@@ -49,7 +49,12 @@ export interface Weapon {
   awake: string;
   awakeText: string;
   color: string;
+  /** The first rules generation that offers it. Absent for the first eight weapons. */
+  gen?: number;
 }
+
+/** Rules generation that brings the second arsenal: Storm Jar, Moonbeam, Moon Pool, Paper Seals, props and run gold. */
+export const ARSENAL_GEN = 7;
 
 const W0: WStat = { dmg: 0, cd: 1, area: 0, count: 1, pierce: 0, speed: 0, dur: 0, knock: 0 };
 
@@ -141,6 +146,55 @@ export const WEAPONS: Weapon[] = [
     awake: "Wildfire",
     awakeText: "2x trail size, 2x burn duration.",
     color: "#ff7a45",
+  },
+  // The second arsenal (generation 7 on). Appended, so older nights draw the same offers.
+  {
+    id: "storm",
+    name: "Storm Jar",
+    text: "Lightning that jumps from enemy to enemy.",
+    base: { ...W0, dmg: 15, cd: 1.5, area: 80, count: 1, pierce: 2 },
+    ups: [{ pierce: 1 }, { dmg: 6 }, { count: 1 }, { cd: -0.2 }, { pierce: 1 }, { dmg: 8 }, { count: 1, area: 20 }],
+    charm: "wick",
+    awake: "Thunderhead",
+    awakeText: "Twice the jumps, and every jump shocks the enemies around its target.",
+    color: "#9fd8ff",
+    gen: ARSENAL_GEN,
+  },
+  {
+    id: "beam",
+    name: "Moonbeam",
+    text: "A beam of moonlight that burns through every enemy in a line.",
+    base: { ...W0, dmg: 5, cd: 2.4, area: 170, count: 1, dur: 1 },
+    ups: [{ dmg: 2 }, { dur: 0.3 }, { count: 1 }, { area: 20 }, { dmg: 3 }, { cd: -0.4 }, { count: 1, dmg: 4, area: 20 }],
+    charm: "glass",
+    awake: "Moon Cross",
+    awakeText: "Three more beams join the main one in a cross, and every beam lasts 25% longer.",
+    color: "#d8e4ff",
+    gen: ARSENAL_GEN,
+  },
+  {
+    id: "pool",
+    name: "Moon Pool",
+    text: "Throws a jar that leaves a pool: it slows enemies 40% and hurts them.",
+    base: { ...W0, dmg: 7, cd: 2.6, area: 34, count: 1, dur: 3 },
+    ups: [{ area: 6 }, { dmg: 3 }, { count: 1 }, { dur: 1 }, { dmg: 4 }, { cd: -0.4 }, { count: 1, area: 8 }],
+    charm: "clock",
+    awake: "Still Water",
+    awakeText: "A landing pool roots the enemies under it for 1.5s. Bosses are only slowed.",
+    color: "#7fb8ff",
+    gen: ARSENAL_GEN,
+  },
+  {
+    id: "seal",
+    name: "Paper Seals",
+    text: "Seals circle you. One bursts when an enemy or a shot touches it, then comes back.",
+    base: { ...W0, dmg: 24, cd: 3.2, area: 36, count: 2, speed: 1.3, knock: 45 },
+    ups: [{ dmg: 8 }, { count: 1 }, { cd: -0.4 }, { area: 8 }, { dmg: 10 }, { count: 1 }, { cd: -0.5, dmg: 12 }],
+    charm: "echo",
+    awake: "Shrine Seals",
+    awakeText: "Bigger bursts, and a burst seal comes back in two-thirds of the time.",
+    color: "#ffe9b8",
+    gen: ARSENAL_GEN,
   },
 ];
 
@@ -322,10 +376,13 @@ export function weaponAt(id: WeaponId, level: number): WStat {
 export function weaponFinal(id: WeaponId, level: number, st: Stats, awake: boolean, limit = 0): WStat {
   const s = weaponAt(id, level);
   s.dmg *= st.might * (awake ? 1.6 : 1) * limitDmg(limit);
-  s.cd = Math.max(0.12, s.cd * st.haste * (awake ? 0.85 : 1) * limitCd(limit));
+  // Evolved Paper Seals advertise two-thirds of the cooldown, which replaces the usual 0.85.
+  const evoCd = awake ? (id === "seal" ? 2 / 3 : 0.85) : 1;
+  s.cd = Math.max(0.12, s.cd * st.haste * evoCd * limitCd(limit));
   s.area *= st.area * (awake ? 1.3 : 1);
   s.count += st.amount + (awake ? 1 : 0);
-  s.speed *= id === "thorns" ? 1 : st.dur;
+  // Thorns and Paper Seals use speed for their turn, not for flight.
+  s.speed *= id === "thorns" || id === "seal" ? 1 : st.dur;
   s.dur *= st.dur;
   if (id === "arrows") s.pierce += st.pierce;
   if (awake && id === "embers") {
@@ -334,6 +391,9 @@ export function weaponFinal(id: WeaponId, level: number, st: Stats, awake: boole
   }
   if (awake && id === "comet") s.count += 4;
   if (awake && id === "bell") s.area *= 1.5;
+  if (awake && id === "storm") s.pierce *= 2;
+  if (awake && id === "beam") s.dur *= 1.25;
+  if (awake && id === "seal") s.area *= 1.3;
   return s;
 }
 
@@ -346,19 +406,32 @@ const UNITS: Partial<Record<WeaponId, [string, string]>> = {
   bell: ["Wave", "Waves"],
   flare: ["Pulse", "Pulses"],
   embers: ["Trail", "Trails"],
+  storm: ["Bolt", "Bolts"],
+  beam: ["Beam", "Beams"],
+  pool: ["Pool", "Pools"],
+  seal: ["Seal", "Seals"],
 };
+
+/** What Pierce means for a weapon that does not shoot: the Storm Jar's jumps. */
+const PIERCE_WORDS: Partial<Record<WeaponId, [string, string]>> = { storm: ["Jump", "Jumps"] };
+
+/** What Area means where it is not a radius: the Moonbeam's length. */
+const AREA_WORDS: Partial<Record<WeaponId, string>> = { beam: "Beam Length" };
 
 let unitFor: WeaponId = "arrows";
 
 const STAT_WORDS: Record<keyof WStat, (v: number) => string> = {
   dmg: (v) => `+${v} DMG`,
   cd: (v) => `-${Math.abs(v)}s Cooldown`,
-  area: (v) => `+${v} Area`,
+  area: (v) => `+${v} ${AREA_WORDS[unitFor] ?? "Area"}`,
   count: (v) => {
     const u = UNITS[unitFor] ?? ["Projectile", "Projectiles"];
     return v === 1 ? `+1 ${u[0]}` : `+${v} ${u[1]}`;
   },
-  pierce: (v) => `+${v} Pierce`,
+  pierce: (v) => {
+    const u = PIERCE_WORDS[unitFor];
+    return u ? `+${v} ${v === 1 ? u[0] : u[1]}` : `+${v} Pierce`;
+  },
   speed: (v) => `+${v} Projectile Speed`,
   dur: (v) => `+${v}s Duration`,
   knock: (v) => `+${v} Knockback`,
@@ -412,12 +485,17 @@ export function bondHint(id: WeaponId, weapons: Levels): string {
   return names.length ? ` Bond: ${names.join(", ")}.` : "";
 }
 
-/** Everything that could be offered at this level-up. */
-export function offerPool(weapons: Levels, charms: Levels, awake: readonly string[] = [], limit: Levels = {}, banned: readonly string[] = []): Offer[] {
+/** Weapons a night of this rules generation can offer. */
+export function weaponsFor(gen: number): Weapon[] {
+  return WEAPONS.filter((w) => (w.gen ?? 0) <= gen);
+}
+
+/** Everything that could be offered at this level-up. gen is the night's rules generation. */
+export function offerPool(weapons: Levels, charms: Levels, awake: readonly string[] = [], limit: Levels = {}, banned: readonly string[] = [], gen = 1): Offer[] {
   const pool: Offer[] = [];
   const wCount = Object.keys(weapons).length;
   const cCount = Object.keys(charms).length;
-  for (const w of WEAPONS) {
+  for (const w of weaponsFor(gen)) {
     const l = lv(weapons, w.id);
     if (l > 0 ? l < WEAPON_MAX : wCount < SLOTS) pool.push({ t: "weapon", id: w.id, level: l + 1 });
   }
@@ -446,8 +524,8 @@ function weight(o: Offer): number {
 }
 
 /** Three choices, four with luck. Upgrades to what you own are more likely than new things. */
-export function offers(rng: Rand, weapons: Levels, charms: Levels, luck: number, awake: readonly string[] = [], limit: Levels = {}, banned: readonly string[] = []): Offer[] {
-  const pool = offerPool(weapons, charms, awake, limit, banned);
+export function offers(rng: Rand, weapons: Levels, charms: Levels, luck: number, awake: readonly string[] = [], limit: Levels = {}, banned: readonly string[] = [], gen = 1): Offer[] {
+  const pool = offerPool(weapons, charms, awake, limit, banned, gen);
   const n = rng.chance(Math.max(0, luck - 1) * 1.5) ? 4 : 3;
   const out: Offer[] = [];
   while (out.length < n && pool.length) {
@@ -464,9 +542,9 @@ export function offers(rng: Rand, weapons: Levels, charms: Levels, luck: number,
  * weights, never one already on screen. Heal, then gold, when the pool is dry;
  * null when both are already showing.
  */
-export function offerFor(rng: Rand, shown: readonly Offer[], weapons: Levels, charms: Levels, awake: readonly string[], limit: Levels, banned: readonly string[]): Offer | null {
+export function offerFor(rng: Rand, shown: readonly Offer[], weapons: Levels, charms: Levels, awake: readonly string[], limit: Levels, banned: readonly string[], gen = 1): Offer | null {
   const keys = shown.map(offerKey);
-  const pool = offerPool(weapons, charms, awake, limit, banned).filter((o) => !keys.includes(offerKey(o)));
+  const pool = offerPool(weapons, charms, awake, limit, banned, gen).filter((o) => !keys.includes(offerKey(o)));
   if (pool.length) return rng.weighted(pool.map((o): [Offer, number] => [o, weight(o)]));
   if (!keys.includes("heal")) return { t: "heal" };
   return keys.includes("gold") ? null : { t: "gold" };

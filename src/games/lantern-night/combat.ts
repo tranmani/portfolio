@@ -7,6 +7,7 @@ import { dropGem, rollRelics } from "./pickups";
 import { bossGone } from "./bosses";
 import { finalBoss } from "./nights";
 import { onGround } from "./shape";
+import { killCoins } from "./props";
 
 /** Damage both ways: hits on shadows, kills and their drops, and hits on the keeper. */
 
@@ -53,6 +54,8 @@ export function kill(w: World, e: Enemy): void {
   else if (!e.boss && R.chance(0.004 * st.luck * moonMods(w.moon).heart)) w.items.push({ x: gx, y: gy, k: "heart", big: false });
   else if (!e.boss && R.chance(0.0015 * st.luck)) w.items.push({ x: gx, y: gy, k: "magnet", big: false });
   else if (!e.boss && w.gen >= 3 && R.chance(0.0008 * st.luck)) w.items.push({ x: gx, y: gy, k: "bomb", big: false });
+  // Generation 7: elites and bosses also drop ember coins.
+  if (w.coins !== undefined && (e.elite || e.boss)) killCoins(w, gx, gy, e.elite, e.boss);
   if (w.relics.includes("bloom") && w.kills % 8 === 0) w.hp = Math.min(K.st.maxHp, w.hp + 1);
   if (e.k === "splitter") {
     for (let i = 0; i < 2; i++) spawn(w, "wisp", e.x + (i ? 8 : -8), e.y);

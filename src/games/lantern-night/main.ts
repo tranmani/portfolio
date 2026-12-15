@@ -71,11 +71,13 @@ const GEN4_DAY = "2026-12-18";
 const GEN5_DAY = "2026-12-20";
 /** The first day the Daily plays on any of the Nights, with formations (rules generation 6). */
 const GEN6_DAY = "2026-12-22";
+/** The first day the Daily plays with the second arsenal, props and ember coins (rules generation 7). */
+const GEN7_DAY = "2026-12-24";
 
 /** The rules a new run plays by: the Daily by its date, so one day's board never mixes two rule sets. */
 function rulesFor(id: string, date: string): number {
-  if (id !== "daily") return 6;
-  return date < NEW_RULES_DAY ? 1 : date < GEN3_DAY ? 2 : date < GEN4_DAY ? 3 : date < GEN5_DAY ? 4 : date < GEN6_DAY ? 5 : 6;
+  if (id !== "daily") return 7;
+  return date < NEW_RULES_DAY ? 1 : date < GEN3_DAY ? 2 : date < GEN4_DAY ? 3 : date < GEN5_DAY ? 4 : date < GEN6_DAY ? 5 : date < GEN7_DAY ? 6 : 7;
 }
 
 /** Every leaderboard: Survival once per Night, the Daily and Endless. */
@@ -254,7 +256,7 @@ function levelPanel(fresh = true, swapped = -1): void {
   const ww = w;
   live = false;
   keys.enabled = false;
-  if (fresh || !offered.length) offered = withRng(ww, (r) => offers(r, ww.weapons, ww.charms, statsOf(ww).luck, ww.awake, ww.limit, ww.banned ?? []));
+  if (fresh || !offered.length) offered = withRng(ww, (r) => offers(r, ww.weapons, ww.charms, statsOf(ww).luck, ww.awake, ww.limit, ww.banned ?? [], ww.gen));
   offerShown = true;
   persist();
   if (fresh) chime(660, 3, 0.06);
@@ -298,7 +300,7 @@ function banish(i: number): void {
   ww.banned.push(offerKey(o));
   ww.banish = (ww.banish ?? 0) - 1;
   const rest = offered.filter((_, j) => j !== i);
-  const next = withRng(ww, (r) => offerFor(r, rest, ww.weapons, ww.charms, ww.awake, ww.limit, ww.banned ?? []));
+  const next = withRng(ww, (r) => offerFor(r, rest, ww.weapons, ww.charms, ww.awake, ww.limit, ww.banned ?? [], ww.gen));
   if (next) offered[i] = next;
   else offered.splice(i, 1);
   noise(0.3, 0.07, 700);
@@ -491,6 +493,12 @@ function handle(): void {
       case "heart":
         tone(660, 0.15, { type: "sine", vol: 0.07 });
         break;
+      case "prop":
+        noise(0.12, 0.06, e.k === "urn" ? 600 : 2200);
+        break;
+      case "coin":
+        tone(1320, 0.06, { type: "triangle", vol: 0.04 });
+        break;
       case "chest": {
         burst(w.x, w.y, "#ffd36b", 120);
         if (died) break;
@@ -611,7 +619,9 @@ function finish(): void {
   const played = Math.max(0, ww.t - ww.t0);
   meta.bestTime = Math.max(meta.bestTime, played);
   const score = moonScore(baseScore(ww), ww.moon);
-  const embers = embersFor(score);
+  // Ember coins picked up in the night are paid on top of the score's gold (generation 7).
+  const coins = ww.coins ?? 0;
+  const embers = embersFor(score) + coins;
   meta.embers += embers;
   const lit = lightLanterns(ww);
   checkFeats(true);
@@ -638,7 +648,7 @@ function finish(): void {
       ["Bosses", String(ww.bosses)],
       ["Level", String(ww.level)],
       ["Difficulty", String(ww.moon)],
-      ["Gold earned", `${embers} (total ${meta.embers})`],
+      ["Gold earned", `${embers}${coins ? `, ${coins} from coins` : ""} (total ${meta.embers})`],
       ...(lit.length ? [["Lanterns lit", lanternText(lit)] as [string, string]] : []),
       ["Build", build.join(", ")],
     ],

@@ -6,7 +6,8 @@ import type { Screen } from "./draw";
 /**
  * The kill and gold counters in the top right corner. Gold is what the run
  * would bank if it ended now, the same number the results screen pays, so the
- * player can watch a boss or a chest turn into workshop money.
+ * player can watch a boss or a chest turn into workshop money. From generation 7
+ * the ember coins picked up on the way are added on top.
  */
 
 let skull: HTMLCanvasElement | null = null;
@@ -33,8 +34,8 @@ function skullIcon(): HTMLCanvasElement {
   }));
 }
 
-/** A gold coin with a stamped rim, drawn once. */
-function coinIcon(): HTMLCanvasElement {
+/** A gold coin with a stamped rim, drawn once. The night's ember coins use it too. */
+export function coinIcon(): HTMLCanvasElement {
   return (coin ??= sprite(12, (c) => {
     c.fillStyle = "#8a5a12";
     c.beginPath();
@@ -62,7 +63,7 @@ let bumpAt = -1;
 
 /** Draws both counters, right aligned at the top of the night. */
 export function counters(c: CanvasRenderingContext2D, w: World, S: Screen, now: number): void {
-  const gold = embersFor(moonScore(baseScore(w), w.moon));
+  const gold = embersFor(moonScore(baseScore(w), w.moon)) + (w.coins ?? 0);
   if (lastGold >= 0 && gold > lastGold) bumpAt = now;
   lastGold = gold;
   const bump = bumpAt >= 0 ? Math.max(0, 1 - (now - bumpAt) / 350) : 0;

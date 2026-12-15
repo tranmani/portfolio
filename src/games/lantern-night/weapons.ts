@@ -1,8 +1,9 @@
 import { compact } from "../core/canvas";
 import { lv, type WeaponId } from "./content";
 import { near, nearest, aliveLife, aliveT } from "./grid";
-import { K, R, fx, weaponNow, type Shot, type World } from "./world";
+import { K, R, fx, weaponNow, type Patch, type Shot, type World } from "./world";
 import { hit, hurt } from "./combat";
+import { POOL_HOLD, chargedSpark, fireArsenal, starPool, stepSeals, templeBell } from "./arsenal";
 
 /** Every weapon firing, and everything it leaves in flight: shots, rings, falling stars and ember patches. */
 
@@ -11,6 +12,10 @@ export function fire(w: World, id: WeaponId, dt: number): void {
   if (!level) return;
   const awake = w.awake.includes(id);
   const s = weaponNow(w, id, K.st);
+  if (id === "seal") {
+    stepSeals(w, s, dt);
+    return;
+  }
   if (id === "thorns") {
     w.thornA += s.speed * dt;
     for (let i = 0; i < s.count; i++) {
@@ -100,9 +105,14 @@ export function fire(w: World, id: WeaponId, dt: number): void {
     }
     case "embers": {
       w.patches.push({ x: w.x + (R.next() - 0.5) * 6, y: w.y + (R.next() - 0.5) * 6, r: s.area, dmg: s.dmg, life: s.dur, tick: 0 });
-      capPatches(w, false, 140);
+      capPatches(w, "em", 140);
       break;
     }
+    case "storm":
+    case "beam":
+    case "pool":
+      fireArsenal(w, id, s, awake);
+      break;
   }
 }
 
@@ -171,7 +181,7 @@ export function stepShots(w: World, dt: number): void {
         s.tr = 0.15;
         const em = weaponNow(w, "embers", K.st);
         w.patches.push({ x: s.x, y: s.y, r: em.area * 0.6, dmg: em.dmg * 0.5 * K.bp.firekite, life: 1.2, tick: 0, kt: true });
-        capPatches(w, true, 60);
+        capPatches(w, "kt", 60);
       }
     }
     s.x += s.vx * dt;
@@ -192,6 +202,7 @@ export function stepShots(w: World, dt: number): void {
       hit(w, e, s.dmg * marked, s.k === "kite" ? 8 : 4, s.x - s.vx, s.y - s.vy);
       if (s.k === "fly") {
         s.life = 0;
+        if (K.bp.charged) chargedSpark(w, e);
         if (w.awake.includes("fireflies")) {
           w.rings.push({ k: "boom", x: s.x, y: s.y, r: 4, max: 34, spd: 200, dmg: 0, knock: 0, hits: [], life: 1 });
           near(w, s.x, s.y, 34, (o) => hit(w, o, s.dmg * 0.6, 6, s.x, s.y));
@@ -208,18 +219,26 @@ export function stepShots(w: World, dt: number): void {
   compact(w.shots, aliveLife);
 }
 
+type PatchKind = "em" | "kt" | "pl";
+
+/** Ember Trail, Fire Kite trail or Moon Pool: each has its own budget, so one never evicts another. */
+function kindOf(p: Patch): PatchKind {
+  return p.pl ? "pl" : p.kt ? "kt" : "em";
+}
+
 /** Drops the oldest patch of one kind once that kind is over its budget. */
-export function capPatches(w: World, kite: boolean, max: number): void {
+export function capPatches(w: World, kind: PatchKind, max: number): void {
   let n = 0;
-  for (const p of w.patches) if (!!p.kt === kite) n++;
+  for (const p of w.patches) if (kindOf(p) === kind) n++;
   if (n <= max) return;
-  const i = w.patches.findIndex((p) => !!p.kt === kite);
+  const i = w.patches.findIndex((p) => kindOf(p) === kind);
   if (i >= 0) w.patches.splice(i, 1);
 }
 
-/** Resonance and Gale Bell fire on every Bell wave. */
+/** Resonance, Gale Bell and Temple Bell fire on every Bell wave. */
 export function bellWave(w: World, x: number, y: number): void {
   if (K.bp.resonance) w.reso = 2;
+  if (K.bp.temple) templeBell(w);
   if (K.bp.gale) {
     const k = weaponNow(w, "kite", K.st);
     const n = 4 * K.bp.gale;
@@ -256,6 +275,7 @@ export function stepRings(w: World, dt: number): void {
       w.rings.push({ k: "boom", x: s.x, y: s.y, r: 4, max: s.r, spd: s.r * 6, dmg: 0, knock: 0, hits: [], life: 1 });
       fx(w, s.x, s.y, 8, "#ffb36b", 120);
       if (K.bp.swarmstar) flies(w, s.x, s.y, 2 * K.bp.swarmstar);
+      if (K.bp.starpool) starPool(w, s.x, s.y);
     }
   }
   compact(w.strikes, aliveT);
@@ -265,6 +285,8 @@ export function stepGround(w: World, dt: number): void {
   for (const p of w.patches) {
     p.life -= dt;
     p.tick -= dt;
+    // A Moon Pool slows on contact, every step, so nothing slips through between burns.
+    if (p.pl) near(w, p.x, p.y, p.r, (e) => (e.slow = Math.max(e.slow ?? 0, POOL_HOLD)));
     if (p.tick <= 0) {
       p.tick = 0.4;
       near(w, p.x, p.y, p.r, (e) => hit(w, e, p.dmg));

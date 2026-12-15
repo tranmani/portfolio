@@ -6,8 +6,9 @@ import { compact } from "../core/canvas";
 import { aliveV } from "./grid";
 import { K, R, statsOf, withRng, type Prize, type World } from "./world";
 import { flashPowder } from "./combat";
+import { stepCoins } from "./props";
 
-/** What the night drops and the keeper picks up: XP, hearts, magnets, chests and boss relics. */
+/** What the night drops and the keeper picks up: XP, hearts, magnets, chests, coins and boss relics. */
 
 /**
  * Drops an XP gem. With too many on the ground the value folds into an old gem,
@@ -157,7 +158,10 @@ export function stepPickups(w: World, dt: number): void {
       w.ev.push({ t: "level" });
     }
   }
+  stepCoins(w, dt);
   for (const it of w.items) {
+    // Coins drift in and count themselves (stepCoins).
+    if (it.k === "coin") continue;
     const d2 = (it.x - w.x) ** 2 + (it.y - w.y) ** 2;
     if (d2 > 22 * 22) continue;
     if (it.k === "heart") {
@@ -165,6 +169,7 @@ export function stepPickups(w: World, dt: number): void {
       w.ev.push({ t: "heart" });
     } else if (it.k === "magnet") {
       for (const g of w.gems) g.pull = true;
+      for (const c of w.items) if (c.k === "coin") c.pull = true;
       w.ev.push({ t: "event", text: "Magnet: all XP collected" });
     } else if (it.k === "bomb") flashPowder(w);
     else openChest(w, it.big);

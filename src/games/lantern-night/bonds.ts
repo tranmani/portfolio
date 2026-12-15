@@ -4,8 +4,9 @@ import type { Levels, WeaponId } from "./content";
  * The late-game layer: weapon bonds, boss relics and limit breaks.
  *
  * - A bond wakes when two paired weapons both reach level 4, and doubles
- *   when both are evolved. Every weapon sits in exactly two bonds, so the
- *   five weapon slots become a build choice rather than a grab bag.
+ *   when both are evolved. Every weapon sits in two or three bonds (the four
+ *   later weapons in exactly two), so the five weapon slots become a build
+ *   choice rather than a grab bag.
  * - A relic is picked from three after each boss, one of each kind per run.
  * - An evolved weapon keeps growing with limit-break ranks.
  */
@@ -13,7 +14,21 @@ import type { Levels, WeaponId } from "./content";
 export const BOND_LEVEL = 4;
 export const LIMIT_MAX = 10;
 
-export type BondId = "kindle" | "starfall" | "resonance" | "firekite" | "swarmstar" | "moths" | "gale" | "briar";
+export type BondId =
+  | "kindle"
+  | "starfall"
+  | "resonance"
+  | "firekite"
+  | "swarmstar"
+  | "moths"
+  | "gale"
+  | "briar"
+  | "conductor"
+  | "mirror"
+  | "charged"
+  | "starpool"
+  | "lightarrows"
+  | "temple";
 
 export interface Bond {
   id: BondId;
@@ -32,6 +47,13 @@ export const BONDS: Bond[] = [
   { id: "moths", name: "Lantern Moths", a: "fireflies", b: "flare", text: "Flare pulses release 1 Firefly per 4 enemies hit, up to 3." },
   { id: "gale", name: "Gale Bell", a: "bell", b: "kite", text: "Each Bell wave throws 4 Paper Kites in a ring." },
   { id: "briar", name: "Briar Mark", a: "thorns", b: "arrows", text: "Enemies cut by thorns are marked: Arrows deal 2x DMG to them." },
+  // The second arsenal's bonds (generation 7 on).
+  { id: "conductor", name: "Conductor", a: "storm", b: "pool", text: "Lightning that strikes an enemy in a Moon Pool jumps 2 more times. Evolved: 4 more." },
+  { id: "mirror", name: "Mirror Seal", a: "beam", b: "seal", text: "A bursting seal fires a Moonbeam at the nearest enemy. Evolved: two beams." },
+  { id: "charged", name: "Charged Swarm", a: "storm", b: "fireflies", text: "Firefly hits spark a bolt to 1 more enemy. Evolved: 2 more." },
+  { id: "starpool", name: "Star Pool", a: "pool", b: "comet", text: "Falling Star impacts leave a small Moon Pool. Evolved: a full-size pool." },
+  { id: "lightarrows", name: "Light Arrows", a: "beam", b: "arrows", text: "Each beam of a Moonbeam volley also looses 3 Ash Arrows along it. Moon Cross arms and Mirror Seal beams fire none. Evolved: 6." },
+  { id: "temple", name: "Temple Bell", a: "seal", b: "bell", text: "Each Bell wave restores one burst seal. Evolved: two." },
 ];
 
 /** 0 when the bond is asleep, 1 when awake, 2 when both weapons are evolved. */

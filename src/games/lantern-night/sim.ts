@@ -8,6 +8,8 @@ import { K, R, statsOf, type World } from "./world";
 import { HOOKS, hit, hurt } from "./combat";
 import { fire, stepGround, stepRings, stepShots } from "./weapons";
 import { stepPickups } from "./pickups";
+import { POOL_BOSS_SLOW, POOL_SLOW, stepBeams, stepZaps } from "./arsenal";
+import { stepProps } from "./props";
 import { actSkill, stepSkill } from "./skills";
 import { GROW } from "./skill-data";
 import { airborne, bossAct, bossMove, keepIn, noTouch, orb, ringHold, stepArena, stepWarns } from "./bosses";
@@ -146,6 +148,11 @@ export function step(w: World, dt: number, mx: number, my: number): void {
       e.root = Math.max(0, e.root - dt);
       hold = e.boss ? GROW.bossSlow : 0;
     }
+    // Generation 7: a Moon Pool (or Still Water on a boss) slows it.
+    if (e.slow) {
+      e.slow = Math.max(0, e.slow - dt);
+      hold *= e.boss ? POOL_BOSS_SLOW : POOL_SLOW;
+    }
     e.x += (vx * hold + e.kx) * dt;
     e.y += (vy * hold + e.ky) * dt;
     e.kx *= 0.86;
@@ -173,6 +180,9 @@ export function step(w: World, dt: number, mx: number, my: number): void {
   stepShots(w, dt);
   stepRings(w, dt);
   stepGround(w, dt);
+  if (w.beams) stepBeams(w, dt);
+  if (w.zaps) stepZaps(w, dt);
+  if (w.props) stepProps(w, lightRadius(w));
   stepPickups(w, dt);
 
   for (const f of w.fx) {

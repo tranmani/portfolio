@@ -32,7 +32,7 @@ const KEEPER_IDS: KeeperId[] = ["wren", "oren", "bram", "ivy", "sable"];
 
 /** Starts the downloads early: the keepers and common shadows first, bosses after. */
 export function loadArt(): Promise<void> {
-  return preload([...KEEPER_IDS.map(keeperArt), ...ENEMY_KINDS.map(enemyArt), url("ground"), url("chest"), url("heart"), url("magnet"), url("bomb"), url("post")]);
+  return preload([...KEEPER_IDS.map(keeperArt), ...ENEMY_KINDS.map(enemyArt), url("ground"), url("chest"), url("heart"), url("magnet"), url("bomb"), url("post"), url("prop-lantern"), url("prop-urn")]);
 }
 
 const cache = new Map<string, HTMLCanvasElement>();

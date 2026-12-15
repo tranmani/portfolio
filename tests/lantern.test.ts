@@ -1,15 +1,23 @@
 import { describe, expect, it } from "vitest";
 import { BONDS, LIMIT_MAX, bondPower } from "../src/games/lantern-night/bonds";
-import { offers, stats, weaponFinal } from "../src/games/lantern-night/content";
+import { WEAPONS, offers, stats, weaponFinal } from "../src/games/lantern-night/content";
 import { Rand } from "../src/games/core/rng";
 import { spawn } from "../src/games/lantern-night/spawn";
 import { baseScore, newWorld, statsOf, step, takeRelic, weaponNow, withRng } from "../src/games/lantern-night/sim";
 
 describe("Lantern Night synergies", () => {
-  it("puts every weapon in exactly two bonds", () => {
+  it("puts every weapon in two or three bonds, and each later weapon in exactly two", () => {
     const count = new Map<string, number>();
     for (const b of BONDS) for (const id of [b.a, b.b]) count.set(id, (count.get(id) ?? 0) + 1);
-    expect([...count.values()].every((n) => n === 2)).toBe(true);
+    for (const wp of WEAPONS) {
+      const n = count.get(wp.id) ?? 0;
+      if (wp.gen) expect(n, wp.id).toBe(2);
+      else expect([2, 3], wp.id).toContain(n);
+    }
+    // A bond never pairs a weapon with itself, and no pair appears twice.
+    const pairs = BONDS.map((b) => [b.a, b.b].sort().join("+"));
+    expect(new Set(pairs).size).toBe(BONDS.length);
+    expect(BONDS.every((b) => b.a !== b.b)).toBe(true);
   });
 
   it("wakes a bond at level 4 of both weapons, and doubles it when both are evolved", () => {

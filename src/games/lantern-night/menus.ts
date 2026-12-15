@@ -129,7 +129,7 @@ export function workshopPanel(sh: Shell, meta: Meta, back: () => void, keep?: { 
   showPanel(sh, {
     kicker: `${meta.embers} gold`,
     title: "Upgrades",
-    body: [h("p", { class: "gx-blurb" }, "Every run pays 1 gold per 200 score. Upgrades are permanent. The Daily run ignores them so the leaderboard stays fair.")],
+    body: [h("p", { class: "gx-blurb" }, "Every run pays 1 gold per 200 score, plus the coins you pick up. Upgrades are permanent. The Daily run ignores them so the leaderboard stays fair.")],
     actions,
   });
   if (keep) {

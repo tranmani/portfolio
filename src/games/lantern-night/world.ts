@@ -1,5 +1,5 @@
 import { Rand } from "../core/rng";
-import { BOSS_EVERY, WEAPONS, lv, stats, weaponFinal, type EnemyKind, type KeeperId, type Levels, type Stats, type WeaponId, type WStat } from "./content";
+import { ARSENAL_GEN, BOSS_EVERY, WEAPONS, lv, stats, weaponFinal, type EnemyKind, type KeeperId, type Levels, type Stats, type WeaponId, type WStat } from "./content";
 import { bondPower, type BondId } from "./bonds";
 import { useRand } from "./spawn";
 import { applyBoon, newOmens, useOmenRand, type Affix, type Boon, type OmenState } from "./omens";
@@ -63,6 +63,8 @@ export interface Enemy {
   root?: number;
   /** Generation 6: the formation it marches in, until it breaks off. */
   fm?: Formation;
+  /** Generation 7: seconds a Moon Pool still slows it. */
+  slow?: number;
 }
 
 /**
@@ -123,8 +125,39 @@ export interface Gem {
 export interface Item {
   x: number;
   y: number;
-  k: "heart" | "chest" | "magnet" | "bomb";
+  k: "heart" | "chest" | "magnet" | "bomb" | "coin";
   big: boolean;
+  /** Generation 7 coins: how many, and whether the keeper's pull has caught them. */
+  v?: number;
+  pull?: boolean;
+}
+
+/** Generation 7: a paper lantern or shrine urn at the edge of the light, broken for what it holds. */
+export interface Prop {
+  x: number;
+  y: number;
+  k: "lantern" | "urn";
+}
+
+/**
+ * Generation 7: a Moonbeam. It rises from the keeper (or from x, y when set),
+ * along angle a, len long and wd wide on each side.
+ */
+export interface Beam {
+  a: number;
+  len: number;
+  wd: number;
+  dmg: number;
+  life: number;
+  tick: number;
+  x?: number;
+  y?: number;
+}
+
+/** Generation 7: a lightning bolt's path, x and y pairs, drawn for a moment. */
+export interface Zap {
+  p: number[];
+  life: number;
 }
 
 export interface Shot {
@@ -172,6 +205,8 @@ export interface Patch {
   tick: number;
   /** Fire Kite trail: it has its own budget so it never evicts Ember Trail patches. */
   kt?: boolean;
+  /** Generation 7 Moon Pool: it slows what stands in it, and has a budget of its own. */
+  pl?: boolean;
 }
 
 export interface Strike {
@@ -215,7 +250,9 @@ export type Ev =
   | { t: "arena"; up: boolean; k?: EnemyKind }
   | { t: "bomb" }
   | { t: "skill"; id: SkillId }
-  | { t: "skillReady" };
+  | { t: "skillReady" }
+  | { t: "prop"; k: Prop["k"] }
+  | { t: "coin"; v: number };
 
 /** One thing a chest gave, in the order the reveal shows it. */
 export type Prize =
@@ -316,6 +353,17 @@ export interface World {
   banned?: string[];
   /** Generation 5: the keeper's Lantern skill. Absent before. */
   sk?: SkillState;
+  /**
+   * Generation 7: props at the edge of the light and when the next one comes, ember coins
+   * picked up this run (meta gold, apart from the score), and the second arsenal's state:
+   * Moonbeams, bolt paths, and the Paper Seals' turn and each seal's seconds until it is back.
+   */
+  props?: Prop[];
+  nextProp?: number;
+  coins?: number;
+  beams?: Beam[];
+  zaps?: Zap[];
+  seal?: { a: number; cd: number[] };
 }
 
 /** The run's random numbers. Each step loads the world's seed into it and stores it back. */
@@ -394,8 +442,12 @@ export function newWorld(mode: RunMode, keeper: KeeperId, moon: number, seed: nu
     ev: [],
     ...(gen >= 4 ? { banish: BANISHES, banned: [] } : {}),
     ...(gen >= 5 ? { sk: newSkill(keeper, skillLv) } : {}),
+    ...(gen >= ARSENAL_GEN ? { props: [], nextProp: (mode === "endless" ? ENDLESS_START : 0) + PROP_FIRST, coins: 0 } : {}),
   };
 }
+
+/** Seconds into the night before the first prop stands at the edge of the light. */
+export const PROP_FIRST = 25;
 
 /** Banishes a run starts with (generation 4 on). */
 export const BANISHES = 2;
@@ -437,9 +489,20 @@ export function bossAlive(w: World): Enemy | null {
  * For saving: the world without the short-lived things. A skill's damaging
  * waves and its shots stay, with the enemies they have already hit, because
  * the player paid a full cooldown for them and a reload must not cancel them.
+ * Moonbeams and Moon Pools stay for the same reason: their weapon's cooldown
+ * is already running. Lightning bolts are only a picture and go.
  */
 export function snapshot(w: World): World {
-  return { ...w, shots: w.shots.filter((s) => s.skill), rings: w.rings.filter((r) => r.k === "skill" && r.dmg > 0), patches: [], strikes: [], fx: [], ev: [] };
+  return {
+    ...w,
+    shots: w.shots.filter((s) => s.skill),
+    rings: w.rings.filter((r) => r.k === "skill" && r.dmg > 0),
+    patches: w.patches.filter((p) => p.pl),
+    strikes: [],
+    fx: [],
+    ev: [],
+    ...(w.zaps ? { zaps: [] } : {}),
+  };
 }
 
 /** Sparks of light, for screen effects that ride along with the night. */

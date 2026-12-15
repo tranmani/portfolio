@@ -189,7 +189,7 @@ export function playNight(keeper: KeeperId, moon: number, seed: number, minutes 
     // Same order as the game: boss relics first, then level-ups.
     while (w.relicOffer.length) takeRelic(w, w.relicOffer[0]!);
     while (w.pending > 0) {
-      const list = withRng(w, (r) => offers(r, w.weapons, w.charms, statsOf(w).luck, w.awake, w.limit, w.banned ?? []));
+      const list = withRng(w, (r) => offers(r, w.weapons, w.charms, statsOf(w).luck, w.awake, w.limit, w.banned ?? [], w.gen));
       takeOffer(w, pick(w, list));
       w.pending--;
     }

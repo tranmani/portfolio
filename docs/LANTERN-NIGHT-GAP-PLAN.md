@@ -167,6 +167,19 @@ Status:
     - Mistbridge: 59/70 wins.
     - Hollow Court: 45/70 wins.
   - Open: the scores Worker must be redeployed (`npx wrangler deploy` in `workers/scores`) to accept the `dusk2` and `dusk3` boards. Until then, those world boards stay empty, and the game keeps its device board.
+- Phase 5 shipped as rules generation 7. It is live for the Daily from 2026-12-24; Survival and Endless use it at once.
+  - Four new weapons join the level-up offers:
+    - Storm Jar: lightning that jumps from shadow to shadow. Evolved, it jumps twice as often, and every jump shocks the shadows around its target.
+    - Moonbeam: a band of moonlight aimed at the nearest shadow that burns everything along it. Evolved, three more beams join it in a cross, and every beam lasts 25% longer.
+    - Moon Pool: a thrown jar leaves a pool that slows shadows by 40% and burns them. Evolved, a landing pool roots the shadows under it; bosses are only slowed.
+    - Paper Seals: seals circle the keeper and burst when a shadow or a shot touches them, then come back. Evolved, the bursts are bigger and a seal comes back in two-thirds of the time.
+  - Six bonds pair them with old weapons: Conductor, Mirror Seal, Charged Swarm, Star Pool, Light Arrows and Temple Bell. They wake at level 4 like the others, and the synergies guide lists them.
+  - Props: paper lanterns and shrine urns stand at the edge of the light, at most three at a time. Walking into one breaks it for loot: a heart, a magnet, a flash of powder or coins. A lantern leans to hearts and magnets, an urn to coins. A prop beyond the screen gets an edge arrow, like a shrine, placed clear of the HUD.
+  - Run gold: shadows, elites and bosses drop ember coins, and props hold some too. Coins on the ground are capped at 40 stacks; past that, a new drop joins a nearby stack or moves the farthest one to it. The coins picked up are added to the gold at the end of the run.
+  - Live Moonbeams and Moon Pools survive a save and reload.
+  - Balance bot results, gen 6 against gen 7 over 15 minutes of dusk:
+    - Moon 0, 6 seeds per keeper: 30/30 wins for gen 6, 27/30 for gen 7.
+    - Moon 3, 4 seeds per keeper: 19/20 for gen 6, 19/20 for gen 7.
 
 | Phase | Contents | Why this order |
 |---|---|---|

@@ -9,6 +9,7 @@ import { counters } from "./hud-counters";
 import { rootMark, skillOver, skillUnder } from "./skill-draw";
 import { FLIES } from "./enemies";
 import { finalBoss, nightDef } from "./nights";
+import { POOL, drawBeams, drawCoin, drawProps, drawSeals, drawZaps, poolRim, propArrows, propBeacons } from "./arsenal-draw";
 import { behindPillar, drawFloor, drawPillar, pillarBase, pillarShadow, pillarsInView } from "./map-draw";
 
 /**
@@ -248,16 +249,20 @@ export function draw(c: CanvasRenderingContext2D, w: World, S: Screen, stick: St
   world();
   drawFloor(c, w, { x0: camX - hw - 2, y0: camY - hh - 2, x1: camX + hw + 2, y1: camY + hh + 2 });
 
-  // Embers on the ground glow from below.
+  // Embers on the ground glow from below; Moon Pools glow cool and still, with a rim.
   if (w.patches.length) {
     c.globalCompositeOperation = "lighter";
+    let pools = false;
     for (const p of w.patches) {
       if (!inView(p.x, p.y, p.r)) continue;
-      c.globalAlpha = Math.min(1, p.life * 1.5) * (0.75 + Math.sin(w.t * 12 + p.x) * 0.15);
-      glowAt(c, EMBER, p.x, p.y, p.r * 1.25);
+      pools ||= !!p.pl;
+      const flick = p.pl ? 0.6 + Math.sin(w.t * 2 + p.x) * 0.06 : 0.75 + Math.sin(w.t * 12 + p.x) * 0.15;
+      c.globalAlpha = Math.min(1, p.life * 1.5) * flick;
+      glowAt(c, p.pl ? POOL : EMBER, p.x, p.y, p.r * 1.25);
     }
     c.globalAlpha = 1;
     c.globalCompositeOperation = "source-over";
+    if (pools) for (const p of w.patches) if (p.pl && inView(p.x, p.y, p.r)) poolRim(c, w, p.x, p.y, p.r, p.life);
   }
 
   drawArena(c, w, k, inView);
@@ -374,6 +379,7 @@ export function draw(c: CanvasRenderingContext2D, w: World, S: Screen, stick: St
       c.stroke();
     }
   }
+  drawSeals(c, w);
 
   // Darkness with a hole of lantern light: one cached picture and four flat strips.
   // Drawn on whole device pixels: a picture edge and a strip edge that share a fractional
@@ -390,6 +396,7 @@ export function draw(c: CanvasRenderingContext2D, w: World, S: Screen, stick: St
 
   // Everything that glows sits above the dark.
   world();
+  propBeacons(c, w, inView);
   const eyeR2 = (lightW * 0.8) ** 2;
   for (const e of w.enemies) {
     if (!inView(e.x, e.y, 4)) continue;
@@ -442,8 +449,13 @@ export function draw(c: CanvasRenderingContext2D, w: World, S: Screen, stick: St
     const tw = 1 + Math.sin(w.t * 5 + i * 0.7) * 0.12;
     c.drawImage(sp, gm.x - r * tw, gm.y - r, r * 2 * tw, r * 2);
   }
+  drawProps(c, w, k, inView);
   for (const it of w.items) {
     if (!inView(it.x, it.y, 16)) continue;
+    if (it.k === "coin") {
+      drawCoin(c, w, it);
+      continue;
+    }
     const b = Math.sin(w.t * 4 + it.x) * 2;
     const H = it.k === "chest" ? (it.big ? 22 : 16) : it.k === "bomb" ? 15 : 13;
     c.globalCompositeOperation = "lighter";
@@ -507,6 +519,9 @@ export function draw(c: CanvasRenderingContext2D, w: World, S: Screen, stick: St
     }
   }
 
+  drawBeams(c, w);
+  drawZaps(c, w);
+
   // Rings
   for (const r of w.rings) {
     if (r.r <= 0) continue;
@@ -560,6 +575,7 @@ export function draw(c: CanvasRenderingContext2D, w: World, S: Screen, stick: St
 
   hud(c, w, S, stick);
   omenHud(c, w, S);
+  propArrows(c, w, S);
   bossHud(c, w, S);
 }
 
