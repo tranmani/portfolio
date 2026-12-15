@@ -1,0 +1,212 @@
+# Lantern Night vs Survivor.io: gaps and plan
+
+Written 2026-12-15. This is a plan only. No code from it has been written yet.
+
+## 0. Scope and ground rules
+
+- **Goal:** list what Survivor.io (Habby, 2022 to now) has that Lantern Night lacks. For each gap, decide whether to adopt it, adapt it, or skip it. Then give a build order.
+- **Originality rule:** Lantern Night stays its own game. Borrow genre mechanics only: boss arenas, chest roulettes, chapters and so on. Never copy Survivor.io's names, characters, weapons, art, maps or text. Every new item keeps the lantern-and-night theme.
+- **Platform limits:** Lantern Night is a free browser game on a static Astro site. It has no accounts, no ads, no energy and no purchases, and that stays true. Anything that needs a game server, real money or forced daily logins is out of scope.
+- **How sure the Survivor.io facts are:** most of them come from fan guides, the fan wiki and store pages (listed in section 7). Many guides date from 2022 to 2023, and the game changes often. Facts marked *(genre knowledge)* come from general familiarity with the game, not from a source. Check them in the game before you copy any exact number.
+
+## 1. Lantern Night today (from the code)
+
+| Area | What exists |
+|---|---|
+| Run | 15 minutes (`DAWN`). Bosses at 5:00 and 10:00, then a final boss at 15:00. You win by killing the final boss, and the run then goes on into overtime. |
+| Modes | Survival (`dusk`), Daily (shared seed, no workshop upgrades), Endless (starts at minute 2) |
+| Build | 5 weapon slots (8 weapons, max level 8) and 5 charm slots (10 charms, max level 5, Echo Shell max 2). A max-level weapon plus its paired charm evolves. Evolved weapons get 10 limit-break ranks. |
+| Bonds | 8 weapon pairs. Each pair wakes at level 4 on both weapons and doubles when both are evolved. |
+| Relics | 10. After each boss you pick one of three. |
+| Heroes | 5 keepers. Each has a starting weapon and a flat perk. There are no active skills. |
+| Enemies | 7 normal enemy types, elite versions (8x HP, drop a chest), and 4 omen affixes (Swift, Warded, Brood, Leech). |
+| Bosses | 3 bosses, each with 1 or 2 patterns: summoning wisps, a bullet ring, and a dash. There are no warnings, no phases and no arena. |
+| Events | Bat swarm, Surrounded ring, Wisp swarm, Treasure moth, Ember rain (warning circles), Elite pack, and lantern shrines that give boons |
+| Pickups | XP gems (capped at 320 and merged above that), hearts, magnets, chests |
+| Map | One endless dark field, lit only by a light radius. It has no obstacles, no props and no edges. |
+| Meta | Gold ("embers") buys 8 permanent workshop upgrades. There are 10 difficulty levels (moons), 16 achievements, a codex, and best time. |
+| Other | 1 free revive (second wind), 3 rerolls, world and device leaderboards, saves mid-run |
+
+**File-size warning:** `sim.ts` is 991 lines, so it is at the 1000-line limit. `main.ts` is 805 lines and `content.ts` is 589. Section 6, phase 0 splits them before any feature lands.
+
+## 2. Survivor.io in one page
+
+- **Core run:** you move with a joystick and attacks fire on their own. Enemies drop XP, and each level-up offers a choice of 3 skills. You hold up to 6 weapon skills and 6 passive "supply" skills, each with 5 stars. A 5-star weapon plus its paired supply evolves. Some later evolutions merge two skills into one *(genre knowledge)*.
+- **Runs are chapters:** each chapter has its own map and enemy set and lasts roughly 6 to 15 minutes. Elites and bosses come at fixed times. Survivor.io has 360+ chapters, each with a harder challenge version.
+- **Bosses:** a boss fight closes a wall around the arena. After the kill, the walls turn into loot or energy. Bosses telegraph attacks with red warning lines.
+- **Elite and boss chests:** a chest spins a roulette that grants 1 to 5 upgrades. Map pickups include meat (healing), bombs (clear the screen) and magnets (pull all drops on screen).
+- **Gear:** 6 equipment slots. The weapon slot sets your basic attack. Pieces have rarities, merge into higher rarities, and unlock extra effects at higher rarity.
+- **Other progression:** a talent tree (about 200 nodes), pets (one deployed plus two assists), tech parts (6 per character, each buffs one skill), collectibles with set bonuses, and characters ("survivors") with exclusive skills and awakenings.
+- **Modes and events:**
+  - Trials and the Mega Challenge: harder reruns of chapters.
+  - Ender's Echo: an invincible boss. You deal as much damage as you can in 3 minutes, twice a day, ranked in Novice, Elite and Ace tiers. Seasons run 28 days with a rotating boss.
+  - Operation Retreat, a seasonal rotation mode.
+  - Survivor Showdown: real-time PvP.
+  - Clan features.
+- **Retention and money:**
+  - Energy: 5 per run, 30 max.
+  - Patrol: idle rewards that build up for up to 24 hours. Quick Patrol costs energy.
+  - Daily and weekly missions with point chests.
+  - A season pass: free and paid tracks, about $19.99.
+  - A gacha for gear, a piggy bank, rewarded ads for revives, rerolls and keys.
+
+## 3. Gap list
+
+Verdicts:
+- **Adopt:** worth doing as it is.
+- **Adapt:** worth doing, changed to fit this game.
+- **Skip:** wrong for a free, ad-free browser game.
+
+Priorities: P1 adds the most to feel and play, P3 adds the least.
+
+### 3a. Inside the run
+
+| # | Gap | Survivor.io | Lantern Night | Verdict | Priority |
+|---|---|---|---|---|---|
+| R1 | Boss arena | Walls close around the fight. Afterwards they turn into loot. | The boss chases you in an open field. You can kite it forever. | **Adapt:** a ring of lantern posts appears around the keeper. Touching the ring hurts. After the kill, the posts burst into XP. | P1 |
+| R2 | Boss warnings and phases | Red warning lines before dashes. Each boss has its own patterns. | A dash with no warning, a fixed ring, summons. No HP phases. | **Adopt:** warning lines and circles before every hit, a new pattern at 50% HP, and 3 or 4 patterns per boss. | P1 |
+| R3 | Chest roulette | A spin reveals 1, 3 or 5 upgrades. It is a big moment. | A chest grants its reward at once, with only a toast. | **Adapt:** a short reveal panel. Common chests give 1 upgrade, elite chests 1 to 3, boss chests 3 to 5. Luck raises the odds. It must be skippable, and it is seeded so the Daily stays fair. | P1 |
+| R4 | Bomb pickup | The bomb clears the screen. | Missing. Only hearts and magnets exist. | **Adopt:** a "Flash Powder" pickup. It kills normal enemies on screen and deals a fixed hit to elites and bosses. Rare drop. | P1 |
+| R5 | Props you can break | Supply crates on the map hold pickups. | Missing. The field is empty. | **Adapt:** paper lanterns and shrine urns spawn near the edge of the light. Breaking one gives a heart, magnet, bomb or gold. | P2 |
+| R6 | Gold during the run | Coins drop in the run. | Gold comes only from the score at the end. | **Adapt:** a few ember coins drop from elites and props, are shown in the HUD and are added to the run's gold. Keep the score formula. | P2 |
+| R7 | More enemy formations | Lines of enemies marching across, rings closing in, mobs that pick a lane | Bat swarm, Surrounded ring, Wisp swarm, ember rain | **Adopt:** 3 new formations: a wall that sweeps across the screen, a spiral, and a closing square with one gap. Mix them into the `nightEvent` rotation. | P2 |
+| R8 | Weapon and passive count | About 15+ weapon skills, 6+6 slots | 8 weapons, 10 charms, 5+5 slots | **Adapt:** add 4 weapons (12 in total), each with a charm pairing and 2 bonds. Keep 5+5 slots: picking is the point. | P2 |
+| R9 | Fusion of two evolutions | Some evolutions merge two skills | Bonds give pair effects, but there is no fusion | **Adapt:** a "Constellation". When a bond's two weapons are both evolved, the next boss chest offers to fuse them into one stronger weapon, which frees a slot. Optional, at most 1 per run. | P3 |
+| R10 | Banish and skip at level-up | Rerolls come from ads or gems | 3 rerolls; no banish or skip | **Adopt:** 2 banishes per run (removes an option from the pool for the rest of the run), and a skip that gives a small heal. Workshop ranks can add more. | P2 |
+| R11 | Boss and event warnings | Boss incoming banners and a countdown | A toast, plus "final boss in N min" | **Adopt:** a 5-second boss countdown banner, and an edge marker pointing at elites and treasure moths when they are off screen. | P1 |
+
+### 3b. Stages and modes
+
+| # | Gap | Survivor.io | Lantern Night | Verdict | Priority |
+|---|---|---|---|---|---|
+| M1 | Chapter campaign | Hundreds of chapters, each with its own map, enemy mix and bosses | One map; difficulty is the 10 moons | **Adapt:** 6 "Nights", each with its own floor art, light colour, map type, enemy mix, 3 bosses and one rule. Example rule: fog shrinks the light radius. Winning a Night unlocks the next. The moons stay as difficulty inside each Night. | P1 |
+| M2 | Map shapes | Open maps, plus narrow corridor and vertical maps | One endless open field | **Adapt:** besides open, 2 shapes: a "Bridge" corridor (wide, endless along one axis) and a "Courtyard" (a large box with pillars that block movement). Each Night uses one shape. | P2 |
+| M3 | Milestone rewards | Chests at 5, 10 and 15 minutes in each chapter | Gold from score only | **Adapt:** first-time milestone gold at 5, 10 and 15 minutes per Night per moon, shown as three lanterns on the Night card. | P2 |
+| M4 | Boss damage race | Ender's Echo: an invincible boss, a 3-minute limit, a leaderboard | Missing | **Adopt:** a "Long Shadow" mode. 3 minutes against one invincible boss with a fixed build draft, scored on damage. One more ranked board: the existing leaderboard code already handles several modes. | P2 |
+| M5 | Rotating challenges | Trials, Mega Challenge, seasonal rotation | The Daily uses a shared seed with fixed rules | **Adapt:** a weekly challenge: a seeded mix of 2 or 3 rules (only one weapon type, double elites, no healing...) on its own weekly board. | P3 |
+| M6 | PvP and clans | Real-time Showdown, clans | None | **Skip:** these need a game server and accounts. | n/a |
+
+### 3c. Progression between runs
+
+| # | Gap | Survivor.io | Lantern Night | Verdict | Priority |
+|---|---|---|---|---|---|
+| P1 | Gear loadout | 6 slots, rarities, merging, a weapon slot that sets the basic attack | Only 8 flat workshop ranks | **Adapt:** "Trinkets": 3 slots chosen before a run. About 12 trinkets with small rules, for example "+1 projectile on your starting weapon" or "magnets also heal". You unlock them with achievements and Night clears, not drops or gacha. Ranks cost gold. The Daily ignores them, like the workshop. | P2 |
+| P2 | Hero skills | Each survivor has an exclusive skill and an awakening | Keepers differ only by starting weapon and a perk | **Adopt:** one active "Lantern skill" per keeper, on a cooldown, with an on-screen button and the Space key. Examples: Wren flares the light radius, Oren dashes, Bram makes a short shield. Leveled by keeper wins. | P1 |
+| P3 | Companion | Pets fight beside you and assists add stats | None | **Adapt:** one companion moth, chosen in the menu. Few of them (3 or 4), each with one behaviour: picks up gems, pulses slow, blocks a shot. They unlock through achievements. | P3 |
+| P4 | Talent tree | About 200 nodes | 8 workshop upgrades, 31 ranks in total | **Adapt:** add 6 to 8 workshop rows, each a choice of two at rank 3 (a small fork), so the gold sink lasts longer. | P3 |
+| P5 | Missions | Daily and weekly missions with point chests | 16 one-time achievements | **Adapt:** 3 daily tasks plus 1 weekly task, stored only on this device, that pay gold. Missing a day costs nothing and nothing nags you. | P3 |
+| P6 | Collectibles, tech parts | Set bonuses, skill-specific parts | Codex only | **Skip:** they would add system weight on top of trinkets for little play value. A codex completion bonus (for example +1 reroll) is enough. | P3 |
+| P7 | Energy, patrol, pass, gacha, ads, piggy bank | The main way Survivor.io makes money | None, and promised none on the page | **Skip:** they break the "No energy, no timers, no ads" promise in `catalog.ts`. | n/a |
+
+### 3d. Feel and presentation
+
+| # | Gap | Verdict | Priority |
+|---|---|---|---|
+| F1 | Bigger evolution moment: Survivor.io has a full-screen evolve reveal | **Adopt:** a short slow-down, the weapon icon morphing, and a sound | P2 |
+| F2 | A boss intro card with name and title | **Adopt:** a 1-second banner shown with R11 | P1 |
+| F3 | Kill counter and gold counter in the HUD | **Adopt:** show both near the timer | P2 |
+| F4 | Haptics on phones | **Adopt:** `navigator.vibrate` on hurt, a boss kill and an evolve, with a setting to turn it off | P3 |
+
+## 4. What not to borrow, and why
+
+- Energy, idle patrol, gacha gear, a paid pass and ad revives. The game page promises "No energy, no timers, no ads", and the portfolio relies on that promise.
+- A "power wall" where gear decides success. The workshop, trinkets and companions must stay small enough that skill and the build matter more. Target: a maxed meta adds no more than about +40% effective power.
+- Hundreds of chapters. Six hand-made Nights beat sixty reskins.
+- Real-time PvP and clans: no server, no accounts.
+
+## 5. Order of work
+
+Each phase is one shippable commit or a small group of commits. Each one passes the gates in section 6 and gets its own Codex review (at most 5 rounds).
+
+| Phase | Contents | Why this order |
+|---|---|---|
+| 0 | File split (see 6.1). No behaviour change. | `sim.ts` is at the 1000-line limit. |
+| 1 | R2 boss warnings and phases, R1 boss arena, R11 and F2 banners, R4 bomb | Fixes the weakest part of play today: bosses you can just kite. |
+| 2 | R3 chest reveal, R10 banish and skip, F1 evolution moment, F3 HUD counters | Makes the build moments feel big. |
+| 3 | P2 keeper Lantern skills | Gives the heroes their own identity. Needs the HUD button pattern. |
+| 4 | M1 Nights (first 3 Nights), M2 Bridge and Courtyard shapes, M3 milestones, R7 formations | The big content step. Use the new boss patterns from phase 1. |
+| 5 | R8 four new weapons plus bonds, R5 props, R6 run gold | More build variety for the new Nights. |
+| 6 | M4 Long Shadow mode | Small scope, and it reuses the leaderboard. |
+| 7 | P1 trinkets, P4 workshop forks, P5 tasks | Meta depth after the content exists. |
+| 8 | Nights 4 to 6, R9 constellations, M5 weekly, P3 companions, F4 haptics | Polish and longer-term content. |
+
+## 6. How to build it
+
+### 6.1 Phase 0: split before adding
+
+- `sim.ts` (991): move boss logic (`bossAct`, `orb`, the new patterns) to `bosses.ts`, shots and rings to `shots.ts`, and pickups (`dropGem`, items, magnet, bomb) to `pickups.ts`. Keep `sim.ts` for the world shape, the step loop and hits.
+- `main.ts` (805): move the panels (workshop, achievements, moons, relic, pause) to `panels.ts`, and the end-of-run and rewards code to `results.ts`.
+- `content.ts` (589): move enemies, scaling and moons to `enemies.ts`. New Night data goes to `nights.ts`.
+- Check: the existing 171 tests pass unchanged, and a seeded replay matches. Add a test that runs 60 s of a fixed seed and compares the world hash before and after the split.
+
+### 6.2 Data first
+
+All new content goes in data tables, the same way `WEAPONS`, `BONDS` and `RELICS` work now. That way the synergies guide (`synergies.ts`) and the codex can list it without new UI code.
+
+- `BOSSES`: `{ kind, name, title, patterns: PatternId[], phase2: PatternId[], arenaR }`
+- `PATTERNS`: dash with a warning line, ring, spiral, slam with a warning circle, summon, beam sweep. Each one has `tele` (warning seconds), `cd` and a damage factor.
+- `NIGHTS`: `{ id, name, floor, light, shape: "open" | "bridge" | "court", mix: [EnemyKind, weight][], bosses: [k, k, k], rule?: RuleId }`
+- `TRINKETS`, `SKILLS` (keeper Lantern skills), `TASKS`
+
+### 6.3 Determinism and the Daily
+
+- Every new random roll (chest reveal count, prop drops, formation choice) uses the world's seeded `Rand`, so a Daily seed plays the same for everyone.
+- The Daily keeps ignoring meta power (workshop, trinkets, companion). It may pick a Night by seed.
+- Bump the daily rules version (`NEW_RULES_DAY` / `gen`) on the day phase 1 ships, so older saved daily runs keep the rules they started with.
+
+### 6.4 Saves
+
+- New world fields need defaults in the resume path (`main.ts` load, about line 160). Old saves must load. Add a test that loads a saved world from today's build.
+- New meta fields (`trinkets`, `nights`, `tasks`, `skillXp`) are read with type guards, the way `embers` and `shop` are now.
+
+### 6.5 Leaderboards
+
+- Survival boards: rank per Night, or keep one board for Night 1 only. Recommendation: one board per Night, behind tabs (the boards panel already has mode tabs).
+- Long Shadow: a new ranked mode id `shadow`, with the score being damage.
+- Weekly challenge: mode id `weekly`, keyed by ISO week the way the daily is keyed by day.
+
+### 6.6 Art and sound
+
+- New sprites (bosses, trinkets, props, floors) follow the game-art skill: Codex `image_gen` masters plus local finishing, with the same palette as the current `art.ts` assets.
+- New sounds use the existing `tone`, `chime` and `noise` in `core/audio`.
+
+### 6.7 Gates for every phase (on VM100)
+
+```
+npx tsc --noEmit
+npx tsc --noEmit --noUnusedLocals        # baseline 6, must not grow
+OFFLOAD_LOCAL=1 npx vitest run
+npx astro check
+OFFLOAD_LOCAL=1 npm run build
+node scripts/a11y.mjs
+```
+
+Also:
+- A Playwright pass at 390 px and 1280 px, plus the OnePlus (`adb -s d26b34d2`) for touch and the performance of the boss arena with 300 enemies.
+- Keep 60 fps on the OnePlus during a boss with an elite pack.
+
+### 6.8 Balance checks
+
+- Extend the existing bot and balance harness (`tests/lantern-bot.ts`, `tests/lantern-balance.ts`): a bot that walks in circles must still die on moon 0 before 15:00 with no upgrades, and a scripted good build must win moon 0.
+- Track win time and deaths per boss in a local debug overlay while tuning.
+
+## 7. Sources
+
+- Google Play listing: https://play.google.com/store/apps/details?id=com.dxx.firenow
+- App Store listing: https://apps.apple.com/us/app/survivor-io/id1528941310
+- Fan wiki, chapters: https://survivorio.fandom.com/wiki/Chapters
+- Fan wiki, Ender's Echo: https://survivorio.fandom.com/wiki/Ender's_Echo
+- AppGamer, Ender's Echo: https://www.appgamer.com/survivorio/enders-echo
+- AppGamer, Trials: https://www.appgamer.com/survivorio/trials
+- AppGamer, evolution skills: https://www.appgamer.com/survivorio/evolution-skills
+- BlueStacks, skills evolution guide: https://www.bluestacks.com/blog/game-guides/survivor-io/sio-skills-evolution-guide-en.html
+- Pocket Gamer, guide: https://www.pocketgamer.com/survivor-io/guide/
+- Pocket Gamer, Mega Challenge: https://www.pocketgamer.com/survivor-io/mega-challenge-guide/
+- MrGuider, skills guide (July 2026): https://www.mrguider.org/articles/survivor-io-skills-guide/
+- mturbogamer, pets guide: https://mturbogamer.com/2026/07/survivor-io-pet-tier-list/
+- mturbogamer, Operation Retreat: https://mturbogamer.com/2026/08/survivor-io-op-retreat-guide/
+- One Chilled Gamer, beginner guide: https://onechilledgamer.com/survivor-io-guide-and-tips-for-beginners/
+- Gamigion, game breakdown: https://www.gamigion.com/survivor-io-by-habby-game-breakdown/
+- Gamigion, monetization: https://www.gamigion.com/survivor-io-the-progressive-monetization-masterclass/
+- Fan wiki, Survivor Pass: https://survivorio.fandom.com/wiki/Survivor_Pass
+- garrytools, survivor pages: https://garrytools.com/guide/survivors/tsukuyomi
