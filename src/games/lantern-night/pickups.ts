@@ -7,6 +7,8 @@ import { aliveV } from "./grid";
 import { K, R, statsOf, withRng, type Prize, type World } from "./world";
 import { flashPowder } from "./combat";
 import { stepCoins } from "./props";
+import { BEAD, CHART, LODESTONE, MAP, tv } from "./trinkets";
+import { forkXp } from "./workshop";
 
 /** What the night drops and the keeper picks up: XP, hearts, magnets, chests, coins and boss relics. */
 
@@ -66,7 +68,9 @@ export function openChest(w: World, big: boolean): void {
       return;
     }
   }
-  const n = g4 ? chestSize(big, luck) - prizes.length : big ? 3 : R.chance(0.15 * luck) ? 3 : 1;
+  // Star Chart: a chance of one more prize (generation 4 on, where chests hold several).
+  const extra = g4 && tv(w.shop, "chart", CHART) > 0 && R.chance(tv(w.shop, "chart", CHART)) ? 1 : 0;
+  const n = g4 ? chestSize(big, luck) - prizes.length + extra : big ? 3 : R.chance(0.15 * luck) ? 3 : 1;
   const names: string[] = [];
   // Long Shadow has no XP or coins, so a chest never spends a slot on Moth Lure past rank 1.
   const skip = w.mode === "shadow" ? ["moth"] : [];
@@ -162,7 +166,7 @@ export function stepPickups(w: World, dt: number): void {
   }
   if (got) {
     compact(w.gems, aliveV);
-    w.xp += got * K.st.luck * xpBoost(w);
+    w.xp += got * K.st.luck * xpBoost(w) * forkXp(w.shop) * (1 + tv(w.shop, "map", MAP));
     w.gold += got;
     while (w.xp >= xpNeed(w.level)) {
       w.xp -= xpNeed(w.level);
@@ -178,11 +182,17 @@ export function stepPickups(w: World, dt: number): void {
     const d2 = (it.x - w.x) ** 2 + (it.y - w.y) ** 2;
     if (d2 > 22 * 22) continue;
     if (it.k === "heart") {
-      w.hp = Math.min(K.st.maxHp, w.hp + 30);
+      w.hp = Math.min(K.st.maxHp, w.hp + 30 + tv(w.shop, "bead", BEAD));
       w.ev.push({ t: "heart" });
     } else if (it.k === "magnet") {
       for (const g of w.gems) g.pull = true;
       for (const c of w.items) if (c.k === "coin") c.pull = true;
+      // Lodestone: a magnet also heals.
+      const heal = tv(w.shop, "lodestone", LODESTONE);
+      if (heal > 0) {
+        w.hp = Math.min(K.st.maxHp, w.hp + heal);
+        w.ev.push({ t: "heart" });
+      }
       w.ev.push({ t: "event", text: "Magnet: all XP collected" });
     } else if (it.k === "bomb") flashPowder(w);
     else openChest(w, it.big);

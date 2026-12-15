@@ -1,4 +1,4 @@
-import { DAWN, offers, type KeeperId, type Offer, lv } from "../src/games/lantern-night/content";
+import { DAWN, offers, type KeeperId, type Levels, type Offer, lv } from "../src/games/lantern-night/content";
 import { newWorld, statsOf, step, takeRelic, withRng, type World } from "../src/games/lantern-night/sim";
 import { skillReady } from "../src/games/lantern-night/skills";
 import { newShadow } from "../src/games/lantern-night/shadow";
@@ -174,8 +174,8 @@ export function useSkill(w: World): void {
   if (crowd || low || boss || loot) w.sk.want = true;
 }
 
-export function playNight(keeper: KeeperId, moon: number, seed: number, minutes = 15, mode: "dusk" | "endless" = "dusk", gen = 2, skillLv = 1, night = 1): NightResult {
-  const w = newWorld(mode, keeper, moon, seed, {}, gen, skillLv, night);
+export function playNight(keeper: KeeperId, moon: number, seed: number, minutes = 15, mode: "dusk" | "endless" = "dusk", gen = 2, skillLv = 1, night = 1, shop: Levels = {}): NightResult {
+  const w = newWorld(mode, keeper, moon, seed, shop, gen, skillLv, night);
   w.viewR = 420;
   // Same fixed step as the browser loop.
   const dt = 1 / 60;
@@ -202,8 +202,8 @@ export function playNight(keeper: KeeperId, moon: number, seed: number, minutes 
 }
 
 /** A Long Shadow played by the same bot: the damage it deals, and whether it lasted the three minutes. */
-export function playShadow(keeper: KeeperId, seed: number, gen = 7, skillLv = 1): { dmg: number; over: boolean; t: number; awake: number; level: number } {
-  const w = newShadow(keeper, seed, {}, gen, skillLv);
+export function playShadow(keeper: KeeperId, seed: number, gen = 7, skillLv = 1, shop: Levels = {}): { dmg: number; over: boolean; t: number; awake: number; level: number } {
+  const w = newShadow(keeper, seed, shop, gen, skillLv);
   // The game fixes a race's reach, so the bot plays at the same one.
   w.viewR = RACE_VIEW;
   w.view = raceView();

@@ -1,7 +1,7 @@
 import { artImg } from "../core/canvas";
 import { url } from "./art";
-import { skillCd, skillOf, type SkillDef } from "./skill-data";
-import { skillReady } from "./skills";
+import { skillOf, type SkillDef } from "./skill-data";
+import { runSkillCd, skillReady } from "./skills";
 import type { World } from "./world";
 
 /**
@@ -137,7 +137,7 @@ export function skillButton(after: Element, press: () => void): SkillButton {
       }
       const s = w.sk;
       const ready = skillReady(w);
-      const full = skillCd(d, s.lv);
+      const full = runSkillCd(w, d);
       const p = ready ? 0 : Math.round(Math.min(1, s.cd / full) * 200) / 200;
       if (p !== lastP) {
         lastP = p;

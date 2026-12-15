@@ -1,16 +1,18 @@
 import { artImg, shortNum } from "../core/canvas";
-import { chime } from "../core/audio";
-import { showPanel, toast, h, type Action, type Mode, type Shell } from "../core/ui";
-import { KEEPERS, WEAPONS, CHARMS, ENEMIES, FEATS, MOONS, moonMods, MAX_MOON, lv, weaponById, WORKS, workCost, type KeeperId, type EnemyKind } from "./content";
+import { showPanel, h, type Action, type Mode, type Shell } from "../core/ui";
+import { KEEPERS, WEAPONS, CHARMS, ENEMIES, FEATS, MOONS, moonMods, MAX_MOON, lv, weaponById, type KeeperId, type EnemyKind } from "./content";
 import { BONDS, bondPower, relicById } from "./bonds";
-import { keeperArt, loadNightArt, url as artUrl } from "./art";
+import { gearIcon, keeperArt, loadNightArt, url as artUrl } from "./art";
 import { NIGHTS, bossWhen, toughText, finalBoss, mileKey, mileList, nightArt, nightMode, nightOfMode, nightsOpen } from "./nights";
 import { runScore } from "./score";
 import { BOSSES, PATTERNS, type PatternId } from "./bosses";
 import type { World } from "./world";
-import { storeMeta, type Meta } from "./meta";
-import { SHADOW_GOLD_PER, SHADOW_MOON } from "./shadow";
-import { SKILL_MAX, skillCd, skillLevel, skillOf, winsToNext } from "./skill-data";
+import type { Meta } from "./meta";
+import { SHADOW_MOON } from "./shadow";
+import { SKILL_MAX, skillLevel, skillOf, winsToNext } from "./skill-data";
+import { runSkillCd } from "./skills";
+import { wornLine } from "./loadout";
+import { trinketPanel } from "./trinket-menu";
 
 /**
  * The panels around a run: choosing a hero and difficulty, the workshop, the
@@ -71,6 +73,8 @@ export function keeperPanel(sh: Shell, meta: Meta, m: Mode, begin: Begin, back: 
       onClick: () => (m.id === "shadow" ? begin(m, k.id, SHADOW_MOON) : meta.moon > 0 ? moonPanel(sh, meta, m, k.id, begin, back) : begin(m, k.id, 0)),
     };
   });
+  // Trinkets can be changed on the way into a run; the Daily leaves them at home.
+  if (m.id !== "daily") actions.push({ label: "Trinkets", sub: wornLine(meta), icon: gearIcon("t-thimble"), onClick: () => trinketPanel(sh, meta, () => keeperPanel(sh, meta, m, begin, back), undefined, m.id === "shadow") });
   actions.push({ label: "Back", onClick: back });
   showPanel(sh, { kicker: m.label, title: "Choose your hero", actions });
 }
@@ -104,40 +108,6 @@ function moonPanel(sh: Shell, meta: Meta, m: Mode, keeper: KeeperId, begin: Begi
     body: [h("p", { class: "gx-blurb" }, "Win on your highest difficulty to unlock the next one.")],
     actions,
   });
-}
-
-/** keep: after a purchase, the bought upgrade stays focused and the list keeps its scroll. */
-export function workshopPanel(sh: Shell, meta: Meta, back: () => void, keep?: { idx: number; scroll: number }): void {
-  const actions: Action[] = WORKS.map((wk, idx) => {
-    const rank = meta.shop[wk.id] ?? 0;
-    const maxed = rank >= wk.max;
-    const cost = workCost(rank);
-    return {
-      label: `${wk.name} ${rank}/${wk.max}`,
-      sub: maxed ? `${wk.text}. Done.` : `${wk.text}. Next rank: ${cost} gold`,
-      icon: artUrl(wk.icon),
-      onClick: () => {
-        if (maxed) return toast(sh, "Max rank", 1400);
-        if (meta.embers < cost) return toast(sh, `Need ${cost - meta.embers} more gold`, 1600);
-        meta.embers -= cost;
-        meta.shop[wk.id] = rank + 1;
-        storeMeta(meta);
-        chime(784, 3, 0.06);
-        workshopPanel(sh, meta, back, { idx, scroll: sh.panel.scrollTop });
-      },
-    };
-  });
-  actions.push({ label: "Back", primary: true, onClick: back });
-  showPanel(sh, {
-    kicker: `${meta.embers} gold`,
-    title: "Upgrades",
-    body: [h("p", { class: "gx-blurb" }, `Every run pays 1 gold per 200 score, plus the coins you pick up. Long Shadow pays 1 gold per ${SHADOW_GOLD_PER} damage. Upgrades are permanent. The Daily run ignores them so the leaderboard stays fair.`)],
-    actions,
-  });
-  if (keep) {
-    sh.panel.scrollTop = keep.scroll;
-    sh.panel.querySelectorAll<HTMLButtonElement>(".gx-act")[keep.idx]?.focus({ preventScroll: true });
-  }
 }
 
 /** A boss's title and its attacks, so a player can learn the fight between runs. */
@@ -205,7 +175,7 @@ export function featsPanel(sh: Shell, meta: Meta, back: () => void): void {
 export function buildPanel(sh: Shell, ww: World, back: () => void): void {
   const sk = ww.sk ? skillOf(ww.keeper) : null;
   const items = [
-    ...(sk && ww.sk ? [h("li", { class: "ln-done" }, h("b", null, `Skill: ${sk.name} ${ww.sk.lv}`), ` ${sk.text(ww.sk.lv)} Ready every ${Math.round(skillCd(sk, ww.sk.lv))}s; press Space or the round button.`)] : []),
+    ...(sk && ww.sk ? [h("li", { class: "ln-done" }, h("b", null, `Skill: ${sk.name} ${ww.sk.lv}`), ` ${sk.text(ww.sk.lv)} Ready every ${Math.round(runSkillCd(ww, sk))}s; press Space or the round button.`)] : []),
     ...WEAPONS.filter((x) => lv(ww.weapons, x.id)).map((x) =>
       h("li", null, h("b", null, `${ww.awake.includes(x.id) ? x.awake : x.name} ${lv(ww.weapons, x.id)}`), ` ${x.text} Evolves with ${CHARMS.find((c) => c.id === x.charm)?.name}.${lv(ww.limit, x.id) ? ` Limit +${lv(ww.limit, x.id)}.` : ""}`),
     ),
@@ -222,5 +192,15 @@ export function buildPanel(sh: Shell, ww: World, back: () => void): void {
     title: "Inventory",
     body: [h("ul", { class: "ln-list" }, ...items)],
     actions: [{ label: "Back", primary: true, onClick: back }],
+  });
+}
+
+/** Shown when another tab took over this run (run-tabs.ts): it is scored there, not here. */
+export function otherTabPanel(sh: Shell, toMenu: () => void): void {
+  showPanel(sh, {
+    kicker: "Lantern Night",
+    title: "Playing in another tab",
+    body: [h("p", { class: "gx-blurb" }, "This run went on in another tab or window and is scored there. It stops here, so it never counts twice.")],
+    actions: [{ label: "Menu", primary: true, onClick: toMenu }],
   });
 }

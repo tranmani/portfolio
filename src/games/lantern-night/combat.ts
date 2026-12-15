@@ -8,6 +8,7 @@ import { bossGone } from "./bosses";
 import { finalBoss } from "./nights";
 import { onGround } from "./shape";
 import { killCoins } from "./props";
+import { BELL, HOOK, LOCKET, LOCKET_AT, STUB, tv } from "./trinkets";
 
 /** Damage both ways: hits on shadows, kills and their drops, and hits on the keeper. */
 
@@ -57,9 +58,11 @@ export function kill(w: World, e: Enemy): void {
   else if (!e.boss && R.chance(0.004 * st.luck * moonMods(w.moon).heart)) w.items.push({ x: gx, y: gy, k: "heart", big: false });
   // A magnet only gathers XP, which Long Shadow does not have.
   else if (!e.boss && w.mode !== "shadow" && R.chance(0.0015 * st.luck)) w.items.push({ x: gx, y: gy, k: "magnet", big: false });
-  else if (!e.boss && w.gen >= 3 && R.chance(0.0008 * st.luck)) w.items.push({ x: gx, y: gy, k: "bomb", big: false });
+  else if (!e.boss && w.gen >= 3 && R.chance(0.0008 * st.luck * (1 + tv(w.shop, "hook", HOOK)))) w.items.push({ x: gx, y: gy, k: "bomb", big: false });
   // Generation 7: elites and bosses also drop ember coins.
   if (w.coins !== undefined && (e.elite || e.boss)) killCoins(w, gx, gy, e.elite, e.boss);
+  // Bell Charm: an elite's death rings back as health.
+  if (e.elite && tv(w.shop, "bell", BELL) > 0 && !w.dead) w.hp = Math.min(st.maxHp, w.hp + tv(w.shop, "bell", BELL));
   if (w.relics.includes("bloom") && w.kills % 8 === 0) w.hp = Math.min(K.st.maxHp, w.hp + 1);
   if (e.k === "splitter") {
     for (let i = 0; i < 2; i++) spawn(w, "wisp", e.x + (i ? 8 : -8), e.y);
@@ -94,7 +97,9 @@ export function hurt(w: World, amount: number, src: Enemy | null): void {
   if (w.inv > 0 || w.dead || (w.sk && w.sk.safe > 0)) return;
   const st = K.st;
   // Armor blocks at most 70% of a hit, so a stacked build still feels the late night.
-  const dmg = Math.max(1, amount * 0.3, amount - st.armor);
+  let dmg = Math.max(1, amount * 0.3, amount - st.armor);
+  // Iron Locket: a keeper low on health takes less from each hit.
+  if (w.hp < st.maxHp * LOCKET_AT) dmg *= 1 - tv(w.shop, "locket", LOCKET);
   w.hp -= dmg;
   w.inv = 0.45;
   w.hurtAt = w.t;
@@ -118,6 +123,14 @@ export function hurt(w: World, amount: number, src: Enemy | null): void {
       }
       w.shots = w.shots.filter((s) => s.k !== "orb");
       w.ev.push({ t: "wind" });
+    } else if (!w.stubUsed && tv(w.shop, "stub", STUB) > 0) {
+      // Candle Stub: once a run, the killing blow leaves some health instead.
+      w.stubUsed = true;
+      w.hp = st.maxHp * tv(w.shop, "stub", STUB);
+      w.inv = 2;
+      w.rings.push({ k: "wind", x: w.x, y: w.y, r: 0, max: 160, spd: 480, dmg: 0, knock: 0, hits: [], life: 1 });
+      w.ev.push({ t: "event", text: "Candle Stub: saved from the dark" });
+      w.ev.push({ t: "heart" });
     } else {
       w.hp = 0;
       w.dead = true;

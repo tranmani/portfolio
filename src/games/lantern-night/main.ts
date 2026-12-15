@@ -10,21 +10,27 @@ import { shell, boot, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, 
 import { KEEPERS, WEAPONS, CHARMS, ENEMIES, FEATS, MAX_MOON, lv, offers, offerFor, offerKey, offerName, offerText, type KeeperId, type Offer } from "./content";
 import { newWorld, step, takeRelic, withRng, snapshot, statsOf, type World, type RunMode } from "./sim";
 import { draw, kick, burst, clearFx, type Screen, type Stick } from "./draw";
-import { loadArt, loadNightArt, weaponIcon, awakeIcon, charmIcon, relicIcon, url as artUrl } from "./art";
+import { loadArt, loadNightArt, weaponIcon, awakeIcon, charmIcon, relicIcon, gearIcon, url as artUrl } from "./art";
 import { chestReveal, prizeText, reduced } from "./chest-reveal";
 import { RACE_VIEW, draftBanned, raceView, type Ev } from "./world";
 import { BONDS, RELICS, LIMIT_MAX, relicById } from "./bonds";
 import { BOONS, BOON_TIME } from "./omens";
 import { bossTitle } from "./bosses";
 import { synergyPanel } from "./synergies";
-import { loadMeta, storeMeta, unlockFeats, type Meta } from "./meta";
-import { keeperPanel, workshopPanel, codexPanel, featsPanel, buildPanel, nightPanel } from "./menus";
-import { NIGHTS, mileKey, milestones, nightArt, nightDef, nightMode, nightOfMode, nightsOpen, type MileGain } from "./nights";
+import { followOtherTabs, freshTasks, lanternText, lightLanterns, loadMeta, storeMeta, syncMeta, unlockFeats, type Meta } from "./meta";
+import { keeperPanel, codexPanel, featsPanel, buildPanel, nightPanel, otherTabPanel } from "./menus";
+import { NIGHTS, nightArt, nightDef, nightMode, nightOfMode, nightsOpen } from "./nights";
 import { skillButton } from "./skill-button";
 import { skillReady } from "./skills";
 import { SKILLS, skillLevel } from "./skill-data";
 import { SHADOW_BOSS, SHADOW_EVERY, SHADOW_PICKS, SHADOW_TIME, newShadow } from "./shadow";
-import { runGold, runScore } from "./score";
+import { goldParts, runScore } from "./score";
+import { runFacts, settle } from "./tasks";
+import { loadout } from "./loadout";
+import { workshopPanel } from "./workshop-menu";
+import { followRunTabs, newRunId, savedId } from "./run-tabs";
+import { trinketPanel, trinketsLine } from "./trinket-menu";
+import { tasksLine, tasksPanel } from "./tasks-menu";
 
 /**
  * Lantern Night: walk, and your lantern's weapons fight on their own. Every
@@ -51,6 +57,10 @@ interface Saved {
   offered?: Offer[];
   /** Chests opened but not yet shown (the one on screen first), so a reload still shows what they held. */
   reveals?: ChestEv[];
+  /** Which run this is, so a tab can tell its own run from another tab's. */
+  id?: string;
+  /** When it was written, so every save differs and another tab always hears of it. */
+  at?: number;
 }
 
 type ChestEv = Extract<Ev, { t: "chest" }>;
@@ -91,9 +101,12 @@ function dailyDraw(gen: number): { keeper: KeeperId; night: number } {
 }
 
 const meta: Meta = loadMeta();
+followOtherTabs(meta);
 let w: World | null = null;
 /** Set once a run is scored, so nothing saves or reopens it afterwards. */
 let ended = false;
+/** The live run's id; a save carrying it in another tab means that tab now plays this run. */
+let runId = "";
 let mode: Mode = info.modes[0]!;
 let live = false;
 let runDate = todayKey();
@@ -147,10 +160,13 @@ function begin(m: Mode, keeper: KeeperId, moon: number): void {
   const night = daily ? dailyDraw(gen).night : nightOfMode(m.id) || 1;
   const run: RunMode = nightOfMode(m.id) ? "dusk" : (m.id as RunMode);
   const skill = daily ? 1 : skillLevel(meta.dawns[keeper] ?? 0);
-  w = run === "shadow" ? newShadow(keeper, seed, meta.shop, gen, skill) : newWorld(run, keeper, moon, seed, daily ? {} : meta.shop, gen, skill, night);
+  // Workshop ranks, fork paths and worn trinkets travel as one table (loadout.ts).
+  const gear = loadout(meta);
+  w = run === "shadow" ? newShadow(keeper, seed, gear, gen, skill) : newWorld(run, keeper, moon, seed, daily ? {} : gear, gen, skill, night);
   if (night > 1) void loadNightArt(nightArt(night));
   clearFx();
   ended = false;
+  runId = newRunId();
   calm();
   fitView(w);
   start();
@@ -188,7 +204,7 @@ function start(): void {
 function persist(): void {
   if (!w || w.dead || ended) return;
   // Offers are saved only while their panel is up; a level not yet shown gets fresh choices on resume.
-  const s: Saved = { w: snapshot(w), date: runDate, offered: w.pending > 0 && offerShown ? offered : undefined };
+  const s: Saved = { w: snapshot(w), date: runDate, offered: w.pending > 0 && offerShown ? offered : undefined, id: runId, at: Date.now() };
   const queued = showing ? [showing, ...reveals] : reveals;
   if (queued.length) s.reveals = queued;
   save(SAVE, s);
@@ -212,6 +228,7 @@ function resume(s: Saved): void {
   // Saves from before firstHurt existed: the last hit is the best guess.
   if (s.w.firstHurt === undefined) w.firstHurt = s.w.hurtAt ?? -1;
   ended = false;
+  runId = savedId(s);
   introLater = null;
   calm();
   fitView(w);
@@ -233,6 +250,8 @@ function resume(s: Saved): void {
     offered = Array.isArray(s.offered) ? s.offered : [];
     levelPanel(false);
   } else start();
+  // Claims the run: another tab still showing it stops there (run-tabs.ts).
+  persist();
 }
 
 /** Forgets chest reveals and an evolution's held moment that belonged to another run. */
@@ -578,6 +597,7 @@ function dawn(): void {
   if (!w) return;
   live = false;
   keys.enabled = false;
+  syncMeta(meta);
   const openBefore = nightsOpen(meta.miles, meta.night1);
   meta.dawns[w.keeper] = (meta.dawns[w.keeper] ?? 0) + 1;
   let unlocked = false;
@@ -585,7 +605,7 @@ function dawn(): void {
     meta.moon = w.moon + 1;
     unlocked = true;
   }
-  const lit = lightLanterns(w);
+  const lit = lightLanterns(meta, w);
   const opened = nightsOpen(meta.miles, meta.night1) > openBefore ? NIGHTS[openBefore] : undefined;
   storeMeta(meta);
   checkFeats();
@@ -608,22 +628,6 @@ function dawn(): void {
   });
 }
 
-/**
- * Survival's milestone lanterns: gold the first time a run on a Night reaches
- * 5 minutes, 10 minutes and the win, at each difficulty. Called at the win and
- * again at the end; a lantern already lit pays nothing twice.
- */
-function lightLanterns(ww: World): MileGain[] {
-  if (ww.mode !== "dusk") return [];
-  const key = mileKey(ww.night ?? 1, ww.moon);
-  const r = milestones(meta.miles[key] ?? 0, ww.moon, ww.t, ww.dawn);
-  if (!r.got.length) return [];
-  meta.miles[key] = r.mask;
-  meta.embers += r.got.reduce((a, g) => a + g.embers, 0);
-  return r.got;
-}
-
-const lanternText = (got: MileGain[]) => got.map((g) => `${g.label} +${g.embers} gold`).join(", ");
 
 function finish(): void {
   if (!w || ended) return;
@@ -633,7 +637,10 @@ function finish(): void {
   keys.enabled = false;
   setLive(false);
   calm();
-  remove(SAVE);
+  syncMeta(meta);
+  // Another run (begun in another tab) may hold the slot now; only this run's own save is cleared.
+  const slot = load<Saved | null>(SAVE, null);
+  if (!slot?.id || slot.id === runId) remove(SAVE);
   for (const [k, n] of Object.entries(ww.codex)) meta.codex[k] = (meta.codex[k] ?? 0) + (n ?? 0);
   if (ww.mode === "shadow" && !meta.met.includes(SHADOW_BOSS)) meta.met.push(SHADOW_BOSS);
   // Endless starts its clock at 5:00 for difficulty; records and results use real time played.
@@ -643,10 +650,13 @@ function finish(): void {
   if (!shadow) meta.bestTime = Math.max(meta.bestTime, played);
   const score = runScore(ww);
   // Ember coins picked up in the night are paid on top of the score's gold (generation 7).
-  const coins = ww.coins ?? 0;
-  const embers = runGold(ww);
+  const { total: embers, coins, ledger } = goldParts(ww);
   meta.embers += embers;
-  const lit = lightLanterns(ww);
+  // Every run, of every mode, counts toward the tasks; a finished task pays at once.
+  freshTasks(meta);
+  const tasks = settle(meta.tasks, meta.week, runFacts(ww));
+  meta.embers += tasks.gold;
+  const lit = lightLanterns(meta, ww);
   checkFeats(true);
   storeMeta(meta);
   const keeper = KEEPERS.find((k) => k.id === ww.keeper)!;
@@ -656,7 +666,11 @@ function finish(): void {
   ];
   const t = Math.floor(played);
   const clock = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
-  const gold: [string, string] = ["Gold earned", `${embers}${coins ? `, ${coins} from coins` : ""} (total ${meta.embers})`];
+  // The leading figure is everything this run paid; the parts after it say where some of it came from.
+  const parts = [coins ? `${coins} from coins` : "", ledger ? `${ledger} from the Ledger` : "", tasks.gold ? `${tasks.gold} from tasks` : ""].filter(Boolean);
+  const list = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}` : parts.join("");
+  const gold: [string, string] = ["Gold earned", `${embers + tasks.gold}${list ? `, of which ${list}` : ""} (total ${meta.embers})`];
+  const done: [string, string][] = tasks.done.length ? [["Tasks done", tasks.done.map((d) => `${d.text} (+${d.gold})`).join(", ")]] : [];
   endRun(sh, {
     mode,
     modes: BOARD_MODES,
@@ -675,6 +689,7 @@ function finish(): void {
           ["Time", ww.over ? `${SHADOW_TIME / 60} min, the whole fight` : `${ww.dead ? "fell" : "left"} at ${clock}`],
           ["Picks", String(ww.level - 1 - ww.pending)],
           gold,
+          ...done,
           ["Build", build.join(", ")],
         ]
       : [
@@ -686,6 +701,7 @@ function finish(): void {
           ["Difficulty", String(ww.moon)],
           gold,
           ...(lit.length ? [["Lanterns lit", lanternText(lit)] as [string, string]] : []),
+          ...done,
           ["Build", build.join(", ")],
         ],
     onAgain: () => (ww.mode === "daily" ? play(mode) : begin(mode, ww.keeper, ww.moon)),
@@ -695,6 +711,7 @@ function finish(): void {
 
 function checkFeats(end = false): void {
   if (!w) return;
+  syncMeta(meta);
   const got = unlockFeats(meta, w);
   if (!got.length) return;
   for (const id of got) track("feat", { id });
@@ -712,7 +729,13 @@ function showMenu(): void {
     ? {
         label: "Continue",
         sub: `${modeOf(s.w).label} · ${KEEPERS.find((k) => k.id === s.w.keeper)?.name ?? ""} · ${Math.floor(s.w.t / 60)} min · level ${s.w.level}`,
-        onClick: () => resume(s),
+        // Another tab may have finished or replaced this run since the menu was drawn.
+        onClick: () => {
+          const now = savedRun();
+          if (now && savedId(now) === savedId(s)) return resume(now);
+          toast(sh, "That run ended or changed in another tab.", 2200);
+          showMenu();
+        },
       }
     : null;
   menu(sh, {
@@ -724,6 +747,8 @@ function showMenu(): void {
     resume: resumeAct,
     extra: [
       { label: "Upgrades", sub: `${meta.embers} gold to spend`, icon: artUrl("w-flare"), onClick: () => workshopPanel(sh, meta, showMenu) },
+      { label: "Trinkets", sub: trinketsLine(meta), icon: gearIcon("t-thimble"), onClick: () => trinketPanel(sh, meta, showMenu) },
+      { label: "Tasks", sub: tasksLine(meta), icon: artUrl("chest"), onClick: () => tasksPanel(sh, meta, showMenu) },
       { label: "Synergies", sub: "Evolutions, bonds and relics", icon: relicIcon("star"), onClick: () => synergyPanel(sh, showMenu) },
       { label: "Bestiary", sub: "Every enemy you have met", icon: artUrl("shade"), onClick: () => codexPanel(sh, meta, showMenu) },
       { label: "Achievements", sub: `${meta.feats.length}/${FEATS.length}`, onClick: () => featsPanel(sh, meta, showMenu) },
@@ -781,6 +806,14 @@ onLeave(() => {
   if (live && !panelOpen(sh)) sh.pause.click();
 });
 window.addEventListener("pagehide", persist);
+followRunTabs(SAVE, () => (w && !ended ? runId : null), () => {
+  ended = true;
+  live = false;
+  keys.enabled = false;
+  setLive(false);
+  calm();
+  otherTabPanel(sh, showMenu);
+});
 document.addEventListener("visibilitychange", () => {
   if (document.hidden) persist();
 });

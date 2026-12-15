@@ -6,6 +6,8 @@ import { applyBoon, newOmens, useOmenRand, type Affix, type Boon, type OmenState
 import type { PatternId } from "./bosses";
 import { newSkill, skillStats, type SkillId, type SkillState } from "./skill-data";
 import type { Formation } from "./formations";
+import { forkBanish, forkPicks, forkRerolls } from "./workshop";
+import { INK, SUNPIN, THIMBLE, tv } from "./trinkets";
 
 /**
  * The night's data: the keeper, the shadows, every weapon and pickup. A World
@@ -316,6 +318,8 @@ export interface World {
   /** Seconds left of a Resonance surge. */
   reso: number;
   lampUsed: boolean;
+  /** The Candle Stub trinket has saved the keeper this run. */
+  stubUsed?: boolean;
   cds: Partial<Record<string, number>>;
   enemies: Enemy[];
   gems: Gem[];
@@ -389,6 +393,8 @@ export const K: { st: Stats; bp: Partial<Record<BondId, number>> } = { st: stats
 export function newWorld(mode: RunMode, keeper: KeeperId, moon: number, seed: number, shop: Levels = {}, gen = 2, skillLv = 1, night = 1): World {
   const st = stats(keeper, {}, shop);
   const start = WEAPONS.find((w) => w.id === ({ wren: "flare", oren: "arrows", bram: "bell", ivy: "thorns", sable: "fireflies" } as const)[keeper])!;
+  // Head start (workshop): extra opening picks, each a level the keeper already has.
+  const head = forkPicks(shop);
   return {
     mode,
     gen,
@@ -403,10 +409,10 @@ export function newWorld(mode: RunMode, keeper: KeeperId, moon: number, seed: nu
     bosses: 0,
     chests: 0,
     gold: 0,
-    level: mode === "endless" ? 4 : 1,
+    level: (mode === "endless" ? 4 : 1) + head,
     xp: 0,
-    pending: mode === "endless" ? 3 : 0,
-    rerolls: 3 + lv(shop, "candles"),
+    pending: (mode === "endless" ? 3 : 0) + head,
+    rerolls: 3 + lv(shop, "candles") + forkRerolls(shop),
     shop: { ...shop },
     x: 0,
     y: 0,
@@ -414,7 +420,8 @@ export function newWorld(mode: RunMode, keeper: KeeperId, moon: number, seed: nu
     inv: 0,
     fx0: 1,
     fy0: 0,
-    weapons: { [start.id]: 1 },
+    // Brass Thimble: the first weapon starts higher.
+    weapons: { [start.id]: 1 + tv(shop, "thimble", THIMBLE) },
     charms: {},
     awake: [],
     limit: {},
@@ -450,8 +457,9 @@ export function newWorld(mode: RunMode, keeper: KeeperId, moon: number, seed: nu
     codex: {},
     viewR: 420,
     ev: [],
-    ...(gen >= 4 ? { banish: BANISHES, banned: [] } : {}),
-    ...(gen >= 5 ? { sk: newSkill(keeper, skillLv) } : {}),
+    ...(gen >= 4 ? { banish: BANISHES + forkBanish(shop) + tv(shop, "ink", INK), banned: [] } : {}),
+    // Sun Pin: the skill starts the night ready.
+    ...(gen >= 5 ? { sk: { ...newSkill(keeper, skillLv), ...(tv(shop, "sunpin", SUNPIN) > 0 ? { cd: 0 } : {}) } } : {}),
     // Long Shadow has no props or ember coins: its ring is the whole night.
     ...(gen >= ARSENAL_GEN && mode !== "shadow" ? { props: [], nextProp: (mode === "endless" ? ENDLESS_START : 0) + PROP_FIRST, coins: 0 } : {}),
   };

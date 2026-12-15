@@ -1,6 +1,10 @@
 import { load, save } from "../core/store";
 import { KEEPERS, MAX_MOON, type KeeperId, type WorkId } from "./content";
 import type { World } from "./world";
+import { FORKS, type ForkId, type Path } from "./workshop";
+import { TRINKETS, TRINKET_MAX, type TrinketId } from "./trinkets";
+import { cleanSet, rollDaily, rollWeekly, taskKeys, type TaskSet } from "./tasks";
+import { mileKey, milestones, type MileGain } from "./nights";
 
 /** What Lantern Night remembers between runs on this device. */
 export interface Meta {
@@ -13,7 +17,18 @@ export interface Meta {
   bestTime: number;
   /** Embers to spend in the Lantern Workshop, and the ranks already bought. */
   embers: number;
-  shop: Partial<Record<WorkId, number>>;
+  shop: Partial<Record<WorkId | ForkId, number>>;
+  /** The path each forked workshop row took at rank 3 (workshop.ts). */
+  forks: Partial<Record<ForkId, Path>>;
+  /** Trinket ranks bought past the first (trinkets.ts); a won trinket is rank 1. */
+  trk: Partial<Record<TrinketId, number>>;
+  /** Trinkets worn into runs, in the order put on. */
+  worn: TrinketId[];
+  /** Won trinkets the player has already seen in the Trinkets panel. */
+  seenT: TrinketId[];
+  /** Today's tasks and this week's task (tasks.ts). */
+  tasks: TaskSet;
+  week: TaskSet;
   /** Milestone lanterns lit, a bit mask per "night:moon" (nights.ts). */
   miles: Record<string, number>;
   /**
@@ -25,8 +40,10 @@ export interface Meta {
 
 const KEY = "lantern-night:meta";
 
-export function loadMeta(): Meta {
+export function loadMeta(now = new Date()): Meta {
   const m = load<Partial<Meta>>(KEY, {});
+  lastJson = JSON.stringify(m);
+  const keys = taskKeys(now);
   return {
     moon: typeof m.moon === "number" ? Math.max(0, Math.min(MAX_MOON, m.moon)) : 0,
     dawns: m.dawns ?? {},
@@ -36,9 +53,57 @@ export function loadMeta(): Meta {
     bestTime: m.bestTime ?? 0,
     embers: typeof m.embers === "number" && m.embers >= 0 ? Math.floor(m.embers) : 0,
     shop: m.shop && typeof m.shop === "object" ? m.shop : {},
+    forks: cleanForks(m.forks),
+    trk: cleanRanks(m.trk),
+    worn: trinketIds(m.worn),
+    seenT: trinketIds(m.seenT),
+    tasks: cleanSet(m.tasks, keys.day, rollDaily),
+    week: cleanSet(m.week, keys.week, rollWeekly),
     miles: cleanMiles(m.miles),
     night1: m.night1 === true || (m.miles === undefined && Object.values(m.dawns ?? {}).some((v) => typeof v === "number" && v > 0)),
   };
+}
+
+const isTrinket = (v: unknown): v is TrinketId => typeof v === "string" && TRINKETS.some((t) => t.id === v);
+
+/** Known trinket ids, each once. */
+function trinketIds(v: unknown): TrinketId[] {
+  return Array.isArray(v) ? [...new Set(v.filter(isTrinket))] : [];
+}
+
+function cleanRanks(v: unknown): Partial<Record<TrinketId, number>> {
+  const out: Partial<Record<TrinketId, number>> = {};
+  if (!v || typeof v !== "object" || Array.isArray(v)) return out;
+  for (const [k, n] of Object.entries(v as Record<string, unknown>)) {
+    if (isTrinket(k) && typeof n === "number" && Number.isInteger(n) && n >= 1 && n <= TRINKET_MAX) out[k] = n;
+  }
+  return out;
+}
+
+function cleanForks(v: unknown): Partial<Record<ForkId, Path>> {
+  const out: Partial<Record<ForkId, Path>> = {};
+  if (!v || typeof v !== "object" || Array.isArray(v)) return out;
+  const o = v as Record<string, unknown>;
+  for (const f of FORKS) if (o[f.id] === "a" || o[f.id] === "b") out[f.id] = o[f.id] as Path;
+  return out;
+}
+
+/**
+ * Rolls the tasks over when the day or week changed while the page stayed
+ * open. Returns true when it did, so the caller can store the meta.
+ */
+export function freshTasks(meta: Meta, now = new Date()): boolean {
+  const keys = taskKeys(now);
+  let changed = false;
+  if (meta.tasks.key !== keys.day) {
+    meta.tasks = rollDaily(keys.day);
+    changed = true;
+  }
+  if (meta.week.key !== keys.week) {
+    meta.week = rollWeekly(keys.week);
+    changed = true;
+  }
+  return changed;
 }
 
 /** Only well-formed "night:moon" keys with a small bit mask survive a load. */
@@ -53,7 +118,48 @@ function cleanMiles(v: unknown): Record<string, number> {
 
 export function storeMeta(meta: Meta): void {
   save(KEY, meta);
+  lastJson = JSON.stringify(meta);
 }
+
+/** The profile as this tab last read or wrote it, to spot a newer one from another tab. */
+let lastJson = "";
+
+/**
+ * Takes the stored profile if another tab wrote it since this tab last read or
+ * wrote it. Called right before a purchase or a payout, so the change builds on
+ * the newest gold and progress even when the other tab's storage event has not
+ * arrived yet. True when the profile changed.
+ */
+export function syncMeta(meta: Meta): boolean {
+  if (JSON.stringify(load<unknown>(KEY, {})) === lastJson) return false;
+  Object.assign(meta, loadMeta());
+  rev++;
+  return true;
+}
+
+/**
+ * Keeps this tab's profile in step with saves made in another tab. The other
+ * tab's copy is newer, so this one takes it at once; a later purchase, menu
+ * visit or run's end here then builds on it instead of writing an older copy
+ * over newer gold, gear or task progress. The object is refreshed in place,
+ * because the menus and the run hold it by reference.
+ */
+export function followOtherTabs(meta: Meta): void {
+  if (typeof window === "undefined") return;
+  window.addEventListener("storage", (e) => {
+    // A null key means the whole store was cleared.
+    if (e.key !== null && !e.key.endsWith(`:${KEY}`)) return;
+    syncMeta(meta);
+  });
+}
+
+let rev = 0;
+/**
+ * Counts the profiles taken from other tabs. A panel notes it when drawn; a
+ * purchase made from a panel drawn before the latest one is stale (its rank
+ * and price may have changed), so the panel is redrawn instead of charging.
+ */
+export const metaRev = (): number => rev;
 
 /** Marks every achievement this run has now earned, and returns the ids that are new. */
 export function unlockFeats(meta: Meta, w: World): string[] {
@@ -74,7 +180,8 @@ export function unlockFeats(meta: Meta, w: World): string[] {
   give("awake3", w.awake.length >= 3);
   give("full", Object.keys(w.weapons).length >= 5 && Object.keys(w.charms).length >= 5);
   give("endless30", w.mode === "endless" && w.t - w.t0 >= 1800);
-  give("nowind", w.dawn && !w.windUsed && !w.lampUsed);
+  // The Candle Stub's save counts as a revive too.
+  give("nowind", w.dawn && !w.windUsed && !w.lampUsed && !w.stubUsed);
   give("untouched", (w.mode === "dusk" || w.mode === "daily" || w.mode === "shadow") && w.t >= 180 && (w.firstHurt < 0 || w.firstHurt >= 180));
   give("lvl50", w.level >= 50);
   give("chests", w.chests >= 8);
@@ -82,3 +189,20 @@ export function unlockFeats(meta: Meta, w: World): string[] {
   give("moth", (w.om?.moths ?? 0) >= 1);
   return got;
 }
+
+/**
+ * Survival's milestone lanterns: gold the first time a run on a Night reaches
+ * 5 minutes, 10 minutes and the win, at each difficulty. Called at the win and
+ * again at the end; a lantern already lit pays nothing twice.
+ */
+export function lightLanterns(meta: Meta, ww: World): MileGain[] {
+  if (ww.mode !== "dusk") return [];
+  const key = mileKey(ww.night ?? 1, ww.moon);
+  const r = milestones(meta.miles[key] ?? 0, ww.moon, ww.t, ww.dawn);
+  if (!r.got.length) return [];
+  meta.miles[key] = r.mask;
+  meta.embers += r.got.reduce((a, g) => a + g.embers, 0);
+  return r.got;
+}
+
+export const lanternText = (got: MileGain[]) => got.map((g) => `${g.label} +${g.embers} gold`).join(", ");

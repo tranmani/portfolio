@@ -1,6 +1,7 @@
 import type { Rand } from "../core/rng";
 import { BONDS, LIMIT_MAX, limitCd, limitDmg } from "./bonds";
 import { moonMods } from "./enemies";
+import { forkStats } from "./workshop";
 
 export * from "./enemies";
 
@@ -315,6 +316,8 @@ export function stats(keeper: KeeperId, charms: Levels, shop: Levels = {}, relic
     crit: 0.05 + 0.02 * c("clover"),
     critDmg: 2,
   };
+  // The forked workshop rows (workshop.ts).
+  forkStats(shop, s);
   if (keeper === "wren") s.area += 0.2;
   if (keeper === "oren") {
     s.dur += 0.2;

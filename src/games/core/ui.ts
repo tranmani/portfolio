@@ -36,6 +36,8 @@ export interface Action {
   disabled?: boolean;
   /** Picture shown at the start of the button, such as a weapon icon. */
   icon?: string;
+  /** Still pressable, but drawn faded with a grey picture, such as an item not won yet. */
+  dim?: boolean;
 }
 
 type Child = Node | string | null | undefined | false;
@@ -361,6 +363,7 @@ function button(a: Action): HTMLButtonElement {
     b.prepend(artImg(h("img", { class: "gx-ico", alt: "", width: "48", height: "48", decoding: "async" }), a.icon));
   }
   if (a.disabled) b.disabled = true;
+  if (a.dim) b.classList.add("gx-dim");
   b.addEventListener("click", () => {
     unlock();
     a.onClick();

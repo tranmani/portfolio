@@ -4,6 +4,7 @@ import { K, fx, weaponNow, type World } from "./world";
 import { hit } from "./combat";
 import { flies, shoot } from "./weapons";
 import { CALL, GROW, SKILLS, SUN, VAULT, WARD, skillCd, skillOf, skillPow, type SkillDef, type SkillState } from "./skill-data";
+import { SUNPIN, tv } from "./trinkets";
 
 /**
  * Runs the keeper's Lantern skill inside the step (generation 5 on). The
@@ -52,6 +53,11 @@ export function actSkill(w: World): void {
   cast(w, skillOf(w.keeper), s);
 }
 
+/** The skill's full cooldown in this run, the Sun Pin trinket included. */
+export function runSkillCd(w: World, def = skillOf(w.keeper)): number {
+  return skillCd(def, w.sk?.lv ?? 1) * (1 - tv(w.shop, "sunpin", SUNPIN));
+}
+
 /** True when a press now would cast. */
 export function skillReady(w: World): boolean {
   return !!w.sk && w.sk.cd <= 0 && w.sk.dash <= 0 && !w.dead;
@@ -60,7 +66,7 @@ export function skillReady(w: World): boolean {
 function cast(w: World, def: SkillDef, s: SkillState): void {
   const pow = skillPow(s.lv);
   const st = K.st;
-  s.cd = skillCd(def, s.lv);
+  s.cd = runSkillCd(w, def);
   s.n++;
   w.ev.push({ t: "skill", id: def.id });
   const ring = (max: number, dmg: number, knock: number, spd = max * 4) =>

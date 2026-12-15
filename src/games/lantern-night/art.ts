@@ -25,6 +25,11 @@ export const weaponIcon = (id: WeaponId) => url(`w-${id}`);
  */
 export const awakeIcon = (id: WeaponId) => url(`evo/a-${id}`);
 export const charmIcon = (id: CharmId) => url(`c-${id}`);
+/**
+ * A trinket's or workshop path's picture. Only menus show these, so they sit in
+ * gear/, out of the boot download, and load when their panel opens.
+ */
+export const gearIcon = (name: string) => url(`gear/${name}`);
 
 // The Night bosses (ferryman, wyrm, gargoyle, king) load with their Night, through loadNightArt.
 const ENEMY_KINDS: EnemyKind[] = ["wisp", "shade", "bat", "brute", "spitter", "splitter", "wraith", "moth", "warden", "eclipse"];

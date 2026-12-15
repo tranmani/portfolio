@@ -194,6 +194,20 @@ Status:
   - The opening draft opens before the first step, and the intro toast waits until it closes.
   - Balance bot results (`tests/lantern-shadow-balance.ts`), 20 seeds per keeper at skill level 1, at the fixed reach: damage from about 7,000 to 72,000, about 24,000 on average; 95 of 100 runs last the three minutes (Wren, the frailest, 17 of 20). A keeper that stands still falls in about 10 seconds.
   - Open: the scores Worker must be redeployed to accept the `shadow` board, as for `dusk2` and `dusk3`. Until then the game keeps its device board.
+- Phase 7 shipped: trinkets, workshop forks and tasks. The run rules did not change, so there is no new generation, and the Daily ignores all three.
+  - Trinkets: twelve keepsakes, each with three ranks bought with gold (150 then 300). One slot is open from the start, a second after the first dawn, a third after winning Night 2. Three are owned from the start; the others come from achievements and Nights, and the menu marks a new one until the Trinkets panel has been opened. A locked trinket shows grey with how to win it.
+    - Brass Thimble (first weapon starts higher), Glass Bead (hearts heal more), Night Map (more XP), Candle Stub (once a run, a killing blow leaves some HP), Lodestone (a magnet heals), Bell Charm (an elite kill heals), Ember Purse (coins pay more), Ink Pot (more banishes), Iron Locket (less damage below 30% HP), Star Chart (a chance of one more chest prize), Lantern Hook (Flash Powder drops more often), Sun Pin (the skill starts ready and cools faster).
+    - The hero list shows what is worn and opens the Trinkets panel; the trinkets go into Survival, Endless and Long Shadow.
+  - Workshop forks: six new rows with four ranks each (Keen edge, Warm coat, Tallow, Ledger, Study, Second thoughts). Ranks 1 and 2 buy the base bonus; rank 3 picks one of two paths, and rank 4 raises it. The path can be switched later for free and keeps its ranks. Head start (extra opening picks) does not apply in Long Shadow.
+  - Tasks: three daily tasks and one weekly task, the same for every player on a given day or ISO week. Any run counts, in any mode, even one left early. A finished task pays its gold once, at the end of that run; the results list it. A daily task pays 30 to 50 gold, a weekly one 300. The Tasks panel shows the progress and the time until new tasks.
+  - New art: 12 trinket paintings (`t-*`) and 6 workshop paintings (`u-*`), in `gear/` so the boot preload skips them.
+  - Gold is counted in whole percents (the Ember Purse and the Ledger), and the results split the gold into coins, the Ledger's share and tasks.
+  - The Trinkets panel opened on the way into Long Shadow marks the four trinkets that do nothing there (no XP gems, magnets, coins or elites).
+  - Several tabs: the profile follows saves made in another tab, and a purchase or payout first re-reads the stored profile, so no tab writes older gold over newer. A stale offer redraws instead of charging. A run carries an id in its save: when another tab continues or finishes that run, this tab stops it ("Playing in another tab"), so it is never banked twice (`run-tabs.ts`).
+  - Balance bot results (`tests/lantern-gear-balance.ts`), the same seeds with no gear, with the old workshop maxed, and with everything maxed:
+    - Night 1, moon 4, 4 seeds per keeper: 20/20 wins in all three; the all-gear run lost one.
+    - Night 3, moon 0: 17/20 wins with no gear, 18/20 with the workshop, 20/20 with all gear.
+    - Long Shadow: about 24,400 damage with no gear, 40,700 with the old workshop, and 45,200 to 46,400 with all gear. Phase 7 adds about 11 to 14% on top of the old workshop.
 
 | Phase | Contents | Why this order |
 |---|---|---|
