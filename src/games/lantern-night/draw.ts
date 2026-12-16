@@ -2,6 +2,7 @@ import { sprite, roundRect, shortNum, compact } from "../core/canvas";
 import { ENEMIES, WEAPONS, CHARMS, DAWN, xpNeed, lv, weaponById, type EnemyKind } from "./content";
 import { lightRadius, statsOf, bossAlive, watch, weaponNow, type World } from "./sim";
 import { art, glow, rgb, darkness, keeperArt, enemyArt, weaponIcon, awakeIcon, charmIcon, url } from "./art";
+import { flameTint } from "./looks";
 import { drawPal } from "./companion-draw";
 import { starOf } from "./constellations";
 import { drawOmens, markAura, markLabel, omenHud } from "./omen-draw";
@@ -203,6 +204,23 @@ function glowAt(c: CanvasRenderingContext2D, color: string, x: number, y: number
 }
 
 const AMBER = rgb("#ffcf7a");
+/**
+ * Where each keeper's painted lantern hangs, in world units from the keeper's
+ * position, facing right: Wren's on her staff, Oren's, Bram's and Ivy's at the
+ * belt, Sable's firefly jar held in front. The third number is the flame's
+ * radius, for the worn flame's colour painted over the art's own.
+ */
+const LANTERN_AT: Partial<Record<string, readonly [number, number, number]>> = { wren: [10, -22, 4], oren: [-3, -4, 3], bram: [-7, -4, 3], ivy: [-4, -6, 3], sable: [4, -15, 4.5] };
+/** The keeper's lantern offset, mirrored when the sprite faces left. */
+function lanternAt(w: World): readonly [number, number, number] {
+  const [x, y, r] = LANTERN_AT[w.keeper] ?? [9, -8, 3];
+  return [w.fx0 < 0 ? -x : x, y, r];
+}
+/** The flame the keeper wears (looks.ts), as a hex colour, or null for Lamplight. Set by the page; replays and tests leave it at null. */
+let flameOf: (keeper: string) => string | null = () => null;
+export function setFlameSource(f: (keeper: string) => string | null): void {
+  flameOf = f;
+}
 const EMBER = rgb("#ff7a45");
 const BRIAR = rgb("#7cff6b");
 const FLY = rgb("#f4ff7a");
@@ -224,6 +242,15 @@ function drawKeeper(c: CanvasRenderingContext2D, w: World, k: number, moving: bo
       const dh = KEEPER_H * (1 + breathe - step * 0.05);
       const dw = (im.width / im.height) * KEEPER_H * (1 - breathe + step * 0.04);
       c.drawImage(im, w.x - dw / 2, w.y + 9 - dh - step * 3, dw, dh);
+      // A worn flame paints over the art's amber flame, moving and squashing with the sprite.
+      const fl = flameOf(w.keeper);
+      if (fl) {
+        const [lx, ly, lr] = lanternAt(w);
+        const fx = w.x + lx * (dw / ((im.width / im.height) * KEEPER_H));
+        const fy = w.y + 9 - step * 3 + (ly - 9) * (dh / KEEPER_H);
+        glowAt(c, rgb(fl), fx, fy, lr);
+        glowAt(c, rgb(fl), fx, fy, lr * 0.7);
+      }
     } else {
       c.fillStyle = "#f6dcc0";
       c.beginPath();
@@ -398,7 +425,9 @@ export function draw(c: CanvasRenderingContext2D, w: World, S: Screen, stick: St
   const hy = Math.round((S.h / 2 - sy) * S.dpr - lr);
   const hs = Math.round(lr * 2);
   const nd = nightDef(w.night);
-  c.drawImage(darkness(nd.dark, nd.tint), hx, hy, hs, hs);
+  // A worn flame colours the warm heart of the light in place of the night's tint.
+  const fl = flameOf(w.keeper);
+  c.drawImage(darkness(nd.dark, fl ? flameTint(fl) : nd.tint), hx, hy, hs, hs);
   frame(c, nd.dark, c.canvas.width, c.canvas.height, hx, hy, hx + hs, hy + hs);
 
   // Everything that glows sits above the dark.
@@ -422,9 +451,10 @@ export function draw(c: CanvasRenderingContext2D, w: World, S: Screen, stick: St
   arenaLamps(c, w, inView);
 
   c.globalCompositeOperation = "lighter";
-  // Lantern light pulses with the flame.
+  // Lantern light pulses with the flame, and sits on the lantern each keeper's art holds.
   c.globalAlpha = 0.55 + Math.sin(w.t * 9) * 0.08;
-  glowAt(c, AMBER, w.x + 9, w.y - 8, 22);
+  const [lx, ly] = lanternAt(w);
+  glowAt(c, fl ? rgb(fl) : AMBER, w.x + lx, w.y + ly, 22);
   c.globalAlpha = 1;
   for (let i = 0; i < w.gems.length; i++) {
     const gm = w.gems[i]!;

@@ -35,6 +35,11 @@ export interface Depth {
   sflames: string[];
   /** Months whose season reached its last tier, as "YYYY-MM": each is a title. */
   titles: string[];
+  /**
+   * The flame each keeper wears (looks.ts), by keeper id. Lamplight is no entry. A flame
+   * that is not open to the keeper is kept but not worn, so a newer page's choice survives.
+   */
+  worn: Record<string, string>;
 }
 
 const STAGE_KEY = /^\d{1,2}:\d{1,2}$/;
@@ -62,6 +67,9 @@ export function cleanDepth(v: unknown): Depth {
   const se = o.season && typeof o.season === "object" ? (o.season as Record<string, unknown>) : {};
   const key = typeof se.key === "string" && MONTH.test(se.key) ? se.key : "";
   const pts = key && typeof se.pts === "number" && se.pts >= 0 && se.pts <= MAX_SEASON_PTS ? Math.floor(se.pts) : 0;
+  const wo = o.worn && typeof o.worn === "object" && !Array.isArray(o.worn) ? (o.worn as Record<string, unknown>) : {};
+  const worn: Record<string, string> = {};
+  for (const [id, f] of Object.entries(wo)) if (STAR_ID.test(id) && typeof f === "string" && STAR_ID.test(f)) worn[id] = f;
   const list = (v: unknown, ok: RegExp) => (Array.isArray(v) ? [...new Set(v.filter((k): k is string => typeof k === "string" && ok.test(k)))] : []);
   return {
     shards: typeof n === "number" && Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0,
@@ -72,5 +80,6 @@ export function cleanDepth(v: unknown): Depth {
     season: se.fl === true && key ? { key, pts, fl: true } : { key, pts },
     sflames: list(o.sflames, STAR_ID),
     titles: list(o.titles, MONTH),
+    worn,
   };
 }

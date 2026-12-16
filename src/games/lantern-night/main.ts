@@ -10,7 +10,8 @@ import { shell, boot, menu, showPanel, hidePanel, panelOpen, bindPause, hapticsA
 import { boardOpen, closedText } from "../core/online";
 import { KEEPERS, WEAPONS, CHARMS, ENEMIES, FEATS, MAX_MOON, lv, offers, offerFor, offerKey, offerName, offerText, type KeeperId, type Offer } from "./content";
 import { applyEdicts, newWorld, step, withRng, snapshot, statsOf, type World, type RunMode } from "./sim";
-import { draw, kick, burst, clearFx, type Screen, type Stick } from "./draw";
+import { draw, kick, burst, clearFx, setFlameSource, type Screen, type Stick } from "./draw";
+import { DEFAULT_FLAME, wornFlame } from "./looks";
 import { keeperArt, loadArt, loadNightArt, weaponIcon, awakeIcon, charmIcon, relicIcon, gearIcon, url as artUrl } from "./art";
 import { chestReveal, prizeText, reduced } from "./chest-reveal";
 import { RACE_VIEW, draftBanned, raceView, type Ev } from "./world";
@@ -85,6 +86,8 @@ function modeOf(ww: World): Mode {
 }
 
 const meta: Meta = loadMeta();
+// The worn flame colours the lantern (looks.ts); Lamplight draws as before.
+setFlameSource((k) => ((f) => (f.id === DEFAULT_FLAME ? null : f.color))(wornFlame(meta, k as KeeperId)));
 followOtherTabs(meta);
 let w: World | null = null;
 /** Set once a run is scored, so nothing saves or reopens it afterwards. */

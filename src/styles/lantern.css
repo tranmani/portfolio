@@ -553,3 +553,84 @@
   accent-color: #ffd36b;
   margin: 0.25rem 0 0.5rem;
 }
+
+/* Looks (gap plan L6): the flame chooser on a hero's page. */
+.ln-flames h3 {
+  margin: 0.75rem 0 0.25rem;
+  font-size: 1rem;
+}
+.ln-flame-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin: 0.4rem 0;
+}
+.ln-flame {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.75rem;
+  padding: 0.3rem 0.7rem;
+  border: 1px solid rgba(255, 211, 107, 0.35);
+  border-radius: 999px;
+  background: rgba(20, 14, 40, 0.6);
+  color: inherit;
+  font: inherit;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.ln-flame[aria-pressed="true"] {
+  border-color: #ffd36b;
+  background: #4a330c;
+  box-shadow: 0 0 0 2px #ffd36b inset;
+}
+.ln-flame:focus-visible {
+  outline: 2px solid #ffd36b;
+  outline-offset: 2px;
+}
+.ln-flame-dot {
+  width: 0.8rem;
+  height: 0.8rem;
+  border-radius: 50%;
+  flex: none;
+}
+.ln-flame-shut {
+  font-size: 0.8rem;
+  opacity: 0.85;
+}
+@media (forced-colors: active) {
+  .ln-flame[aria-pressed="true"] {
+    outline: 3px solid Highlight;
+  }
+  .ln-flame-dot {
+    forced-color-adjust: none;
+  }
+}
+.ln-flame-shut summary {
+  cursor: pointer;
+  min-height: 2.75rem;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  list-style: none;
+}
+.ln-flame-shut summary::-webkit-details-marker {
+  display: none;
+}
+/* display: flex drops the native disclosure triangle, so draw one that turns when open. */
+.ln-flame-shut summary::before {
+  content: "\25B8" / "";
+  transition: transform 0.15s ease;
+}
+.ln-flame-shut[open] summary::before {
+  transform: rotate(90deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ln-flame-shut summary::before {
+    transition: none;
+  }
+}
+.ln-flame-shut .ln-flame-dot {
+  display: inline-block;
+  vertical-align: middle;
+}
