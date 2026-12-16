@@ -174,7 +174,8 @@ describe("Lantern Night constellations", () => {
     expect(rulesFor("weekly", "2027-01-04")).toBe(9);
     expect(rulesFor("daily", "2026-12-27")).toBe(8);
     expect(rulesFor("daily", "2026-12-28")).toBe(9);
-    expect(rulesFor("dusk", "2026-12-16")).toBe(9);
+    expect(rulesFor("dusk", "2026-12-16")).toBe(10);
+    expect(rulesFor("shadow", "2026-12-16")).toBe(9);
     const now = new Date("2026-12-29T12:00:00Z");
     expect(stillPlayable({ mode: "weekly", gen: 7 }, "2026-12-29", now)).toBe(false);
     expect(stillPlayable({ mode: "weekly", gen: 8 }, "2026-12-29", now)).toBe(true);

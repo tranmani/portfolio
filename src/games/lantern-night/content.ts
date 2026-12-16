@@ -2,6 +2,7 @@ import type { Rand } from "../core/rng";
 import { BONDS, LIMIT_MAX, limitCd, limitDmg } from "./bonds";
 import { moonMods } from "./enemies";
 import { forkStats } from "./workshop";
+import { masteryStats } from "./mastery";
 
 export * from "./enemies";
 
@@ -318,6 +319,7 @@ export function stats(keeper: KeeperId, charms: Levels, shop: Levels = {}, relic
   };
   // The forked workshop rows (workshop.ts).
   forkStats(shop, s);
+  masteryStats(keeper, shop, s);
   if (keeper === "wren") s.area += 0.2;
   if (keeper === "oren") {
     s.dur += 0.2;

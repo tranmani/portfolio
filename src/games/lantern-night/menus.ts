@@ -14,6 +14,8 @@ import { runSkillCd } from "./skills";
 import { featRewards, palNow, trinketRank, wornLine, wornNow } from "./loadout";
 import { palLine, palPanel } from "./companion-menu";
 import { trinketPanel } from "./trinket-menu";
+import { progressOf } from "./mastery";
+import { frameRef } from "./mastery-menu";
 import { STAR_DMG, STAR_GEN } from "./constellations";
 import { EDICTS, WEEKLY_MOON, weekLabel, weeklyDraw, type Edict, type WeeklyDraw } from "./weekly";
 
@@ -83,9 +85,10 @@ export function keeperPanel(sh: Shell, meta: Meta, m: Mode, begin: Begin, back: 
     // Drought stops every kind of healing over time, a keeper's own Regen too.
     const perk = edicts.includes("drought") && stats(k.id, {}).regen > 0 ? `${k.perk} (off this week: Drought)` : k.perk;
     return {
-      label: `${k.name}, ${k.title}${d ? ` · ${d} ${d === 1 ? "dawn" : "dawns"}` : ""}`,
+      label: `${k.name} · Level ${progressOf(meta.mxp[k.id] ?? 0).level}`,
       sub: `Starts with ${weaponById(k.start).name}. ${perk} ${skillLine(k.id, d, race(m))}`,
       icon: keeperArt(k.id),
+      ref: frameRef(meta, k),
       primary: i === 0,
       // Long Shadow plays at one fixed difficulty, so its board holds comparable runs.
       // The Weekly is a shared race at one fixed difficulty too.

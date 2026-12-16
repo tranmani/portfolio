@@ -16,10 +16,18 @@ import type { RunMode, World } from "./world";
 export const RACE_SLOT_GEN = 9;
 
 /**
+ * The first rules generation whose Survival and Endless runs save to slots of their own. A
+ * page from before it cannot resume such a run (it lacks the mastery stat), so it must not
+ * start a run over it either.
+ */
+export const MASTERY_SLOT_GEN = 10;
+
+/**
  * The save slots of one game. Weekly runs keep a slot of their own, which a page from before
  * the Weekly never reads or overwrites; Nights 4 to 6 likewise, as a page from before them
  * would read the run as Night 1 and save over it. Daily and Weekly runs from generation 9 on
- * keep race slots of their own, which no older page reads.
+ * keep race slots of their own, which no older page reads, and Survival and Endless runs
+ * from generation 10 on likewise.
  */
 export function saveSlots(game: string): { all: string[]; of: (m: RunMode, night?: number, gen?: number) => string } {
   const main = `save:${game}`;
@@ -28,12 +36,15 @@ export function saveSlots(game: string): { all: string[]; of: (m: RunMode, night
   // One slot each, so a Daily in one tab and a Weekly in another never save over each other.
   const daily9 = `save-race-daily:${game}`;
   const weekly9 = `save-race-weekly:${game}`;
+  const main10 = `save-g10:${game}`;
+  const late10 = `save-g10-late:${game}`;
   const of = (m: RunMode, night = 1, gen = 0): string => {
     if (m === "daily" && gen >= RACE_SLOT_GEN) return daily9;
     if (m === "weekly" && gen >= RACE_SLOT_GEN) return weekly9;
+    if (m !== "weekly" && gen >= MASTERY_SLOT_GEN) return night > 3 ? late10 : main10;
     return m === "weekly" ? weekly : night > 3 ? late : main;
   };
-  return { all: [main, weekly, late, daily9, weekly9], of };
+  return { all: [main, weekly, late, daily9, weekly9, main10, late10], of };
 }
 
 /** When a slot was last marked replaced. Kept beside the slot, so a newer run saving there later keeps it. */

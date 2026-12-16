@@ -1,4 +1,5 @@
-import { FEATS, type Levels } from "./content";
+import { FEATS, type KeeperId, type Levels } from "./content";
+import { MASTERY_KEY, progressOf, tierOf } from "./mastery";
 import type { Meta } from "./meta";
 import { MILE_WIN, NIGHTS } from "./nights";
 import { FORKS, pathKey } from "./workshop";
@@ -55,9 +56,11 @@ export function wornNow(meta: Meta): TrinketId[] {
   return meta.worn.filter((id) => trinketRank(meta, id) > 0).slice(0, slotsOpen(meta));
 }
 
-/** The Levels map a non-Daily run starts with. */
-export function loadout(meta: Meta): Levels {
+/** The Levels map a non-Daily run starts with; a keeper's mastery tier comes along when the keeper is named. */
+export function loadout(meta: Meta, keeper?: KeeperId): Levels {
   const l: Levels = { ...meta.shop };
+  const tier = keeper ? tierOf(progressOf(meta.mxp[keeper] ?? 0).level) : 0;
+  if (tier) l[MASTERY_KEY] = tier;
   for (const f of FORKS) if (meta.forks[f.id] === "b") l[pathKey(f.id)] = 1;
   for (const id of wornNow(meta)) l[trinketKey(id)] = trinketRank(meta, id);
   const pal = palNow(meta);

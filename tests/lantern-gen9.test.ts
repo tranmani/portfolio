@@ -46,6 +46,11 @@ describe("Lantern Night rules generation 9", () => {
     expect(of("weekly", 3, RACE_SLOT_GEN)).toBe("save-race-weekly:lantern-night");
     expect(of("dusk", 5, RACE_SLOT_GEN)).toBe("save-late:lantern-night");
     expect(of("dusk", 1, RACE_SLOT_GEN)).toBe("save:lantern-night");
+    // Generation 10 Survival and Endless runs carry the mastery stat, so older pages must not see or start over them.
+    expect(of("dusk", 1, 10)).toBe("save-g10:lantern-night");
+    expect(of("dusk", 5, 10)).toBe("save-g10-late:lantern-night");
+    expect(of("endless", 1, 10)).toBe("save-g10:lantern-night");
+    expect(of("shadow", 1, 9)).toBe("save:lantern-night");
   });
 
   it("refuses a save made by rules newer than the page", () => {

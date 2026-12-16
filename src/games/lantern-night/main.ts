@@ -11,7 +11,7 @@ import { boardOpen, closedText } from "../core/online";
 import { KEEPERS, WEAPONS, CHARMS, ENEMIES, FEATS, MAX_MOON, lv, offers, offerFor, offerKey, offerName, offerText, type KeeperId, type Offer } from "./content";
 import { applyEdicts, newWorld, step, withRng, snapshot, statsOf, type World, type RunMode } from "./sim";
 import { draw, kick, burst, clearFx, type Screen, type Stick } from "./draw";
-import { loadArt, loadNightArt, weaponIcon, awakeIcon, charmIcon, relicIcon, gearIcon, url as artUrl } from "./art";
+import { keeperArt, loadArt, loadNightArt, weaponIcon, awakeIcon, charmIcon, relicIcon, gearIcon, url as artUrl } from "./art";
 import { chestReveal, prizeText, reduced } from "./chest-reveal";
 import { RACE_VIEW, draftBanned, raceView, type Ev } from "./world";
 import { BONDS, LIMIT_MAX } from "./bonds";
@@ -28,10 +28,13 @@ import { NIGHTS, nightArt, nightDef, nightMode, nightOfMode, nightsOpen } from "
 import { skillButton } from "./skill-button";
 import { skillReady } from "./skills";
 import { SKILLS, skillLevel } from "./skill-data";
-import { SHADOW_BOSS, SHADOW_EVERY, SHADOW_PICKS, SHADOW_TIME, newShadow } from "./shadow";
-import { goldParts, runScore } from "./score";
+import { SHADOW_BOSS, SHADOW_EVERY, SHADOW_PICKS, newShadow } from "./shadow";
+import { goldParts, runScore, scoreGold } from "./score";
+import { gainMastery, runXp } from "./mastery";
+import { heroesLine, heroesPanel, masteryFact } from "./mastery-menu";
+import { endFacts } from "./end-facts";
 import { runFacts, settle } from "./tasks";
-import { featFacts, featToast, loadout } from "./loadout";
+import { featToast, loadout } from "./loadout";
 import { workshopPanel } from "./workshop-menu";
 import { followRunTabs, markReplaced, newRunId, replacedSince, saveSlots, savedId } from "./run-tabs";
 import { trinketPanel, trinketsLine } from "./trinket-menu";
@@ -142,7 +145,8 @@ function begin(m: Mode, keeper: KeeperId, moon: number): void {
   const run: RunMode = nightOfMode(m.id) ? "dusk" : (m.id as RunMode);
   const skill = race ? 1 : skillLevel(meta.dawns[keeper] ?? 0);
   // Workshop ranks, fork paths and worn trinkets travel as one table (loadout.ts).
-  const gear = loadout(meta);
+  // Long Shadow is ranked, so it leaves the mastery stat home (its gear still comes).
+  const gear = loadout(meta, run === "shadow" ? undefined : keeper);
   w = run === "shadow" ? newShadow(keeper, seed, gear, gen, skill) : newWorld(run, keeper, moon, seed, race ? {} : gear, gen, skill, night);
   if (week) applyEdicts(w, week.edicts);
   if (night > 1) void loadNightArt(nightArt(night));
@@ -650,21 +654,21 @@ function finish(): void {
   freshTasks(meta);
   const tasks = settle(meta.tasks, meta.week, runFacts(ww));
   meta.embers += tasks.gold;
+  // The hero's mastery XP comes from the score's gold, coins and the Ledger left out (mastery.ts).
+  const mastery = gainMastery(meta.mxp, ww.keeper, runXp(scoreGold(ww), played));
+  meta.embers += mastery.gold;
   const lit = lightLanterns(meta, ww);
   checkFeats(true);
   storeMeta(meta);
   const keeper = KEEPERS.find((k) => k.id === ww.keeper)!;
-  const build = [
-    ...WEAPONS.filter((x) => lv(ww.weapons, x.id)).map((x) => `${ww.awake.includes(x.id) ? x.awake : x.name} ${lv(ww.weapons, x.id)}`),
-    ...CHARMS.filter((x) => lv(ww.charms, x.id)).map((x) => `${x.name} ${lv(ww.charms, x.id)}`),
-  ];
   const t = Math.floor(played);
   const clock = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
   // The leading figure is everything this run paid; the parts after it say where some of it came from.
-  const parts = [coins ? `${coins} from coins` : "", ledger ? `${ledger} from the Ledger` : "", tasks.gold ? `${tasks.gold} from tasks` : ""].filter(Boolean);
+  const parts = [coins ? `${coins} from coins` : "", ledger ? `${ledger} from the Ledger` : "", tasks.gold ? `${tasks.gold} from tasks` : "", mastery.gold ? `${mastery.gold} from mastery` : ""].filter(Boolean);
   const list = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}` : parts.join("");
-  const gold: [string, string] = ["Gold earned", `${embers + tasks.gold}${list ? `, of which ${list}` : ""} (total ${meta.embers})`];
+  const gold: [string, string] = ["Gold earned", `${embers + tasks.gold + mastery.gold}${list ? `, of which ${list}` : ""} (total ${meta.embers})`];
   const done: [string, string][] = tasks.done.length ? [["Tasks done", tasks.done.map((d) => `${d.text} (+${d.gold})`).join(", ")]] : [];
+  const mfact = masteryFact(mastery);
   endRun(sh, {
     mode,
     modes: BOARD_MODES,
@@ -676,30 +680,7 @@ function finish(): void {
     // Long Shadow is a damage race: lasting the three minutes is its win.
     outcome: (shadow ? ww.over : ww.dawn) ? "win" : "loss",
     title: shadow ? (ww.over ? "Time's up" : ww.dead ? "Fallen in the shadow" : "Left the shadow") : ww.dawn ? "Victory!" : "Game Over",
-    facts: shadow
-      ? [
-          ["Hero", `${keeper.name}, ${keeper.title}`],
-          ["Damage dealt", score.toLocaleString("en")],
-          ["Damage per second", (played > 0 ? Math.round(score / played) : 0).toLocaleString("en")],
-          ["Time", ww.over ? `${SHADOW_TIME / 60} min, the whole fight` : `${ww.dead ? "fell" : "left"} at ${clock}`],
-          ["Picks", String(ww.level - 1 - ww.pending)],
-          gold,
-          ...done, ...featFacts(ww.feats ?? []),
-          ["Build", build.join(", ")],
-        ]
-      : [
-          ["Hero", `${keeper.name}, ${keeper.title}`],
-          ["Time survived", `${Math.floor(t / 60)} min ${t % 60} s`],
-          ["Kills", ww.kills.toLocaleString("en")],
-          ["Bosses", String(ww.bosses)],
-          ["Level", String(ww.level)],
-          ["Difficulty", String(ww.moon)],
-          ...(ww.edicts?.length ? [["Edicts", edictNames(ww.edicts)] as [string, string]] : []),
-          gold,
-          ...(lit.length ? [["Lanterns lit", lanternText(lit)] as [string, string]] : []),
-          ...done, ...featFacts(ww.feats ?? []),
-          ["Build", build.join(", ")],
-        ],
+    facts: endFacts(ww, { score, played, gold, won: mfact ? [...done, mfact] : done, lit }),
     // Again deals a fresh Daily (it may be a new day); the Weekly keeps the hero and deals this week's edicts.
     // A Weekly whose week has turned shows the new card first, so its edicts are seen before a hero is chosen.
     onAgain: () => (ww.mode === "daily" || (ww.mode === "weekly" && weeklyDraw().week !== weekKey(dayOf(runDate))) ? play(mode) : begin(mode, ww.keeper, ww.mode === "weekly" ? WEEKLY_MOON : ww.moon)),
@@ -746,6 +727,7 @@ function showMenu(): void {
     onPlay: play,
     resume: resumeAct,
     extra: [
+      { label: "Heroes", sub: heroesLine(meta), icon: keeperArt("wren"), onClick: () => heroesPanel(sh, meta, showMenu) },
       { label: "Upgrades", sub: `${meta.embers} gold to spend`, icon: artUrl("w-flare"), onClick: () => workshopPanel(sh, meta, showMenu) },
       { label: "Trinkets", sub: trinketsLine(meta), icon: gearIcon("t-thimble"), onClick: () => trinketPanel(sh, meta, showMenu) },
       { label: "Tasks", sub: tasksLine(meta), icon: artUrl("chest"), onClick: () => tasksPanel(sh, meta, showMenu) },

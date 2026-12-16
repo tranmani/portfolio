@@ -7,6 +7,7 @@ import { TRINKETS, TRINKET_MAX, type TrinketId } from "./trinkets";
 import { isPal, type PalId } from "./pals";
 import { cleanSet, rollDaily, rollWeekly, taskKeys, type TaskSet } from "./tasks";
 import { mileKey, milestones, type MileGain } from "./nights";
+import { cleanXp } from "./mastery";
 
 /** What Lantern Night remembers between runs on this device. */
 export interface Meta {
@@ -42,13 +43,33 @@ export interface Meta {
    * had already seen a dawn. Set once, when such a save is first loaded.
    */
   night1: boolean;
+  /** Mastery XP per keeper (mastery.ts). */
+  mxp: Partial<Record<KeeperId, number>>;
 }
 
 const KEY = "lantern-night:meta";
+/**
+ * Mastery XP is kept beside the profile, not in it: a page from before mastery
+ * rewrites the whole profile without fields it does not know, which would erase
+ * the XP. It never touches this key.
+ */
+const XP_KEY = "lantern-night:mastery";
+
+/** The stored profile and XP as one string, to spot a write from another tab. */
+const stamp = (m: unknown, xp: unknown): string => JSON.stringify([m, xp]);
+/** The XP as this tab last read or wrote it: a save that did not change it leaves the stored XP alone. */
+let lastXp = "{}";
+/** The XP as it stands in storage after this tab's last read or write, for the stamp. */
+let storedXp: unknown = {};
 
 export function loadMeta(now = new Date()): Meta {
   const m = load<Partial<Meta>>(KEY, {});
-  lastJson = JSON.stringify(m);
+  const xp = load<unknown>(XP_KEY, {});
+  lastJson = stamp(m, xp);
+  storedXp = xp;
+  const mxp = cleanXp(xp, KEEPERS.map((k) => k.id));
+  // The cleaned XP, in the keepers' order, so a stored copy in another order never counts as a change.
+  lastXp = JSON.stringify(mxp);
   const keys = taskKeys(now);
   return {
     moon: typeof m.moon === "number" ? Math.max(0, Math.min(MAX_MOON, m.moon)) : 0,
@@ -68,6 +89,7 @@ export function loadMeta(now = new Date()): Meta {
     tasks: cleanSet(m.tasks, keys.day, rollDaily),
     week: cleanSet(m.week, keys.week, rollWeekly),
     miles: cleanMiles(m.miles),
+    mxp,
     night1: m.night1 === true || (m.miles === undefined && Object.values(m.dawns ?? {}).some((v) => typeof v === "number" && v > 0)),
   };
 }
@@ -125,8 +147,24 @@ function cleanMiles(v: unknown): Record<string, number> {
 }
 
 export function storeMeta(meta: Meta): void {
-  save(KEY, meta);
-  lastJson = JSON.stringify(meta);
+  const { mxp, ...rest } = meta;
+  // XP is written only when it changed here, so a gold or gear save never puts back XP another tab has since raised.
+  const xp = JSON.stringify(mxp);
+  if (xp === lastXp) save(KEY, rest);
+  else {
+    // A level's gold and its XP land together or not at all: XP first, and taken back if the profile
+    // then fails (storage full), so a level never pays twice or goes unpaid. The tab keeps both in
+    // memory and the next save tries again.
+    if (!save(XP_KEY, mxp)) return;
+    if (!save(KEY, rest)) {
+      save(XP_KEY, storedXp);
+      return;
+    }
+    storedXp = mxp;
+    lastXp = xp;
+  }
+  // Stamped with the XP as stored, which keeps its own key order when this save left it alone.
+  lastJson = stamp(rest, storedXp);
 }
 
 /** The profile as this tab last read or wrote it, to spot a newer one from another tab. */
@@ -139,7 +177,7 @@ let lastJson = "";
  * arrived yet. True when the profile changed.
  */
 export function syncMeta(meta: Meta): boolean {
-  if (JSON.stringify(load<unknown>(KEY, {})) === lastJson) return false;
+  if (stamp(load<unknown>(KEY, {}), load<unknown>(XP_KEY, {})) === lastJson) return false;
   Object.assign(meta, loadMeta());
   rev++;
   return true;
@@ -156,7 +194,7 @@ export function followOtherTabs(meta: Meta): void {
   if (typeof window === "undefined") return;
   window.addEventListener("storage", (e) => {
     // A null key means the whole store was cleared.
-    if (e.key !== null && !e.key.endsWith(`:${KEY}`)) return;
+    if (e.key !== null && !e.key.endsWith(`:${KEY}`) && !e.key.endsWith(`:${XP_KEY}`)) return;
     syncMeta(meta);
   });
 }

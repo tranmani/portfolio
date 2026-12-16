@@ -33,8 +33,16 @@ const GEN9_DAY = "2026-12-28";
 /** The first week the Weekly plays with the longer pickup reach: 2027-W01 starts on 2027-01-04. */
 const GEN9_WEEK = "2027-W01";
 
-/** The newest rules generation this page knows: what Survival, Endless and Long Shadow play by. */
-export const RULES_NOW = 9;
+/**
+ * The newest rules generation this page knows: what Survival, Endless and Long
+ * Shadow play by. Generation 10 brings keeper mastery stats to Survival and
+ * Endless; a page from before them would resume such a run without the stat,
+ * so it refuses a save from a generation it does not know. The races and Long
+ * Shadow stay on 9, since they leave the mastery stat at home.
+ */
+export const RULES_NOW = 10;
+/** Long Shadow's rules: generation 10 changed nothing in it, so pages on 9 still share its runs. */
+const SHADOW_GEN = 9;
 
 /** The rules a new run plays by: the Daily by its date, so one day's board never mixes two rule sets. */
 export function rulesFor(id: string, date: string): number {
@@ -42,6 +50,7 @@ export function rulesFor(id: string, date: string): number {
     const week = weekKey(dayOf(date));
     return week < GEN8_WEEK ? 7 : week < GEN9_WEEK ? 8 : 9;
   }
+  if (id === "shadow") return SHADOW_GEN;
   if (id !== "daily") return RULES_NOW;
   return date < NEW_RULES_DAY ? 1 : date < GEN3_DAY ? 2 : date < GEN4_DAY ? 3 : date < GEN5_DAY ? 4 : date < GEN6_DAY ? 5 : date < GEN7_DAY ? 6 : date < GEN8_DAY ? 7 : date < GEN9_DAY ? 8 : 9;
 }

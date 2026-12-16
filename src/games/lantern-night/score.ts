@@ -28,10 +28,15 @@ export interface GoldParts {
   ledger: number;
 }
 
-export function goldParts(w: World): GoldParts {
+/** The gold the score alone pays, before coins and the Ledger. */
+export function scoreGold(w: World): number {
   const score = runScore(w);
+  return w.mode === "shadow" ? shadowGold(score) : embersFor(score);
+}
+
+export function goldParts(w: World): GoldParts {
   const coins = coinGold(w);
-  const base = (w.mode === "shadow" ? shadowGold(score) : embersFor(score)) + coins;
+  const base = scoreGold(w) + coins;
   // Whole percents again, so a +20% Ledger never floors a round payout one short.
   const total = Math.floor((base * Math.round(forkGold(w.shop) * 100)) / 100);
   return { total, coins, ledger: total - base };
