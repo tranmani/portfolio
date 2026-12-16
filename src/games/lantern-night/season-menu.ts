@@ -7,7 +7,7 @@ import { type Season, FLAME_TIER, PTS_PER_MIN, RUN_PTS_MAX, TASK_PTS, TIERS, TIE
 type Child = Node | string;
 
 /** This month's points: none yet when the stored season is an older month. A later stored month (clock turned back) is the one shown. */
-function current(meta: Meta, day: string): Season {
+export function currentSeason(meta: Meta, day: string): Season {
   const s = meta.depth.season;
   const now = seasonKey(day);
   return s.key >= now ? s : { key: now, pts: 0 };
@@ -15,7 +15,7 @@ function current(meta: Meta, day: string): Season {
 
 /** The menu's line for the season. */
 export function seasonLine(meta: Meta): string {
-  const s = current(meta, todayKey());
+  const s = currentSeason(meta, todayKey());
   return `${seasonName(s.key)}: tier ${tierOf(s.pts)} of ${TIERS}`;
 }
 
@@ -33,7 +33,7 @@ const reward = (meta: Meta, s: Season, t: number, got: boolean): Child[] => {
 };
 
 function view(meta: Meta, day: string): { kicker: string; body: Child[] } {
-  const s = current(meta, day);
+  const s = currentSeason(meta, day);
   const t = tierOf(s.pts);
   const name = seasonName(s.key);
   const into = t >= TIERS ? TIER_POINTS : s.pts - t * TIER_POINTS;

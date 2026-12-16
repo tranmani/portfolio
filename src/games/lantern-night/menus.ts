@@ -28,7 +28,7 @@ import { EDICTS, WEEKLY_MOON, weekLabel, weeklyDraw, type Edict, type WeeklyDraw
  * shows and where Back leads, so none of them reaches into the game's state.
  */
 
-type Begin = (m: Mode, keeper: KeeperId, moon: number) => void;
+export type Begin = (m: Mode, keeper: KeeperId, moon: number) => void;
 
 /** One line on a Night's milestone lanterns at a difficulty: which are lit, and what the rest pay. */
 function lanternLine(meta: Meta, night: number, moon: number): string {
@@ -114,7 +114,10 @@ export function keeperPanel(sh: Shell, meta: Meta, m: Mode, begin: Begin, back: 
     actions.push({ label: "Companion", sub: palLine(meta), icon: gearIcon(`p-${palNow(meta) ?? "gleaner"}`), onClick: () => palPanel(sh, meta, here, undefined, m.id === "shadow") });
   }
   actions.push({ label: "Back", onClick: back });
-  showPanel(sh, { kicker: m.label, title: "Choose your hero", actions });
+  // The Weekly's card before this list names its edicts from the live draw; a lobby tile's line may be a week old.
+  const night = nightOfMode(m.id);
+  const about = m.id === "weekly" ? "" : [m.blurb, night ? nightDef(night).rule : "", toughText(night || 1)].filter(Boolean).join(" ");
+  showPanel(sh, { kicker: m.label, title: "Choose your hero", body: about ? [h("p", { class: "gx-blurb" }, about)] : [], actions });
 }
 
 /** The shared races: everyone starts equal, with no workshop, no trinkets, no companion and level 1 skills. */

@@ -4,15 +4,14 @@ import { Loop, onLeave } from "../core/loop";
 import { dailySeed, hashString, randomSeed, todayKey, dayOf, weekKey } from "../core/rng";
 import { load, save, remove, buzz } from "../core/store";
 import { tone, chime, noise } from "../core/audio";
-import { best } from "../core/scores";
 import { pointer, Keys } from "../core/input";
-import { shell, boot, menu, showPanel, hidePanel, panelOpen, bindPause, hapticsAction, endRun, renderPageBoards, toast, focusStage, h, runStart, track, type Action, type Mode } from "../core/ui";
+import { shell, boot, showPanel, hidePanel, panelOpen, bindPause, hapticsAction, endRun, renderPageBoards, toast, focusStage, h, runStart, track, type Action, type Mode } from "../core/ui";
 import { boardOpen, closedText } from "../core/online";
-import { KEEPERS, WEAPONS, CHARMS, ENEMIES, FEATS, MAX_MOON, lv, offers, offerFor, offerKey, offerName, offerText, type KeeperId, type Offer } from "./content";
+import { KEEPERS, WEAPONS, CHARMS, ENEMIES, MAX_MOON, lv, offers, offerFor, offerKey, offerName, offerText, type KeeperId, type Offer } from "./content";
 import { applyEdicts, newWorld, step, withRng, snapshot, statsOf, type World, type RunMode } from "./sim";
 import { draw, kick, burst, clearFx, setFlameSource, type Screen, type Stick } from "./draw";
 import { DEFAULT_FLAME, wornFlame } from "./looks";
-import { keeperArt, loadArt, loadNightArt, weaponIcon, awakeIcon, charmIcon, relicIcon, gearIcon, url as artUrl } from "./art";
+import { loadArt, loadNightArt, weaponIcon, awakeIcon, charmIcon, url as artUrl } from "./art";
 import { chestReveal, prizeText, reduced } from "./chest-reveal";
 import { RACE_VIEW, draftBanned, raceView, type Ev } from "./world";
 import { BONDS, LIMIT_MAX } from "./bonds";
@@ -20,9 +19,8 @@ import { bossChoice } from "./boss-choice";
 import { bossOwed, starSlots, weaponSlots } from "./constellations";
 import { BOONS, BOON_TIME, boonText } from "./omens";
 import { bossTitle } from "./bosses";
-import { synergyPanel } from "./synergies";
 import { followOtherTabs, freshTasks, lanternText, lightLanterns, loadMeta, storeMeta, syncMeta, unlockFeats, type Meta } from "./meta";
-import { keeperPanel, codexPanel, featsPanel, buildPanel, nightPanel, otherTabPanel, weeklyPanel } from "./menus";
+import { keeperPanel, buildPanel, nightPanel, otherTabPanel, weeklyPanel } from "./menus";
 import { dailyDraw, rulesFor, stillPlayable } from "./rules";
 import { EDICTS, WEEKLY_MOON, awakeNote, cleanEdicts, edictNames, weekLabel, weeklyDraw } from "./weekly";
 import { NIGHTS, nightArt, nightDef, nightMode, nightOfMode, nightsOpen } from "./nights";
@@ -32,19 +30,15 @@ import { SKILLS, skillLevel } from "./skill-data";
 import { SHADOW_BOSS, SHADOW_EVERY, SHADOW_PICKS, newShadow } from "./shadow";
 import { goldParts, runScore, scoreGold } from "./score";
 import { gainMastery, runXp } from "./mastery";
-import { heroesLine, heroesPanel, masteryFact } from "./mastery-menu";
-import { calendarLine, calendarPanel } from "./calendar-menu";
+import { masteryFact } from "./mastery-menu";
 import { payDepth } from "./payouts";
-import { seasonLine, seasonPanel } from "./season-menu";
 import { chestFact } from "./stages";
 import { TRINKET_MAX } from "./trinkets";
 import { endFacts } from "./end-facts";
 import { runFacts, settle } from "./tasks";
 import { featToast, loadout } from "./loadout";
-import { workshopPanel } from "./workshop-menu";
+import { noteKeeper, openLobby } from "./lobby-menu";
 import { followRunTabs, markReplaced, newRunId, replacedSince, saveSlots, savedId } from "./run-tabs";
-import { trinketPanel, trinketsLine } from "./trinket-menu";
-import { tasksLine, tasksPanel } from "./tasks-menu";
 
 /**
  * Lantern Night: walk, and your lantern's weapons fight on their own. Every
@@ -138,6 +132,7 @@ void loadArt();
 // ---- Run lifecycle ----
 function begin(m: Mode, keeper: KeeperId, moon: number): void {
   runStart(m.id);
+  noteKeeper(keeper);
   mode = m;
   runDate = todayKey();
   // The Weekly is dealt by the week of the day the run begins, which is also the board it posts to.
@@ -242,6 +237,7 @@ function resume(s: Saved): void {
   mode = modeOf(w);
   if ((w.night ?? 1) > 1) void loadNightArt(nightArt(w.night!));
   runStart(mode.id, { resumed: true });
+  noteKeeper(w.keeper);
   runDate = s.date;
   const chests = Array.isArray(s.reveals) ? s.reveals.filter((e) => e && e.t === "chest" && Array.isArray(e.prizes)) : [];
   // Same order as live play: unopened chests, the boss choices, then any level-ups.
@@ -735,25 +731,17 @@ function showMenu(): void {
         },
       }
     : null;
-  menu(sh, {
-    reopen: showMenu,
-    blurb: "Move, and your weapons auto-attack. Level up, pick upgrades, evolve weapons, and survive until the final boss.",
-    // The Weekly's line names this week's edicts.
-    modes: info.modes.map((m) => (m.id === "weekly" ? { ...m, blurb: `${weekLabel(weekKey())}: ${edictNames(weeklyDraw().edicts)}` } : m)),
-    best: (m) => best(GAME, m.id),
-    onPlay: play,
+  openLobby({
+    sh,
+    meta,
     resume: resumeAct,
-    extra: [
-      { label: "Heroes", sub: heroesLine(meta), icon: keeperArt("wren"), onClick: () => heroesPanel(sh, meta, showMenu) },
-      { label: "Upgrades", sub: `${meta.embers} gold to spend`, icon: artUrl("w-flare"), onClick: () => workshopPanel(sh, meta, showMenu) },
-      { label: "Trinkets", sub: trinketsLine(meta), icon: gearIcon("t-thimble"), onClick: () => trinketPanel(sh, meta, showMenu) },
-      { label: "Tasks", sub: tasksLine(meta), icon: artUrl("chest"), onClick: () => tasksPanel(sh, meta, showMenu) },
-      { label: "Calendar", sub: calendarLine(meta), icon: artUrl("prop-lantern"), onClick: () => calendarPanel(sh, meta, showMenu) },
-      { label: "Season", sub: seasonLine(meta), icon: artUrl("s-sunburst"), onClick: () => seasonPanel(sh, meta, showMenu) },
-      { label: "Synergies", sub: "Evolutions, bonds and relics", icon: relicIcon("star"), onClick: () => synergyPanel(sh, showMenu) },
-      { label: "Bestiary", sub: "Every enemy you have met", icon: artUrl("shade"), onClick: () => codexPanel(sh, meta, showMenu) },
-      { label: "Achievements", sub: `${meta.feats.length}/${FEATS.length}`, onClick: () => featsPanel(sh, meta, showMenu) },
-    ],
+    // The Weekly's tile names this week's edicts; Survival is the stage and its Play button.
+    modes: info.modes.filter((m) => m.id !== "dusk").map((m) => (m.id === "weekly" ? { ...m, blurb: `${weekLabel(weekKey())}: ${edictNames(weeklyDraw().edicts)}` } : m)),
+    boards: BOARD_MODES,
+    play,
+    replaceOk: () => !savedRun() || confirmReplace(),
+    begin,
+    back: showMenu,
   });
   loop.wake();
 }
