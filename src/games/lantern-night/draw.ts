@@ -556,7 +556,7 @@ export function draw(c: CanvasRenderingContext2D, w: World, S: Screen, stick: St
     }
   }
 
-  drawBeams(c, w);
+  drawBeams(c, w, { x0: camX - hw, y0: camY - hh, x1: camX + hw, y1: camY + hh });
   drawZaps(c, w);
 
   // Rings

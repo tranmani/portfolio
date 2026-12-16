@@ -159,6 +159,8 @@ export interface Beam {
   dmg: number;
   life: number;
   tick: number;
+  /** Generation 13: seconds between ticks; BEAM_TICK when absent. */
+  every?: number;
   x?: number;
   y?: number;
 }

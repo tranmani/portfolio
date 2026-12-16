@@ -1,4 +1,4 @@
-import { lv } from "./content";
+import { TOUGH_GEN, lv } from "./content";
 import { weaponNow, type Item, type World } from "./world";
 import { art, glow, rgb, url } from "./art";
 import { beamFrom, sealAt } from "./arsenal";
@@ -122,11 +122,50 @@ export function drawCoin(c: CanvasRenderingContext2D, w: World, it: Item): void 
   }
 }
 
-/** Moonbeams: a soft wide band with a bright core, fading in and out. */
-export function drawBeams(c: CanvasRenderingContext2D, w: World): void {
+/**
+ * How far a ray from (x, y) along (ux, uy) runs before it leaves the box grown by `pad` on every
+ * side, or -1 when it never crosses that box. Works when the ray starts outside the box too.
+ */
+function toEdge(x: number, y: number, ux: number, uy: number, box: ViewBox, pad: number): number {
+  let t0 = 0;
+  let t1 = Infinity;
+  for (const [p, u, lo, hi] of [
+    [x, ux, box.x0 - pad, box.x1 + pad],
+    [y, uy, box.y0 - pad, box.y1 + pad],
+  ] as const) {
+    if (Math.abs(u) < 1e-9) {
+      if (p < lo || p > hi) return -1;
+      continue;
+    }
+    const a = (lo - p) / u;
+    const b = (hi - p) / u;
+    t0 = Math.max(t0, Math.min(a, b));
+    t1 = Math.min(t1, Math.max(a, b));
+  }
+  return t0 <= t1 ? t1 : -1;
+}
+
+/** The part of the field on screen, in world units. */
+export interface ViewBox {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
+/**
+ * Moonbeams: a soft wide band with a bright core, fading in and out. From generation 13 a beam
+ * is drawn only up to a little short of the screen edge, so on a narrow phone a big Moon Cross
+ * still shows its tips instead of bright lines running off every side. It still burns its full
+ * length.
+ */
+export function drawBeams(c: CanvasRenderingContext2D, w: World, box?: ViewBox): void {
   if (!w.beams?.length) return;
   c.globalCompositeOperation = "lighter";
   c.lineCap = "round";
+  // Lighter blending adds the beams up: past six at once the soft bands dim, so a
+  // full Moon Cross with Mirror Seals does not wash the whole field out.
+  const crowd = Math.min(1, Math.sqrt(6 / w.beams.length));
   for (const b of w.beams) {
     const [bx, by] = beamFrom(w, b);
     const ux = Math.cos(b.a);
@@ -136,8 +175,14 @@ export function drawBeams(c: CanvasRenderingContext2D, w: World): void {
     const s0 = b.x === undefined ? KEEPER_GAP : 0;
     const x0 = bx + ux * s0;
     const y0 = by + uy * s0;
-    const x1 = bx + ux * b.len;
-    const y1 = by + uy * b.len;
+    // The box is grown by the beam's soft band, so a beam just off screen whose band still
+    // shows is clipped too; one that misses even that box is not drawn.
+    const pad = b.wd * 2;
+    const edge = box && w.gen >= TOUGH_GEN ? toEdge(bx, by, ux, uy, box, pad) : Infinity;
+    if (edge < 0) continue;
+    const len = Math.min(b.len, Math.max(s0 + 24, edge - pad - b.wd * 1.6 - 6));
+    const x1 = bx + ux * len;
+    const y1 = by + uy * len;
     const f = Math.min(1, b.life * 4);
     const pulse = 0.85 + Math.sin(w.t * 30 + b.a * 7) * 0.15;
     // From the lantern the beam rises out of nothing over its first steps.
@@ -148,11 +193,11 @@ export function drawBeams(c: CanvasRenderingContext2D, w: World): void {
       g.addColorStop(1, color);
       return g;
     };
-    c.globalAlpha = 0.16 * f;
+    c.globalAlpha = 0.16 * f * crowd;
     c.strokeStyle = paint("#9fb8ff");
     c.lineWidth = b.wd * 2;
     line(c, x0, y0, x1, y1);
-    c.globalAlpha = 0.38 * f * pulse;
+    c.globalAlpha = 0.38 * f * pulse * crowd;
     c.strokeStyle = paint("#d8e4ff");
     c.lineWidth = b.wd * 0.9;
     line(c, x0, y0, x1, y1);
@@ -160,7 +205,7 @@ export function drawBeams(c: CanvasRenderingContext2D, w: World): void {
     c.strokeStyle = paint("#ffffff");
     c.lineWidth = Math.max(1.5, b.wd * 0.3);
     line(c, x0, y0, x1, y1);
-    c.globalAlpha = 0.4 * f;
+    c.globalAlpha = 0.4 * f * crowd;
     glowAt(c, BEAM, x1, y1, b.wd * 1.6);
   }
   c.lineCap = "butt";

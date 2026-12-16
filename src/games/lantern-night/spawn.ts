@@ -1,6 +1,6 @@
 import type { Rand } from "../core/rng";
 import { tollMods } from "./hazard-rules";
-import { BOSS_EVERY, DAWN, ENEMIES, PACE_GEN, dmgScale, hpScale, moonMods, spawnRate, waveMix, type EnemyKind } from "./content";
+import { BOSS_EVERY, DAWN, ENEMIES, PACE_GEN, TOUGH_GEN, dmgScale, hpScale, moonMods, spawnRate, toughHp, waveMix, type EnemyKind } from "./content";
 import { edictMods } from "./weekly";
 import type { Enemy, World } from "./world";
 import { elitePack, emberRain, fresh, rollAffix, treasureMoth } from "./omens";
@@ -30,7 +30,8 @@ export function spawn(w: World, k: EnemyKind, x: number, y: number, elite = fals
   const mm = moonMods(w.moon);
   const nd = nightDef(w.night);
   const em = edictMods(w);
-  const hp = (d.boss ? d.hp * mm.boss * bossScale * em.bossHp : d.hp * hpScale(diffT(w)) * mm.hp * (elite ? 8 : 1) * em.hp) * nd.hp;
+  const tough = w.gen >= TOUGH_GEN ? toughHp(diffT(w)) : 1;
+  const hp = (d.boss ? d.hp * mm.boss * bossScale * em.bossHp : d.hp * hpScale(diffT(w)) * mm.hp * (elite ? 8 : 1) * em.hp * tough) * nd.hp;
   const e: Enemy = {
     id: w.nextId++,
     k,

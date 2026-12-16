@@ -80,6 +80,20 @@ export function waveMix(seconds: number): [EnemyKind, number][] {
  * cost fewer sparks (content.ts xpNeed). The races and Long Shadow keep their own generations.
  */
 export const PACE_GEN = 12;
+
+/**
+ * Rules generation 13: tougher shadows in Survival and Endless. On generation 12 about
+ * three in five shadows died to a single hit all night long, even with an empty workshop,
+ * so on 13 every shadow but a boss has 25% more health, and 40% more at the start of the
+ * night, fading to the 25% by minute 6. Bosses keep their health. A stronger rise (40%, 80%
+ * at the start) cost Sable on Night 3 half her wins in the first minutes.
+ */
+export const TOUGH_GEN = 13;
+
+/** The generation 13 health factor for a shadow spawned at this time of the night. */
+export function toughHp(seconds: number): number {
+  return 1.25 + 0.15 * Math.max(0, 1 - seconds / 360);
+}
 /** How much faster a generation-12 Night spawns at 0:00 (fading to nothing at 5:00), and how many more shadows it holds. */
 const OPEN_RATE = 0.6;
 const OPEN_CAP = 40;

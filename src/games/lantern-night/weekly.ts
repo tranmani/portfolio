@@ -1,6 +1,7 @@
 import { Rand, hashString, weekKey } from "../core/rng";
 import type { Stats } from "./content";
 import { RACE_NIGHTS } from "./nights";
+import { TOUGH_GEN } from "./enemies";
 
 /**
  * The Weekly challenge: one Night and three edicts, drawn from the week's key,
@@ -67,7 +68,12 @@ const has = (w: { edicts?: readonly Edict[] }, e: Edict) => !!w.edicts?.includes
 export const drought = (w: { edicts?: readonly Edict[] }): boolean => has(w, "drought");
 
 /** What an edict changes in an evolution's text: under Drought, Sunrise heals only when its pulse hits. */
-export const awakeNote = (w: { edicts?: readonly Edict[] }, id: string): string => (drought(w) && id === "flare" ? " Under Drought it heals only when the pulse hits." : "");
+/** A line added after an evolution's text: how a Weekly edict or the run's rules change it. */
+export function awakeNote(w: { edicts?: readonly Edict[]; gen?: number }, id: string): string {
+  if (drought(w) && id === "flare") return " Under Drought it heals only when the pulse hits.";
+  if (id === "beam" && (w.gen ?? 0) >= TOUGH_GEN) return " But a beam never lasts past the next volley, and the cross fires sooner, so with a short cooldown its beams can even end sooner than before.";
+  return "";
+}
 
 export function edictStats(w: { edicts?: readonly Edict[] }, s: Stats): Stats {
   if (!w.edicts?.length) return s;

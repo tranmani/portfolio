@@ -1,6 +1,6 @@
-import { type WStat } from "./content";
+import { TOUGH_GEN, type Offer, type WStat } from "./content";
 import { near, nearest } from "./grid";
-import { K, R, fx, weaponNow, type Beam, type Enemy, type World } from "./world";
+import { K, R, fx, statsOf, weaponNow, type Beam, type Enemy, type World } from "./world";
 import { hit } from "./combat";
 import { capPatches, shoot } from "./weapons";
 import { onGround } from "./shape";
@@ -44,13 +44,19 @@ export function fireArsenal(w: World, id: "storm" | "beam" | "pool", s: WStat, a
       bolt(w, w.x, w.y - 10, t, s.pierce, s.area, s.dmg, awake, true);
     }
   } else if (id === "beam") {
-    const wd = beamWidth(s.area);
-    const t = nearest(w, w.x, w.y, s.area);
+    // Generation 13 keeps a big-Area Moon Cross on the screen: the reach grows slowly past
+    // BEAM_SOFT, and a volley ends by the time the next one fires, so two never stack.
+    const g13 = w.gen >= TOUGH_GEN;
+    const len = g13 ? beamReach(s.area) : s.area;
+    const life = g13 ? Math.min(s.dur, s.cd) : s.dur;
+    const [dmg, every] = g13 ? beamPace(life, s.dmg) : [s.dmg, undefined];
+    const wd = beamWidth(len);
+    const t = nearest(w, w.x, w.y, len);
     const a0 = t ? Math.atan2(t.y - (w.y - 8), t.x - w.x) : Math.atan2(w.fy0, w.fx0);
     // The first beam is on the target; the rest fan out to either side in turn.
-    for (let i = 0; i < s.count; i++) addBeam(w, { a: a0 + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * BEAM_FAN, len: s.area, wd, dmg: s.dmg, life: s.dur, tick: 0 });
+    for (let i = 0; i < s.count; i++) addBeam(w, { a: a0 + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * BEAM_FAN, len, wd, dmg, life, tick: 0, every });
     // Moon Cross: three more beams square off the main one.
-    if (awake) for (let i = 1; i < 4; i++) addBeam(w, { a: a0 + (i * Math.PI) / 2, len: s.area, wd, dmg: s.dmg, life: s.dur, tick: 0 }, false);
+    if (awake) for (let i = 1; i < 4; i++) addBeam(w, { a: a0 + (i * Math.PI) / 2, len, wd, dmg, life, tick: 0, every }, false);
   } else {
     const cand: Enemy[] = [];
     near(w, w.x, w.y, POOL_REACH, (e) => cand.push(e));
@@ -80,6 +86,48 @@ const POOL_SPREAD = 0.9;
 const BEAM_CAP = 40;
 /** Radians between the beams of one Moonbeam volley. */
 const BEAM_FAN = 0.32;
+
+/** Generation 13: the Moonbeam reach past which extra Area adds only a quarter as much length. */
+export const BEAM_SOFT = 220;
+
+/** A Moonbeam's length on generation 13 for its Area: in full up to BEAM_SOFT, then a quarter of the rest. */
+export function beamReach(area: number): number {
+  return area <= BEAM_SOFT ? area : BEAM_SOFT + (area - BEAM_SOFT) / 4;
+}
+
+/**
+ * Generation 13: what a Moonbeam level-up card's Length or Duration really adds in this run,
+ * when the reach soft cap or the cooldown cap takes some of it. Empty when the card is exact.
+ */
+export function beamCapNote(w: World, o: Offer): string {
+  if (w.gen < TOUGH_GEN || o.t !== "weapon" || o.id !== "beam" || o.level <= 1) return "";
+  const st = statsOf(w);
+  const a = weaponNow(w, "beam", st);
+  const b = weaponNow({ ...w, weapons: { ...w.weapons, beam: o.level } }, "beam", st);
+  let note = "";
+  const rawLen = b.area - a.area;
+  const len = beamReach(b.area) - beamReach(a.area);
+  if (rawLen - len > 0.5) note += ` Past the length cap that is only +${Math.round(len)}.`;
+  const rawLife = b.dur - a.dur;
+  const life = Math.min(b.dur, b.cd) - Math.min(a.dur, a.cd);
+  if (rawLife > 0.01 && rawLife - life > 0.01) {
+    note += life < 0.01 ? " A beam already lasts until the next volley, so the longer duration adds nothing now." : ` A beam ends at the next volley, so it lasts only +${life.toFixed(2)}s longer.`;
+  }
+  return note;
+}
+
+/**
+ * Generation 13: the damage per tick and the seconds between ticks for a Moonbeam that lives
+ * `life` seconds. A volley deals the damage of life / BEAM_TICK + 0.5 ticks, so its total grows
+ * smoothly with its life instead of in whole ticks. Without this, a cooldown upgrade that
+ * shortened the life could drop a whole tick and lower the beam's damage per second.
+ * The ticks are spread so the last one lands half a tick before the beam ends.
+ */
+export function beamPace(life: number, dmg: number): [number, number] {
+  const share = life / BEAM_TICK + 0.5;
+  const n = Math.max(1, Math.round(share));
+  return [(dmg * share) / n, life / (n - 0.5)];
+}
 
 /** A Moonbeam's half-width for its length: longer beams are a little thicker. */
 function beamWidth(len: number): number {
@@ -155,7 +203,7 @@ export function stepBeams(w: World, dt: number): void {
     b.life -= dt;
     b.tick -= dt;
     if (b.tick > 0 || b.life <= 0) continue;
-    b.tick += BEAM_TICK;
+    b.tick += b.every ?? BEAM_TICK;
     const [x0, y0] = beamFrom(w, b);
     const ux = Math.cos(b.a);
     const uy = Math.sin(b.a);
@@ -252,12 +300,14 @@ function burst(w: World, x: number, y: number, s: WStat): void {
   const m = K.bp.mirror;
   if (!m) return;
   const b = weaponNow(w, "beam", K.st);
-  const len = b.area * MIRROR_LEN;
+  // The same reach as the keeper's own beams, so the bond does not bypass generation 13's soft cap.
+  const reach = w.gen >= TOUGH_GEN ? beamReach(b.area) : b.area;
+  const len = reach * MIRROR_LEN;
   const t = nearest(w, x, y, len);
   if (!t) return;
   const a = Math.atan2(t.y - y, t.x - x);
   // The first beam is on the target; an evolved pair adds one just beside it.
-  for (let i = 0; i < m; i++) addBeam(w, { a: a + i * 0.3, len, wd: beamWidth(b.area), dmg: b.dmg, life: 0.6, tick: 0, x, y }, false);
+  for (let i = 0; i < m; i++) addBeam(w, { a: a + i * 0.3, len, wd: beamWidth(reach), dmg: b.dmg, life: 0.6, tick: 0, x, y }, false);
 }
 
 /** Temple Bell: each Bell wave restores one burst seal (two once both are evolved). */

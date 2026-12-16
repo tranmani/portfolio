@@ -1,6 +1,7 @@
 import type { Rand } from "../core/rng";
 import { dmgScale, hpScale, waveMix, type Stats } from "./content";
 import { near } from "./grid";
+import { TOUGH_GEN, toughHp } from "./enemies";
 import { eliteAt, spawn } from "./spawn";
 import { nightMix } from "./nights";
 import { COURT, onGround, shapeOf } from "./shape";
@@ -284,9 +285,11 @@ export function treasureMoth(w: World): void {
   let y = w.y + Math.sin(a) * MOTH_FAR;
   if (shape !== "open") [x, y] = onGround(w, x, y, 10);
   const e = spawn(w, "wisp", x, y);
-  // Its own toughness and pace replace the wisp's, so the Weekly's edicts (Swarm, Bulwark, Restless) apply here too.
+  // Its own toughness and pace replace the wisp's, so the Weekly's edicts (Swarm, Bulwark, Restless)
+  // and generation 13's tougher shadows apply here too.
   const em = edictMods(w);
-  e.max = e.hp = 60 * hpScale(w.t) * em.hp;
+  const tough = w.gen >= TOUGH_GEN ? toughHp(w.t) : 1;
+  e.max = e.hp = 60 * hpScale(w.t) * em.hp * tough;
   e.r = 10;
   e.spd = 84 * em.speed;
   e.dmg = 0;

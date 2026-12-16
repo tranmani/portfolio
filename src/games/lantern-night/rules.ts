@@ -40,11 +40,12 @@ const GEN9_WEEK = "2027-W01";
  * so it refuses a save from a generation it does not know. Generation 11 brings
  * starred trinkets (ranks 4 and 5) the same way. Generation 12 brings the fuller
  * opening (enemies.ts PACE_GEN): a run on it spawns and levels faster than an
- * older page would replay it. The races and Long Shadow stay on 9, since they
- * leave the mastery stat and stars at home and keep their old pace.
+ * older page would replay it. Generation 13 brings tougher shadows and a Moon Cross
+ * that stays on the screen (enemies.ts TOUGH_GEN). The races and Long Shadow stay on 9,
+ * since they leave the mastery stat and stars at home and keep their old pace.
  */
-export const RULES_NOW = 12;
-/** Long Shadow's rules: generations 10 to 12 changed nothing in it, so pages on 9 still share its runs. */
+export const RULES_NOW = 13;
+/** Long Shadow's rules: generations 10 to 13 changed nothing in it, so pages on 9 still share its runs. */
 const SHADOW_GEN = 9;
 
 /** The rules a new run plays by: the Daily by its date, so one day's board never mixes two rule sets. */

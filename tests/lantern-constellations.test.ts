@@ -3,7 +3,7 @@ import { K, newWorld, openChest, snapshot, statsOf, step, takeRelic, weaponNow, 
 import { spawn } from "../src/games/lantern-night/spawn";
 import { offerPool } from "../src/games/lantern-night/content";
 import { STAR_DMG, STAR_GEN, bossOwed, inStar, offerStars, starBonds, starSlots, takeStar, weaponSlots } from "../src/games/lantern-night/constellations";
-import { rulesFor, stillPlayable } from "../src/games/lantern-night/rules";
+import { RULES_NOW, rulesFor, stillPlayable } from "../src/games/lantern-night/rules";
 
 /** A keeper whose Kindle (Flare + Embers) and Starfall (Arrows + Comet) pairs are both evolved. */
 function ready(gen = STAR_GEN, seed = 7): World {
@@ -174,7 +174,7 @@ describe("Lantern Night constellations", () => {
     expect(rulesFor("weekly", "2027-01-04")).toBe(9);
     expect(rulesFor("daily", "2026-12-27")).toBe(8);
     expect(rulesFor("daily", "2026-12-28")).toBe(9);
-    expect(rulesFor("dusk", "2026-12-16")).toBe(12);
+    expect(rulesFor("dusk", "2026-12-16")).toBe(RULES_NOW);
     expect(rulesFor("shadow", "2026-12-16")).toBe(9);
     const now = new Date("2026-12-29T12:00:00Z");
     expect(stillPlayable({ mode: "weekly", gen: 7 }, "2026-12-29", now)).toBe(false);

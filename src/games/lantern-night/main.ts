@@ -8,6 +8,7 @@ import { pointer, Keys } from "../core/input";
 import { shell, boot, showPanel, hidePanel, panelOpen, bindPause, hapticsAction, endRun, renderPageBoards, toast, focusStage, h, runStart, track, type Action, type Mode } from "../core/ui";
 import { boardOpen, closedText, NAME_EVENT } from "../core/online";
 import { KEEPERS, WEAPONS, CHARMS, ENEMIES, MAX_MOON, lv, offers, offerFor, offerKey, offerName, offerText, type KeeperId, type Offer } from "./content";
+import { beamCapNote } from "./arsenal";
 import { applyEdicts, newWorld, step, withRng, snapshot, statsOf, type World, type RunMode } from "./sim";
 import { draw, kick, burst, clearFx, setFlameSource, type Screen, type Stick } from "./draw";
 import { DEFAULT_FLAME, wornFlame } from "./looks";
@@ -303,7 +304,7 @@ function levelPanel(fresh = true, swapped = -1): void {
   const actions: Action[] = offered.map((o, i) =>
     banishing
       ? { label: offerName(o), sub: banishable(o) ? "Banish this" : "Cannot be banished", icon: offerIcon(o), disabled: !banishable(o), onClick: () => banish(i) }
-      : { label: offerName(o), sub: offerText(o, ww.weapons), icon: offerIcon(o), onClick: () => take(o) },
+      : { label: offerName(o), sub: offerText(o, ww.weapons) + beamCapNote(ww, o), icon: offerIcon(o), onClick: () => take(o) },
   );
   if (banishing) actions.push({ label: "Cancel", sub: "Keep every choice", primary: true, onClick: () => { banishing = false; levelPanel(false); } });
   else {

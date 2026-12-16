@@ -9,7 +9,7 @@ import { spawn, spawnTick } from "../src/games/lantern-night/spawn";
 
 describe("Lantern Night rules generation 12", () => {
   it("is the newest generation, and its runs save to slots older pages never read", () => {
-    expect(RULES_NOW).toBe(PACE_GEN);
+    expect(RULES_NOW).toBeGreaterThanOrEqual(PACE_GEN);
     expect(PACE_SLOT_GEN).toBe(PACE_GEN);
     const { all, of } = saveSlots("lantern-night");
     expect(of("dusk", 1, 12)).toBe("save-g12:lantern-night");
