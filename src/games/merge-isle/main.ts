@@ -2,23 +2,27 @@ import { gameBySlug } from "../catalog";
 import { Loop, onLeave } from "../core/loop";
 import { dailySeed, dailyStillOpen, dayOf, randomSeed, todayKey } from "../core/rng";
 import { load, save, remove } from "../core/store";
-import { tone, chime } from "../core/audio";
+import { chime } from "../core/audio";
 import { best, getBoard, type Result } from "../core/scores";
-import { forControl, pointer } from "../core/input";
 import { h, shell, boot, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, recordRun, renderPageBoards, toast, focusStage, worldBox, track, runStart, type Mode } from "../core/ui";
 import { online } from "../core/online";
 import { NAMED, RUSH_SECONDS, buildingName, islandDef, shortCoins, shortRate, startCoins } from "./content";
-import { build, buildCost, canShop, catchGull, deliver, emptyPlot, fx, goalMet, iceAt, income, isOpen, lavaPlots, move, newGame, plotIncome, plotNote, sail, settleAway, tap, tick, validGame } from "./rules";
+import { awayShare, build, buildCost, canShop, catchGull, collectShell, deliver, emptyPlot, fx, goalMet, iceAt, income, isOpen, move, newGame, plotIncome, plotNote, sail, settleAway, tap, tick, validGame } from "./rules";
 import { SHOP } from "./content";
 import type { Game } from "./state";
 import { View } from "./view3d";
 import { Pops } from "./pops";
 import { Hud, tipFor } from "./hud";
 import { Effects } from "./effects";
-import { KEY_DIRS, nearestPlot } from "./nav";
+import { bindControls } from "./controls";
 import { ordersPanel } from "./orders-panel";
 import { journal, type FeatCtx } from "./feats";
-import { awayPanel, bookPanel, forgetPanel, howPanel, panelKind, perksPanel, refreshPanel, sailPanel, shopPanel } from "./panels";
+import { dailyPanel } from "./daily-panel";
+import { shellReady } from "./daily";
+import { boatHome } from "./voyage";
+import { boatPanel, cabinetPanel, type BoatHost } from "./voyage-panel";
+import { tierText } from "./endgame";
+import { awayPanel, bookPanel, forgetPanel, howPanel, perksPanel, refreshPanel, sailPanel, shopPanel } from "./panels";
 
 /**
  * Merge Isle: a cosy merge-and-idle island builder. Drag two matching
@@ -105,6 +109,7 @@ const hud = new Hud(
     perks: () => openPerks(),
     book: () => side((back) => bookPanel(sh, bookFound(), thumb, back, runMastery())),
     orders: () => openOrders(),
+    daily: () => openDaily(),
   },
   thumb,
 );
@@ -230,7 +235,7 @@ function say(text: string): void {
 // ---- Saving ----
 function persist(): void {
   if (!g || !live || stale) return;
-  if (!document.hidden) g.seen = Date.now();
+  stamp();
   save(key(mode.id), { g, mode: mode.id, date: runDate, seconds, entry, counted, played, recorded: recordedFame } satisfies Saved);
   save(`last:${GAME}`, mode.id);
 }
@@ -319,16 +324,37 @@ function drain(): void {
     if (effects.play(g, f)) keep = true;
   }
   if (keep) persist();
-  if (g.mode === "run" && g.fame > 0 && g.fame !== recordedFame) recordSoon();
   marks();
   refresh();
-  feats();
+  progress();
   kick();
+}
+
+/** Leaderboard and achievements after anything that may change Fame, effects or not. */
+function progress(): void {
+  if (!g) return;
+  if (g.mode === "run" && g.fame > 0 && g.fame !== recordedFame) recordSoon();
+  feats();
+}
+
+/**
+ * Moves the game clock to now. Daily tasks and the festival read the day from
+ * it, so an action just after midnight UTC counts for the new day. A sleeping
+ * computer leaves the page visible but stops the clock: a gap of more than
+ * five seconds is paid like time away before the clock moves past it.
+ */
+function stamp(): void {
+  if (!g || document.hidden) return;
+  if (live && Date.now() - g.seen > 5000) {
+    const away = settleAway(g);
+    if (away.coins > 0) toast(sh, `+${shortCoins(away.coins)} coins while you were away`, 2400);
+  }
+  g.seen = Date.now();
 }
 
 function feats(): void {
   if (!g) return;
-  journal.check(sh, { g, gulls: journal.stat("gulls"), merges: journal.stat("merges"), orders: journal.stat("orders"), festivals: journal.stat("festivals") } satisfies FeatCtx);
+  journal.check(sh, { g, gulls: journal.stat("gulls"), merges: journal.stat("merges"), orders: journal.stat("orders"), festivals: journal.stat("festivals"), sweeps: journal.stat("sweeps") } satisfies FeatCtx);
 }
 
 // ---- Actions ----
@@ -346,6 +372,7 @@ function doBuild(): void {
     toast(sh, `Need ${shortCoins(cost - i.coins)} more coins`, 1200);
     return;
   }
+  stamp();
   if (build(g) >= 0) {
     journal.add("builds");
     drain();
@@ -354,6 +381,7 @@ function doBuild(): void {
 
 function doGull(): void {
   if (!g || !running()) return;
+  stamp();
   if (catchGull(g)) drain();
 }
 
@@ -364,7 +392,7 @@ function doMove(a: number, b: number): void {
     return;
   }
   // The festival week is read from the game clock; set it now so a merge just after Monday 00:00 UTC counts for the new week.
-  if (!document.hidden) g.seen = Date.now();
+  stamp();
   if (move(g, a, b)) {
     drain();
     persist();
@@ -390,12 +418,17 @@ function usePlot(p: number, withCoins: boolean): void {
     else if (withCoins) say("Empty plot.");
     return;
   }
+  // A tap can finish a daily task; keep that news in the same announcement.
+  let told = "";
   if (withCoins) {
+    const before = sr.textContent;
+    stamp();
     tap(g, p);
     drain();
+    if (sr.textContent !== before) told = `${sr.textContent} `;
   }
   sel = p;
-  say(`${buildingName(i.plots[p]!)} picked up. ${matches(p).length} matches.`);
+  say(`${told}${buildingName(i.plots[p]!)} picked up. ${matches(p).length} matches.`);
   if (note && `${p} ${note}` !== noted) toast(sh, note, 2400);
   noted = `${p} ${note}`;
   marks();
@@ -493,6 +526,55 @@ function openPerks(): void {
       back,
     ),
   );
+}
+
+/** The boat panels' link back into the game. */
+function boatHost(back: () => void): BoatHost {
+  const saved = () => {
+    refresh();
+    progress();
+    persist();
+  };
+  return { sh, game: () => g, back, say, saved };
+}
+
+function openDaily(): void {
+  if (g?.mode !== "run") return;
+  side((back) => {
+    // Escape follows each panel's own Back: from the boat or cabinet it returns to Daily.
+    const nested = (open: () => void) => () => {
+      sideBack = reopen;
+      open();
+    };
+    const links = { boat: nested(() => boatPanel(boatHost(reopen))), cabinet: nested(() => cabinetPanel(boatHost(reopen))) };
+    // The boat and cabinet panels come back to Daily, and Daily's Back closes to the island.
+    const reopen = () => {
+      sideBack = back;
+      forgetPanel();
+      if (g) dailyPanel(sh, g, collect, back, links);
+    };
+    const collect = () => {
+      if (!g) return;
+      g.seen = Date.now();
+      const s = collectShell(g);
+      if (s) {
+        journal.max("shells", g.daily?.shells ?? 0);
+        chime(s.shell === 7 ? 523 : 659, s.shell === 7 ? 6 : 4, 0.08);
+        toast(sh, `Tide shell ${s.shell} of 7: ${tierText(s.pay)}`, 2400);
+        say(`Tide shell ${s.shell} of 7 collected: ${tierText(s.pay)}.`);
+        drain();
+        progress();
+        persist();
+      }
+      if (g) dailyPanel(sh, g, collect, back, links);
+    };
+    if (g) dailyPanel(sh, g, collect, back, links);
+  });
+}
+
+function openBoat(): void {
+  if (g?.mode !== "run") return;
+  side((back) => boatPanel(boatHost(back)));
 }
 
 function askSail(): void {
@@ -639,14 +721,24 @@ function resume(s: Saved): void {
   if (away.coins > 0 && away.seconds < 60) toast(sh, `+${shortCoins(away.coins)} coins while you were away`, 2400);
   else if (away.coins > 0) {
     halted = true;
-    awayPanel(sh, away.coins, away.seconds, () => {
-      halted = false;
-      hidePanel(sh);
-      focusStage(sh);
-      refresh();
-      kick();
-    });
+    awayPanel(
+      sh,
+      away.coins,
+      away.seconds,
+      () => {
+        halted = false;
+        hidePanel(sh);
+        focusStage(sh);
+        refresh();
+        kick();
+        if (g && (shellReady(g) || boatHome(g))) openDaily();
+      },
+      awayShare(g),
+    );
+    return;
   }
+  // A new day: show the tide shell waiting on the beach.
+  if (shellReady(g) || boatHome(g)) openDaily();
 }
 
 function play(m: Mode): void {
@@ -754,7 +846,7 @@ function showMenu(): void {
     saved: (m) => {
       const s = savedRun(m.id);
       if (!s) return null;
-      return m.id === "daily" ? `${Math.max(0, Math.ceil((RUSH_SECONDS - s.g.isle.time) / 60))} min left · ${shortCoins(s.g.isle.earned)} coins` : `${islandDef(s.g.isle.idx).name} · ${s.g.pearls} Pearls · ${shortCoins(s.g.isle.coins)} coins`;
+      return m.id === "daily" ? `${Math.max(0, Math.ceil((RUSH_SECONDS - s.g.isle.time) / 60))} min left · ${shortCoins(s.g.isle.earned)} coins` : `${islandDef(s.g.isle.idx).name} · ${s.g.pearls} Pearls · ${shortCoins(s.g.isle.coins)} coins${shellReady(s.g, Date.now()) ? " · tide shell ready" : ""}${boatHome(s.g, Date.now()) ? " · boat home" : ""}`;
     },
     onResume: (m) => {
       const s = savedRun(m.id);
@@ -850,150 +942,57 @@ window.addEventListener("storage", (e) => {
 setInterval(() => {
   if (!live || document.hidden || !g) return;
   if (!halted) seconds++;
-  // A sleeping computer leaves the page visible but stops the clock: pay that gap like time away.
-  if (Date.now() - g.seen > 5000) {
-    const away = settleAway(g);
-    if (away.coins > 0) toast(sh, `+${shortCoins(away.coins)} coins while you were away`, 2400);
-  }
-  g.seen = Date.now();
+  stamp();
   if (seconds % 5 === 0) persist();
 }, 1000);
 
-// ---- Pointer: tap to pick up and put down, or drag ----
-let downPlot = -1;
-let downAt: [number, number] | null = null;
-let dragging = false;
-pointer(sh.canvas, {
-  down: (x, y) => {
-    downAt = null;
-    if (!view || !g || !playing()) return;
-    if (view.hitsGull(x, y)) {
-      doGull();
-      return;
-    }
-    downAt = [x, y];
-    downPlot = view.pick(x, y);
-    dragging = false;
+// ---- Pointer and keyboard ----
+bindControls({
+  canvas: sh.canvas,
+  view,
+  game: () => g,
+  playing,
+  get sel() {
+    return sel;
   },
-  move: (x, y) => {
-    if (!view || !g || !downAt || !playing()) return;
-    if (!dragging) {
-      if (Math.hypot(x - downAt[0], y - downAt[1]) < 9) return;
-      if (downPlot < 0 || !g.isle.plots[downPlot] || !isOpen(g.isle, downPlot)) return;
-      dragging = true;
-      sel = downPlot;
-      marks();
-      refresh();
-    }
-    view.drag(x, y);
-    kick();
+  set sel(p: number) {
+    sel = p;
   },
-  up: (x, y) => {
-    const was = downAt;
-    downAt = null;
-    if (!view || !g || !was || !playing()) return;
-    if (dragging) {
-      dragging = false;
-      const to = view.drag(x, y);
-      view.drag(null);
-      const from = sel;
-      sel = -1;
-      if (to >= 0 && to !== from) doMove(from, to);
-      marks();
-      refresh();
-      kick();
-      return;
-    }
-    usePlot(view.pick(x, y), true);
+  get cursor() {
+    return cursor;
   },
-  cancel: () => {
-    downAt = null;
-    if (dragging) {
-      dragging = false;
-      view?.drag(null);
-      sel = -1;
-      marks();
-    }
+  set cursor(p: number) {
+    cursor = p;
   },
-});
-
-// ---- Keyboard ----
-/** The open plot nearest the cursor in a screen direction, so arrows match what the player sees. */
-function step(dx: number, dy: number): void {
-  if (!g || !view) return;
-  const lava = lavaPlots(g.isle); // the cursor visits lava too, to read how it cools
-  const open = g.isle.plots.flatMap((_, p) => (isOpen(g!.isle, p) || lava.includes(p) ? [p] : []));
-  if (!open.length) return;
-  if (cursor < 0 || !open.includes(cursor)) {
-    cursor = sel >= 0 ? sel : open[0]!;
-  } else {
-    const next = nearestPlot(open, cursor, dx, dy, (p) => view!.floor(p));
-    if (next >= 0) cursor = next;
-  }
-  const lv = g.isle.plots[cursor] ?? 0;
-  const at = view.cell(cursor);
-  const note = plotNote(g.isle, cursor);
-  const what = lv ? `${buildingName(lv)}${sel >= 0 && matches(sel).includes(cursor) ? ", a match" : ""}` : note ? "Plot" : "Empty plot";
-  say(`${what}, row ${at.row}, column ${at.col}${note ? `. ${note}` : ""}`);
-  marks();
-  kick();
-}
-
-window.addEventListener("keydown", (e) => {
-  // G (gull) and O (orders) work even with a game button focused (HUD or top bar): the arrival lines tell players to press them.
-  const t = e.target;
-  const hudKey = (e.code === "KeyG" || e.code === "KeyO") && t instanceof HTMLButtonElement && !!t.closest('.gx[data-game="merge-isle"]');
-  if (e.metaKey || e.ctrlKey || e.altKey || !g || !live || halted || panelOpen(sh) || (forControl(e) && !hudKey)) return;
-  const c = e.code;
-  const d = KEY_DIRS[c];
-  if (d) {
-    e.preventDefault();
-    step(d[0], d[1]);
-    return;
-  }
-  if (c === "Enter" || c === "NumpadEnter" || c === "Space") {
-    e.preventDefault();
-    if (e.repeat) return;
-    if (cursor < 0) step(0, 0);
-    else usePlot(cursor, true);
-    return;
-  }
-  if (e.repeat) return;
+  endedAt: () => endedAt,
+  marks,
+  refresh,
+  kick,
+  say,
+  matches,
+  usePlot,
+  doMove,
+  doGull,
   // S only while the goal is met; T taps the building under the cursor for bonus coins.
-  const keys: Record<string, (() => void) | false> = {
+  keys: (game, at) => ({
     KeyB: doBuild,
     KeyU: openShop,
     KeyG: doGull,
-    KeyS: g.mode === "run" && goalMet(g) && askSail,
+    KeyS: game.mode === "run" && goalMet(game) && askSail,
     KeyO: openOrders,
     KeyK: openPerks,
+    KeyL: openDaily,
+    KeyV: openBoat,
     KeyT:
-      cursor >= 0 &&
-      !!g.isle.plots[cursor] &&
+      at >= 0 &&
+      !!game.isle.plots[at] &&
       (() => {
-        tap(g!, cursor);
+        stamp();
+        tap(game, at);
         drain();
       }),
-  };
-  const act = keys[c];
-  if (act) {
-    e.preventDefault();
-    act();
-  }
+  }),
 });
-
-for (const type of ["keydown", "keyup"] as const) {
-  window.addEventListener(
-    type,
-    (e) => {
-      if ((e.code === "Space" || e.code === "Enter") && performance.now() - endedAt < 1200) {
-        e.preventDefault();
-        e.stopPropagation();
-      }
-    },
-    true,
-  );
-}
 
 // ---- Start ----
 renderPageBoards(GAME, info.modes);

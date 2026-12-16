@@ -97,6 +97,40 @@ export interface Game {
   relics?: number;
   /** Festival gift crates still waiting for an empty plot. Kept on the game, so sailing never loses them. */
   gifts?: number;
+  /** The tide calendar and today's tasks. Island Rush has none. */
+  daily?: Daily;
+  /** The boat while it is out, copies held of each curio, and voyages completed. */
+  voyage?: Voyage;
+  curios?: number[];
+  voyages?: number;
+}
+
+/** A voyage under way: the curio set it sails for, its length (index into LENGTHS) and wall-clock start and end. */
+export interface Voyage {
+  set: number;
+  len: number;
+  start: number;
+  end: number;
+}
+
+/** What a daily task counts. */
+export type TaskStat = "merge" | "big" | "order" | "gull" | "tap" | "build" | "shop" | "fest";
+
+/** One of today's tasks and how far it has come. */
+export interface DTask {
+  id: TaskStat;
+  prog: number;
+  paid: boolean;
+}
+
+/** The tide calendar (the last UTC day a shell was collected, "" for none, and shells collected in all) and today's tasks. */
+export interface Daily {
+  day: string;
+  shells: number;
+  /** The UTC day the tasks were dealt for, and whether the bonus for finishing all three was paid. */
+  tday: string;
+  tasks: DTask[];
+  swept: boolean;
 }
 
 export type Fx =
@@ -106,7 +140,7 @@ export type Fx =
   | { k: "coins"; at: number; n: number }
   | { k: "new"; lv: number }
   | { k: "goal" }
-  | { k: "gull" }
+  | { k: "gull"; n: number }
   | { k: "gullIn" }
   | { k: "full" }
   | { k: "ship"; lv: number }
@@ -120,6 +154,8 @@ export type Fx =
   | { k: "dig"; at: number; what: "pearls" | "crate" | "coins"; n: number }
   | { k: "cool"; at: number }
   | { k: "sun" }
+  | { k: "task"; id: TaskStat; pearls: number }
+  | { k: "sweep"; pearls: number }
   | { k: "marks"; dig?: number };
 
 export const noShop = (): Shop => ({ tools: 0, builder: 0, harbor: 0, land: 0, crew: 0 });

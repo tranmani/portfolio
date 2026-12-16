@@ -5,14 +5,14 @@
  */
 import { h, showPanel, toast, type Action, type Shell } from "../core/ui";
 import { BUILDINGS, NAMED, PERKS, SHOP, buildingName, islandDef, perkDef, shopDef, shortCoins, type PerkId, type ShopId } from "./content";
-import { buyPerk, buyShop, canPerk, perkCost, sailPearls, shopCost, shopMax } from "./rules";
+import { buyPerk, buyShop, canPerk, crateSooner, perkCost, sailPearls, shopCost, shopMax } from "./rules";
 import { STAR_AT, STAR_BONUS, starsFor } from "./endgame";
 import type { Game } from "./state";
 
 const blurb = (text: string) => h("p", { class: "gx-blurb" }, text);
 
 /** What the open panel is, so main.ts can refresh the shop and perks in place. */
-export type LiveKind = "shop" | "perks" | "sail" | "orders";
+export type LiveKind = "shop" | "perks" | "sail" | "orders" | "daily" | "boat" | "cabinet";
 let openKind: LiveKind | null = null;
 let refresher: (() => void) | null = null;
 
@@ -53,7 +53,7 @@ export function shopPanel(sh: Shell, g: Game, onBuy: (id: ShopId) => void, back:
   const sub = (id: ShopId) => {
     const lv = g.isle.shop[id];
     const d = shopDef(id);
-    const say = (n: number) => d.text(n, g.isle.idx, g.perks.quick);
+    const say = (n: number) => d.text(n, g.isle.idx, g.perks.quick, crateSooner(g));
     if (lv >= shopMax(g, id)) return `${say(lv)} · Maxed`;
     return `Next: ${say(lv + 1)} · ${shortCoins(shopCost(g, id))} coins`;
   };
@@ -68,6 +68,8 @@ export function shopPanel(sh: Shell, g: Game, onBuy: (id: ShopId) => void, back:
       toast(sh, `Need ${shortCoins(cost - g.isle.coins)} more coins`, 1200);
       return;
     }
+    // Daily tasks read the day from the game clock.
+    g.seen = Date.now();
     if (buyShop(g, id)) onBuy(id);
     refresh();
   };
@@ -220,13 +222,13 @@ export function sailPanel(sh: Shell, g: Game, onSail: () => void, back: () => vo
   };
 }
 
-export function awayPanel(sh: Shell, coins: number, seconds: number, back: () => void): void {
+export function awayPanel(sh: Shell, coins: number, seconds: number, back: () => void, share = 0.5): void {
   const hrs = Math.floor(seconds / 3600);
   const mins = Math.floor((seconds % 3600) / 60);
   showPanel(sh, {
     kicker: "While you were away",
     title: `+${shortCoins(coins)} coins`,
-    body: [blurb(`Your island kept working for ${hrs ? `${hrs} h ` : ""}${mins} min at half speed. The Long Nap perk lets it work longer.`)],
+    body: [blurb(`Your island kept working for ${hrs ? `${hrs} h ` : ""}${mins} min at ${share === 0.5 ? "half" : `${Math.round(share * 100)}%`} speed. The Long Nap perk lets it work longer.`)],
     actions: [{ label: "Collect", primary: true, onClick: back }],
   });
 }
@@ -242,6 +244,8 @@ export function howPanel(sh: Shell, back: () => void): void {
     ["Orders", "Once you build a Cottage, ships come to the island asking for a building. Ship one for a big pile of coins, and Pearls for the bigger ones. The building leaves your island."],
     ["Stars", "Every 10, 50 and 250 merges into one building earn it a mastery star. Each star raises all income 2% for good."],
     ["Festival", "Each week has a festival with its own featured building. Your merges and orders fill the festival track and pay Pearls, crates and gulls on the way. The last reward is a Tide Relic: +10% income for good."],
+    ["Daily", "Every day you visit, a tide shell washes up with Pearls, gift crates or a golden gull; every seventh is bigger, and every 28th holds a Tide Relic. Missed days cost nothing. Three daily tasks pay Pearls too, and finishing all three pays more. New tasks come at midnight UTC."],
+    ["Voyages", "From Daily (or V), send the boat to an island you have reached for 30 minutes, 4 hours or 12 hours. It sails on the real clock, even with the game closed, and brings home curios from that island's set. Each curio level adds 1% to all income, up to level 5, and a full set of five adds its own bonus. The 12-hour voyage always brings a curio the set is still missing."],
     ["Rush", "Island Rush is the daily: five minutes, one island, no perks. Earn as many coins as you can."],
   ];
   showPanel(sh, {

@@ -4,10 +4,12 @@
  * the DOM, so tests and the balance bot run the same code as the game.
  */
 import { Rand } from "../core/rng";
+import { curioMult, setDone, validVoyage } from "./voyage";
 import { MAX_PLOTS, NAMED, OPEN_ORDER, PERKS, SHOP, crateGap, crewGap, islandDef, perkDef, shopDef, startCoins, type PerkId, type ShopId } from "./content";
 import { FEST_TIERS, ORDER_SECONDS, ORDER_SLOTS, ORDER_WAIT, ORDERS_FROM, SHIP_FIRST, SHIP_GAP, festNow, longMult, mergePoints, newOrder, ORDER_POINTS, starsFor, tierText, validLong, type Tier } from "./endgame";
 import { CHAIN_MAX, CHAIN_PAY, DIG_COINS, chainLink, coolBeside, emptyPlot, iceAt, isOpen, newIce, openCount, sunMult, validMechanics, takeDig, thawBeside, tickIsle } from "./islands";
-import { noPerks, noShop, type Fx, type Game, type Isle } from "./state";
+import { SWEEP_PEARLS, bumpTasks, pearlScale, takeShell, takeSweep, taskDef, validDaily } from "./daily";
+import { noPerks, noShop, type Fx, type Game, type Isle, type TaskStat } from "./state";
 
 export { emptyPlot, iceAt, isOpen, lavaPlots, openCount, plotNote } from "./islands";
 
@@ -16,6 +18,8 @@ export const fx: Fx[] = [];
 
 /** Seconds of play the gull's double income lasts, and how long it stays to be caught. */
 export const BOOST_SECONDS = 30;
+/** Extra gull seconds from the full Cloud set. */
+export const CLOUD_SECONDS = 10;
 export const GULL_STAYS = 9;
 /** Crates that wait while every plot is full. */
 export const MAX_QUEUE = 4;
@@ -74,7 +78,7 @@ export function levelIncome(lv: number): number {
 
 /** Everything that multiplies income except the gull. */
 export function incomeMult(g: Game): number {
-  return 1.35 ** g.isle.shop.tools * (1 + 0.5 * g.perks.gold) * (islandDef(g.isle.idx).income ?? 1) * longMult(g);
+  return 1.35 ** g.isle.shop.tools * (1 + 0.5 * g.perks.gold) * (islandDef(g.isle.idx).income ?? 1) * longMult(g) * curioMult(g);
 }
 
 export function boostMult(i: Isle): number {
@@ -120,6 +124,7 @@ export function build(g: Game): number {
   i.coins -= c;
   i.builds++;
   put(g, p, buildLevel(i), "build");
+  task(g, "build");
   return p;
 }
 
@@ -139,6 +144,7 @@ export function buyShop(g: Game, id: ShopId): boolean {
   if (!canShop(g, id)) return false;
   g.isle.coins -= shopCost(g, id);
   g.isle.shop[id]++;
+  task(g, "shop");
   // A crew hired now gets to work at once.
   if (id === "crew") g.isle.crewT = Math.min(g.isle.crewT || 2, 2);
   // New land takes crates that were waiting.
@@ -202,6 +208,10 @@ export function merge(g: Game, a: number, b: number, crew = false): boolean {
   if (g.mode === "run") {
     master(g, lv);
     festAdd(g, mergePoints(festNow(g).week, lv, crew));
+    if (!crew) {
+      task(g, "merge");
+      if (lv >= BIG_MERGE) task(g, "big");
+    }
   }
   drainQueue(g);
   return true;
@@ -284,6 +294,7 @@ export function tap(g: Game, p: number): number {
   const n = plotIncome(g, p) * TAP_SECONDS * (islandDef(g.isle.idx).tapPay ?? 1);
   earn(g, n);
   fx.push({ k: "coins", at: p, n });
+  task(g, "tap");
   return n;
 }
 
@@ -292,8 +303,10 @@ export function catchGull(g: Game): boolean {
   if (i.gull <= 0) return false;
   i.gull = 0;
   // A festival gull may already be running longer; a caught gull never cuts it short.
-  i.boost = Math.max(i.boost, BOOST_SECONDS);
-  fx.push({ k: "gull" });
+  const secs = BOOST_SECONDS + (setDone(g, 5) ? CLOUD_SECONDS : 0);
+  i.boost = Math.max(i.boost, secs);
+  fx.push({ k: "gull", n: secs });
+  task(g, "gull");
   return true;
 }
 
@@ -322,8 +335,11 @@ export function drainQueue(g: Game): void {
   }
 }
 
+/** The Palm set's crate bonus: 1, or 0.95 once all five are found. It applies after the interval's floor. */
+export const crateSooner = (g: Game): number => (setDone(g, 1) ? 0.95 : 1);
+
 export function crateEvery(g: Game): number {
-  return crateGap(g.isle.shop.harbor, g.perks.quick, islandDef(g.isle.idx).crate ?? 1);
+  return crateGap(g.isle.shop.harbor, g.perks.quick, islandDef(g.isle.idx).crate ?? 1) * crateSooner(g);
 }
 
 // ---- Time ----
@@ -368,6 +384,11 @@ export function tick(g: Game, dt: number): void {
   }
 }
 
+/** Share of income earned while away: the full Frost set adds a tenth. */
+export function awayShare(g: Game): number {
+  return AWAY_SHARE + (setDone(g, 2) ? 0.1 : 0);
+}
+
 /** How long earnings while away may run, in seconds. */
 export function awayCap(g: Game): number {
   return (2 + 2 * g.perks.nap) * 3600;
@@ -380,7 +401,7 @@ export function settleAway(g: Game, now = Date.now()): { coins: number; seconds:
   // Gaps of a few seconds are the game's own save rhythm; any longer absence pays, however short.
   if (g.mode !== "run" || away < 5) return { coins: 0, seconds: 0 };
   const seconds = Math.min(away, awayCap(g));
-  const coins = income(g, false) * seconds * AWAY_SHARE;
+  const coins = income(g, false) * seconds * awayShare(g);
   earn(g, coins);
   return { coins, seconds };
 }
@@ -394,7 +415,7 @@ export function goalMet(g: Game): boolean {
 /** Pearls a sail would pay now: more for every coin earned, so staying longer pays. */
 export function sailPearls(g: Game): number {
   if (!goalMet(g)) return 0;
-  return Math.max(3, Math.floor(Math.cbrt(g.isle.earned / 1e4)));
+  return Math.max(3, Math.floor(Math.cbrt(g.isle.earned / 1e4))) + (setDone(g, 3) ? 1 : 0);
 }
 
 /** Leaves for the next island with the Pearls. Returns the Pearls paid. */
@@ -438,6 +459,8 @@ export function validGame(x: unknown): x is Game {
     Number.isFinite(s.fame) &&
     Number.isFinite(s.seen) &&
     validLong(s) &&
+    validDaily(s.daily) &&
+    validVoyage(s) &&
     validMechanics(i)
   );
 }
@@ -470,7 +493,7 @@ function harbor(g: Game, dt: number): void {
 
 /** Coins an order for a level-lv building pays now. */
 export function orderCoins(g: Game, lv: number): number {
-  return levelIncome(lv) * incomeMult(g) * ORDER_SECONDS;
+  return levelIncome(lv) * incomeMult(g) * ORDER_SECONDS * (setDone(g, 4) ? 1.25 : 1);
 }
 
 /** The open plot holding level lv farthest from the middle, or -1: the order takes the least central one. */
@@ -502,6 +525,7 @@ export function deliver(g: Game, k: number): boolean {
   g.fame += o.pearls;
   fx.push({ k: "order", at: p, lv: o.lv, n, pearls: o.pearls });
   festAdd(g, ORDER_POINTS);
+  task(g, "order");
   drainQueue(g);
   return true;
 }
@@ -521,6 +545,7 @@ export function festAdd(g: Game, n: number): void {
   if (g.mode !== "run" || n <= 0) return;
   const f = festNow(g);
   f.pts += n;
+  task(g, "fest", n);
   while (f.got < FEST_TIERS.length && f.pts >= FEST_TIERS[f.got]!.at) {
     const t = FEST_TIERS[f.got]!;
     f.got++;
@@ -542,4 +567,34 @@ function payTier(g: Game, t: Tier): void {
   }
   if (t.gull) i.boost += t.gull;
   if (t.relic) g.relics = (g.relics ?? 0) + t.relic;
+}
+
+// ---- The daily layer: tide calendar and tasks ----
+
+/** Merges into this level or higher count for the "Cottage or bigger" task. */
+export const BIG_MERGE = 4;
+
+/** Counts n toward today's tasks of one kind, paying any task this finishes and the bonus for all three. */
+function task(g: Game, stat: TaskStat, n = 1): void {
+  if (g.mode !== "run") return;
+  const s = pearlScale(g);
+  for (const t of bumpTasks(g, stat, n)) {
+    const pearls = taskDef(t.id).pearls * s;
+    g.pearls += pearls;
+    g.fame += pearls;
+    fx.push({ k: "task", id: t.id, pearls });
+  }
+  if (takeSweep(g)) {
+    const pearls = SWEEP_PEARLS * s;
+    g.pearls += pearls;
+    g.fame += pearls;
+    fx.push({ k: "sweep", pearls });
+  }
+}
+
+/** Collects today's tide shell and pays what it holds. Returns the shell's place, loop and reward, or null. */
+export function collectShell(g: Game): ReturnType<typeof takeShell> {
+  const s = takeShell(g);
+  if (s) payTier(g, s.pay);
+  return s;
 }

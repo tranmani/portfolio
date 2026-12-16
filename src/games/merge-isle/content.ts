@@ -137,7 +137,8 @@ export interface ShopDef {
   id: ShopId;
   name: string;
   /** What level lv gives on island `isle` with `quick` levels of Swift Tides. */
-  text: (lv: number, isle: number, quick: number) => string;
+  /** `sooner` scales the crate interval after its floor (the Palm set's bonus), so it always counts. */
+  text: (lv: number, isle: number, quick: number, sooner: number) => string;
   max: (isle: number, quick: number) => number;
   /** Price of the next level, before the Merchant perk. */
   cost: (lv: number) => number;
@@ -149,7 +150,7 @@ export const SHOP: readonly ShopDef[] = [
   {
     id: "harbor",
     name: "Harbor",
-    text: (lv, isle, quick) => `A free crate every ${crateGap(lv, quick, islandDef(isle).crate ?? 1).toFixed(1)} s`,
+    text: (lv, isle, quick, sooner) => `A free crate every ${(crateGap(lv, quick, islandDef(isle).crate ?? 1) * sooner).toFixed(1)} s`,
     max: (isle, quick) => harborMax(quick, islandDef(isle).crate ?? 1),
     cost: (lv) => 80 * 2.4 ** lv,
   },

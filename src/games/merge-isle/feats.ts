@@ -5,6 +5,9 @@ import { Journal, type Feat, type Rec } from "../core/journal";
 import { NAMED, buildingName } from "./content";
 import { totalStars } from "./endgame";
 import type { Game } from "./state";
+import { CURIO_COUNT, CURIO_MAX, SETS, setDone } from "./voyage";
+
+const setsDone = (g: Game) => SETS.filter((_, k) => setDone(g, k)).length;
 
 export interface FeatCtx {
   g: Game;
@@ -14,6 +17,8 @@ export interface FeatCtx {
   /** Lifetime orders shipped and festival tracks finished. */
   orders: number;
   festivals: number;
+  /** Lifetime days with all three daily tasks done. */
+  sweeps: number;
 }
 
 export const FEATS: Feat<FeatCtx>[] = [
@@ -38,6 +43,16 @@ export const FEATS: Feat<FeatCtx>[] = [
   { id: "star30", name: "Master Builder", text: "Earn 30 mastery stars.", test: (c) => totalStars(c.g) >= 30 },
   { id: "fest", name: "Festival Champion", text: "Finish a festival track.", test: (c) => c.festivals >= 1 },
   { id: "relic3", name: "Relic Keeper", text: "Hold 3 Tide Relics.", test: (c) => (c.g.relics ?? 0) >= 3 },
+  { id: "shell7", name: "Beachcomber", text: "Collect 7 tide shells.", test: (c) => (c.g.daily?.shells ?? 0) >= 7 },
+  { id: "shell30", name: "Tide Keeper", text: "Collect 30 tide shells.", test: (c) => (c.g.daily?.shells ?? 0) >= 30 },
+  { id: "sweep", name: "Busy Day", text: "Finish all three daily tasks in one day.", test: (c) => c.sweeps >= 1 },
+  { id: "sweep10", name: "Harbor Regular", text: "Finish all daily tasks on 10 days.", test: (c) => c.sweeps >= 10 },
+  { id: "voyage", name: "Off to Sea", text: "Bring the boat home from a voyage.", test: (c) => (c.g.voyages ?? 0) >= 1 },
+  { id: "voyage30", name: "Old Salt", text: "Finish 30 voyages.", test: (c) => (c.g.voyages ?? 0) >= 30 },
+  { id: "set", name: "Full Set", text: "Find all five curios of one set.", test: (c) => setsDone(c.g) >= 1 },
+  { id: "set6", name: "Curator", text: "Complete all six curio sets.", test: (c) => setsDone(c.g) >= SETS.length },
+  { id: "curio5", name: "Polished", text: "Raise a curio to level 5.", test: (c) => (c.g.curios ?? []).some((n) => n >= CURIO_MAX) },
+  { id: "curioAll", name: "Museum Piece", text: "Raise every curio to level 5.", test: (c) => (c.g.curios ?? []).filter((n) => n >= CURIO_MAX).length >= CURIO_COUNT },
   { id: "rush", name: "Rush Hour", text: "Earn 100K coins in one Island Rush.", test: (c) => c.g.mode === "daily" && c.g.isle.earned >= 1e5 },
 ];
 
@@ -48,6 +63,10 @@ export const RECORDS: Rec[] = [
   { key: "orders", label: "Orders shipped" },
   { key: "festivals", label: "Festivals finished" },
   { key: "sails", label: "Islands sailed from" },
+  { key: "tasks", label: "Daily tasks done" },
+  { key: "shells", label: "Tide shells" },
+  { key: "voyages", label: "Voyages" },
+  { key: "curios", label: "Curios found" },
   { key: "bestFound", label: "Best building", show: (n) => buildingName(n) },
   { key: "farthest", label: "Farthest island", show: (n) => `Island ${n}` },
 ];

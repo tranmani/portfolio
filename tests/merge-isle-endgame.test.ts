@@ -145,6 +145,8 @@ describe("merge isle festival", () => {
   it("pays every tier once, ending with a relic, and restarts the next week", () => {
     const g = withBest(6);
     g.isle.plots.fill(0);
+    // No daily tasks today, so only the festival track pays Pearls here.
+    g.daily = { day: "", shells: 0, tday: "2026-12-14", tasks: [], swept: false };
     const pearls = g.pearls;
     festAdd(g, FEST_TIERS[FEST_TIERS.length - 1]!.at);
     expect(g.fest!.got).toBe(FEST_TIERS.length);

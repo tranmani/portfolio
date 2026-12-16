@@ -139,10 +139,12 @@ export function mergePoints(week: string, lv: number, crew: boolean): number {
 export const ORDER_POINTS = 20;
 
 export function tierText(t: Tier): string {
-  if (t.pearls) return `+${t.pearls} Pearls`;
-  if (t.crates) return `${t.crates} gift crates`;
-  if (t.gull) return `Golden gull for ${t.gull} s`;
-  return `A Tide Relic: +${Math.round(RELIC_BONUS * 100)}% income for good`;
+  const parts: string[] = [];
+  if (t.pearls) parts.push(`+${t.pearls} Pearls`);
+  if (t.crates) parts.push(`${t.crates} gift crates`);
+  if (t.gull) parts.push(`Golden gull for ${t.gull} s`);
+  if (t.relic || !parts.length) parts.push(`${parts.length ? "a" : "A"} Tide Relic: +${Math.round(RELIC_BONUS * 100)}% income for good`);
+  return parts.join(" and ");
 }
 
 // ---- Saves ----

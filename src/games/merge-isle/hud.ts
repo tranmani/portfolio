@@ -7,6 +7,8 @@
 import { h } from "../core/ui";
 import { aBuilding, buildingName, islandDef, shortCoins, shortRate } from "./content";
 import { buildCost, buildLevel, canDeliver, emptyPlot, findPair, goalMet, income, sailPearls } from "./rules";
+import { DAILY_TASKS, gameDay, shellReady } from "./daily";
+import { boatHome } from "./voyage";
 import type { Game } from "./state";
 
 /** Writes text only when it changed, so a steady HUD costs no style or layout work. */
@@ -43,6 +45,7 @@ export interface HudCallbacks {
   perks: () => void;
   book: () => void;
   orders: () => void;
+  daily: () => void;
 }
 
 export class Hud {
@@ -54,6 +57,8 @@ export class Hud {
   private rate = h("span", { class: "mi-rate" });
   private pearls = h("button", { type: "button", class: "mi-chip mi-pearls" }) as HTMLButtonElement;
   private bookBtn = h("button", { type: "button", class: "mi-chip" }, "Book") as HTMLButtonElement;
+  private dailyN = h("span", { class: "mi-badge", "aria-hidden": "true" });
+  private dailyBtn = h("button", { type: "button", class: "mi-chip mi-daily", "aria-keyshortcuts": "L" }, "Daily", this.dailyN) as HTMLButtonElement;
   private ladder = h("div", { class: "mi-ladder", role: "img" });
   private goalPic = h("img", { class: "mi-goalpic", alt: "", width: "40", height: "40" }) as HTMLImageElement;
   private goalText = h("span", { class: "mi-goaltext" });
@@ -78,7 +83,7 @@ export class Hud {
     this.top = h(
       "div",
       { class: "mi-top" },
-      h("div", { class: "mi-row" }, this.where, h("span", { class: "mi-gap" }), this.clock, this.pearls, this.bookBtn),
+      h("div", { class: "mi-row" }, this.where, h("span", { class: "mi-gap" }), this.clock, this.pearls, this.dailyBtn, this.bookBtn),
       h("div", { class: "mi-row mi-money" }, this.coinIcon, this.coins, this.rate),
       // Sail takes the goal text's place in this fixed-height row, so it never moves the island.
       h("div", { class: "mi-goal" }, this.ladder, this.goalPic, this.goalText, this.sailBtn),
@@ -94,6 +99,7 @@ export class Hud {
     this.gullBtn.addEventListener("click", () => cb.gull());
     this.pearls.addEventListener("click", () => cb.perks());
     this.bookBtn.addEventListener("click", () => cb.book());
+    this.dailyBtn.addEventListener("click", () => cb.daily());
     this.show(false);
   }
 
@@ -233,6 +239,27 @@ export class Hud {
     this.ordersBtn.classList.toggle("mi-ready", ready);
     attr(this.ordersBtn, `Orders. ${orders.length ? `${orders.length} ship${orders.length > 1 ? "s" : ""} waiting${ready ? ", one you can fill now" : ""}.` : "No ships yet."}`);
     this.gullBtn.hidden = !(i.gull > 0);
+    // Daily: a glowing chip while today's shell waits or the boat is home, else a count of
+    // what is still open today: tasks, and the boat if it sits in the harbor.
+    this.dailyBtn.hidden = g.mode !== "run";
+    if (g.mode === "run") {
+      const shell = shellReady(g);
+      const home = boatHome(g, g.seen);
+      const idle = !g.voyage;
+      const d = g.daily;
+      // Tasks dealt for an earlier day are stale: today's three are all still open.
+      // A later stored day (the clock moved back) keeps its tasks, as dailyNow() does.
+      const open = d && d.tday >= gameDay(g) && d.tasks.length ? d.tasks.filter((t) => !t.paid).length : DAILY_TASKS;
+      const glow = shell || home;
+      const n = open + (idle ? 1 : 0);
+      set(this.dailyN, glow ? "!" : n ? String(n) : "");
+      this.dailyN.hidden = !glow && !n;
+      this.dailyBtn.classList.toggle("mi-ready", glow);
+      attr(
+        this.dailyBtn,
+        `Daily. ${shell ? "Today's tide shell is ready to collect. " : ""}${home ? "The boat is home. " : idle ? "The boat waits in the harbor. " : ""}${open ? `${open} of ${DAILY_TASKS} tasks still open.` : "All tasks done today."}`,
+      );
+    }
     const sailing = g.mode === "run" && met;
     this.sailBtn.hidden = !sailing;
     this.goalText.hidden = sailing;

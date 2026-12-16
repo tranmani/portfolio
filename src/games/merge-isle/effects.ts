@@ -7,6 +7,7 @@ import { buzz } from "../core/store";
 import { panelOpen, toast, type Shell } from "../core/ui";
 import { aBuilding, buildingName, islandDef, shortCoins } from "./content";
 import { FEST_TIERS } from "./endgame";
+import { taskDef } from "./daily";
 import { journal } from "./feats";
 import type { Hud } from "./hud";
 import type { Pops } from "./pops";
@@ -74,7 +75,7 @@ export class Effects {
         return false;
       case "gull":
         journal.add("gulls");
-        toast(sh, "Golden gull! Double income for 30 s", 1800);
+        toast(sh, `Golden gull! Double income for ${f.n} s`, 1800);
         chime(988, 3, 0.06);
         // The gull pays no lump sum; it doubles the rate, so the rate is what lights up.
         hud.pulseRate();
@@ -118,6 +119,20 @@ export class Effects {
         say(`${buildingName(f.lv)} earned mastery star ${f.stars}. All income up 2 percent.`);
         chime(1047, 3, 0.07);
         hud.pulseRate();
+        return true;
+      case "task": {
+        journal.add("tasks");
+        const def = taskDef(f.id);
+        toast(sh, `Daily task done: ${def.text(def.n)} · +${f.pearls} Pearls`, 2400);
+        say(`Daily task done: ${def.text(def.n)}. ${f.pearls} Pearls.`);
+        chime(880, 4, 0.07);
+        return true;
+      }
+      case "sweep":
+        journal.add("sweeps");
+        toast(sh, `All three daily tasks done! +${f.pearls} Pearls`, 2600);
+        say(`All three daily tasks done. ${f.pearls} more Pearls.`);
+        chime(988, 6, 0.08);
         return true;
       case "fest": {
         const done = f.tier >= FEST_TIERS.length;
