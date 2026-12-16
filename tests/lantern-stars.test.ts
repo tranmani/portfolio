@@ -19,14 +19,14 @@ function fresh(over: Partial<Meta> = {}): Meta {
     miles: {},
     night1: false,
     mxp: {},
-    depth: { shards: 0, stars: {}, chests: [], old: [] },
+    depth: { shards: 0, stars: {}, chests: [], old: [], cal: { day: "", lamps: 0 } },
     ...over,
   } as Meta;
 }
 
 describe("Lantern Night starred trinkets", () => {
   it("counts stars only on top of rank 3", () => {
-    const m = fresh({ trk: { thimble: 2, bead: 3 }, depth: { shards: 0, stars: { thimble: 2, bead: 2 }, chests: [], old: [] } });
+    const m = fresh({ trk: { thimble: 2, bead: 3 }, depth: { shards: 0, stars: { thimble: 2, bead: 2 }, chests: [], old: [], cal: { day: "", lamps: 0 } } });
     expect(trinketRank(m, "thimble")).toBe(2);
     expect(trinketRank(m, "bead")).toBe(5);
   });
@@ -60,7 +60,7 @@ describe("Lantern Night starred trinkets", () => {
   });
 
   it("buys stars with shards and gold, and undoes a failed save", () => {
-    const m = fresh({ embers: 2000, trk: { thimble: 3 }, depth: { shards: 100, stars: {}, chests: [], old: [] } });
+    const m = fresh({ embers: 2000, trk: { thimble: 3 }, depth: { shards: 100, stars: {}, chests: [], old: [], cal: { day: "", lamps: 0 } } });
     expect(starCost(3)).toEqual({ shards: 30, gold: 600 });
     expect(starCost(4)).toEqual({ shards: 60, gold: 1200 });
     const paid = buyStar(m, "thimble")!;
@@ -74,12 +74,12 @@ describe("Lantern Night starred trinkets", () => {
     undoStar(m, "thimble", paid);
     expect(m.depth.stars).toEqual({});
     expect([m.depth.shards, m.embers]).toEqual([100, 2000]);
-    expect(buyStar(fresh({ embers: 9999, trk: { bead: 2 }, depth: { shards: 999, stars: {}, chests: [], old: [] } }), "bead")).toBeNull();
-    expect(buyStar(fresh({ embers: 599, trk: { bead: 3 }, depth: { shards: 999, stars: {}, chests: [], old: [] } }), "bead")).toBeNull();
+    expect(buyStar(fresh({ embers: 9999, trk: { bead: 2 }, depth: { shards: 999, stars: {}, chests: [], old: [], cal: { day: "", lamps: 0 } } }), "bead")).toBeNull();
+    expect(buyStar(fresh({ embers: 599, trk: { bead: 3 }, depth: { shards: 999, stars: {}, chests: [], old: [], cal: { day: "", lamps: 0 } } }), "bead")).toBeNull();
   });
 
   it("caps worn ranks for Long Shadow", () => {
-    const m = fresh({ trk: { thimble: 3 }, worn: ["thimble"], depth: { shards: 0, stars: { thimble: 2 }, chests: [], old: [] } });
+    const m = fresh({ trk: { thimble: 3 }, worn: ["thimble"], depth: { shards: 0, stars: { thimble: 2 }, chests: [], old: [], cal: { day: "", lamps: 0 } } });
     expect(loadout(m)["t:thimble"]).toBe(5);
     expect(loadout(m, undefined, 3)["t:thimble"]).toBe(3);
   });

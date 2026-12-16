@@ -32,6 +32,8 @@ import { SHADOW_BOSS, SHADOW_EVERY, SHADOW_PICKS, newShadow } from "./shadow";
 import { goldParts, runScore, scoreGold } from "./score";
 import { gainMastery, runXp } from "./mastery";
 import { heroesLine, heroesPanel, masteryFact } from "./mastery-menu";
+import { lampFact, lightLamp, unlight } from "./calendar";
+import { calendarLine, calendarPanel } from "./calendar-menu";
 import { chestFact, payBossShards } from "./stages";
 import { TRINKET_MAX } from "./trinkets";
 import { endFacts } from "./end-facts";
@@ -637,7 +639,6 @@ function finish(): void {
   calm();
   syncMeta(meta);
   // Another run (begun in another tab) may hold the slot now; only this run's own save is cleared.
-  // Only this run's own slot; the others hold another run, or a replaced mark that the next save there overwrites.
   const own = slotOf(ww.mode, ww.night, ww.gen);
   const id = load<Saved | null>(own, null)?.id;
   if (!id || id === runId) remove(own);
@@ -659,25 +660,30 @@ function finish(): void {
   // The hero's mastery XP comes from the score's gold, coins and the Ledger left out (mastery.ts).
   const mastery = gainMastery(meta.mxp, ww.keeper, runXp(scoreGold(ww), played));
   meta.embers += mastery.gold;
-  const held = meta.depth.shards;
+  const [held, cal] = [meta.depth.shards, meta.depth.cal];
+  // The lamp is paid first, so the boss shards' line names the balance after both.
+  const lamp = lightLamp(meta, played);
   let shards = payBossShards(meta, ww);
   const lit = lightLanterns(meta, ww);
   checkFeats(true);
-  // If the shards' own record cannot be stored, the run's gold, tasks and XP still are, and the results say so.
-  if (!storeMeta(meta) && shards) {
-    shards = ["Shards", `${meta.depth.shards - held} earned but not saved: your browser storage is full. Free some space so the next run's shards are kept.`];
+  // If the depth record cannot be stored, the run's gold, tasks and XP still are, and the results say so.
+  const kept = storeMeta(meta) || !(shards || lamp);
+  if (!kept) {
+    if (lamp) unlight(meta, cal, lamp);
+    if (shards) shards = ["Shards", `${meta.depth.shards - held} earned but not saved: your browser storage is full. Free some space so the next run's shards are kept.`];
     meta.depth.shards = held;
     storeMeta(meta);
   }
+  const daily = kept && lamp ? lamp.gold : 0;
   const keeper = KEEPERS.find((k) => k.id === ww.keeper)!;
   const t = Math.floor(played);
   const clock = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
   // The leading figure is everything this run paid; the parts after it say where some of it came from.
-  const parts = [coins ? `${coins} from coins` : "", ledger ? `${ledger} from the Ledger` : "", tasks.gold ? `${tasks.gold} from tasks` : "", mastery.gold ? `${mastery.gold} from mastery` : ""].filter(Boolean);
+  const parts = [coins ? `${coins} from coins` : "", ledger ? `${ledger} from the Ledger` : "", tasks.gold ? `${tasks.gold} from tasks` : "", mastery.gold ? `${mastery.gold} from mastery` : "", daily ? `${daily} from the calendar` : ""].filter(Boolean);
   const list = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}` : parts.join("");
-  const gold: [string, string] = ["Gold earned", `${embers + tasks.gold + mastery.gold}${list ? `, of which ${list}` : ""} (total ${meta.embers})`];
+  const gold: [string, string] = ["Gold earned", `${embers + tasks.gold + mastery.gold + daily}${list ? `, of which ${list}` : ""} (total ${meta.embers})`];
   const done: [string, string][] = tasks.done.length ? [["Tasks done", tasks.done.map((d) => `${d.text} (+${d.gold})`).join(", ")]] : [];
-  const extra = [masteryFact(mastery), shards, chestFact(meta, ww)].filter((f): f is [string, string] => !!f);
+  const extra = [masteryFact(mastery), lampFact(lamp, kept), shards, chestFact(meta, ww)].filter((f): f is [string, string] => !!f);
   endRun(sh, {
     mode,
     modes: BOARD_MODES,
@@ -699,7 +705,8 @@ function finish(): void {
 
 function checkFeats(end = false): void {
   if (!w) return;
-  syncMeta(meta);
+  // At a run's end the profile was synced before the run's rewards were added; syncing again would drop them.
+  if (!end) syncMeta(meta);
   const got = unlockFeats(meta, w);
   if (!got.length) return;
   for (const id of got) track("feat", { id });
@@ -740,6 +747,7 @@ function showMenu(): void {
       { label: "Upgrades", sub: `${meta.embers} gold to spend`, icon: artUrl("w-flare"), onClick: () => workshopPanel(sh, meta, showMenu) },
       { label: "Trinkets", sub: trinketsLine(meta), icon: gearIcon("t-thimble"), onClick: () => trinketPanel(sh, meta, showMenu) },
       { label: "Tasks", sub: tasksLine(meta), icon: artUrl("chest"), onClick: () => tasksPanel(sh, meta, showMenu) },
+      { label: "Calendar", sub: calendarLine(meta), icon: artUrl("prop-lantern"), onClick: () => calendarPanel(sh, meta, showMenu) },
       { label: "Synergies", sub: "Evolutions, bonds and relics", icon: relicIcon("star"), onClick: () => synergyPanel(sh, showMenu) },
       { label: "Bestiary", sub: "Every enemy you have met", icon: artUrl("shade"), onClick: () => codexPanel(sh, meta, showMenu) },
       { label: "Achievements", sub: `${meta.feats.length}/${FEATS.length}`, onClick: () => featsPanel(sh, meta, showMenu) },

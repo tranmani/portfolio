@@ -476,3 +476,61 @@
     animation: none;
   }
 }
+.ln-lamps {
+  display: grid;
+  /* Seven to a row on a phone at normal text size; fewer when the text is enlarged, so labels never overlap. */
+  grid-template-columns: repeat(auto-fill, minmax(2.4rem, 1fr));
+  gap: 0.25rem;
+  margin: 0.2rem 0 0.6rem;
+  padding: 0;
+  list-style: none;
+}
+.ln-lamp {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 0.3rem 0.05rem;
+  border: 1px solid rgba(230, 184, 74, 0.25);
+  border-radius: 0.5rem;
+  font-size: 0.7rem;
+  line-height: 1.25;
+  text-align: center;
+}
+.ln-lamp img {
+  width: 1.8rem;
+  height: 1.8rem;
+  object-fit: contain;
+  opacity: 0.35;
+  filter: grayscale(1);
+}
+.ln-lamp.ln-lit {
+  border-color: #e6b84a;
+  background: rgba(230, 184, 74, 0.12);
+}
+.ln-lamp.ln-lit img {
+  opacity: 1;
+  filter: drop-shadow(0 0 6px rgba(255, 200, 112, 0.9));
+}
+.ln-lamp.ln-lit-today {
+  background: #5a3d0c;
+  animation: ln-glow 1.4s ease-in-out infinite alternate;
+}
+.ln-lamp-n {
+  font-weight: 700;
+}
+.ln-lamp-pay {
+  color: #e6b84a;
+}
+.ln-lamp-flame {
+  font-weight: 600;
+}
+@media (forced-colors: active) {
+  .ln-lamp.ln-lit {
+    border: 3px double ButtonText;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ln-lamp.ln-lit-today {
+    animation: none;
+  }
+}
