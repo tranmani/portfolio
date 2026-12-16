@@ -358,3 +358,121 @@
 .ln-list li.ln-got {
   opacity: 0.7;
 }
+
+/* Stage map: each Night's difficulties as a grid of stages with stars and a chest. */
+.ln-stage-sum {
+  margin: 0.2rem 0 0.6rem;
+  text-align: center;
+  font-weight: 600;
+}
+.ln-stage-night {
+  margin: 0 0 0.7rem;
+}
+.ln-stage-h {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin: 0 0 0.35rem;
+  font-size: 0.95rem;
+}
+.ln-stage-h span {
+  font-weight: 400;
+  opacity: 0.8;
+}
+.ln-stages {
+  display: grid;
+  /* Six to a row at normal text size; fewer when the text is enlarged, so labels never overlap. */
+  grid-template-columns: repeat(auto-fill, minmax(2.9rem, 1fr));
+  gap: 0.35rem;
+}
+.ln-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.9rem;
+  padding: 0.2rem 0;
+  border: 1px solid rgba(230, 184, 74, 0.35);
+  border-radius: 0.5rem;
+  background: rgba(255, 255, 255, 0.05);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.ln-stage:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.ln-stage:focus-visible {
+  outline: 2px solid #e6b84a;
+  outline-offset: 2px;
+}
+.ln-stage-m {
+  font-weight: 700;
+  line-height: 1.1;
+}
+.ln-stars {
+  font-size: 0.7rem;
+  letter-spacing: 0.02em;
+  color: #e6b84a;
+}
+.ln-stage.ln-opened {
+  background: rgba(230, 184, 74, 0.12);
+}
+.ln-stage.ln-ready {
+  border-color: #e6b84a;
+  background: #5a3d0c;
+  box-shadow: 0 0 10px rgba(230, 184, 74, 0.6);
+  animation: ln-glow 1.4s ease-in-out infinite alternate;
+}
+@keyframes ln-glow {
+  from {
+    box-shadow: 0 0 4px rgba(230, 184, 74, 0.4);
+  }
+  to {
+    box-shadow: 0 0 14px rgba(230, 184, 74, 0.8);
+  }
+}
+.ln-chest-pop {
+  display: block;
+  width: 6rem;
+  height: 6rem;
+  margin: 0.4rem auto 0;
+  object-fit: contain;
+  animation: ln-pop 0.5s cubic-bezier(0.2, 1.6, 0.4, 1);
+}
+@keyframes ln-pop {
+  from {
+    transform: scale(0.3) rotate(-12deg);
+    opacity: 0;
+  }
+  to {
+    transform: none;
+    opacity: 1;
+  }
+}
+.ln-loot {
+  margin: 0.4rem 0;
+  text-align: center;
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: #e6b84a;
+}
+.ln-chest-tag {
+  color: #fff4d6;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  font-size: 0.62rem;
+}
+@media (forced-colors: active) {
+  .ln-stage.ln-ready {
+    border: 3px double ButtonText;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ln-stage.ln-ready,
+  .ln-chest-pop {
+    animation: none;
+  }
+}

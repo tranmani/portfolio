@@ -16,6 +16,8 @@ import { palLine, palPanel } from "./companion-menu";
 import { trinketPanel } from "./trinket-menu";
 import { progressOf } from "./mastery";
 import { frameRef } from "./mastery-menu";
+import { mapLine, stageMapPanel, type PlayStage } from "./stage-map";
+import { nightStars, readyChests } from "./stages";
 import { STAR_DMG, STAR_GEN } from "./constellations";
 import { EDICTS, WEEKLY_MOON, weekLabel, weeklyDraw, type Edict, type WeeklyDraw } from "./weekly";
 
@@ -41,22 +43,30 @@ function lanternLine(meta: Meta, night: number, moon: number): string {
 /** Survival's first step: choose a Night. A locked Night shows what opens it. */
 export function nightPanel(sh: Shell, meta: Meta, begin: Begin, back: () => void): void {
   const open = nightsOpen(meta.miles, meta.night1);
+  const here = () => nightPanel(sh, meta, begin, back);
+  // A stage on the map goes straight to the hero list for its Night, at its difficulty.
+  const play: PlayStage = (n, moon) => {
+    void loadNightArt(nightArt(n));
+    keeperPanel(sh, meta, nightMode(n), begin, () => stageMapPanel(sh, meta, play, here, `${n}:${moon}`), [], moon);
+  };
+  const ready = readyChests(meta).length > 0;
   const actions: Action[] = NIGHTS.map((d) => {
     const locked = d.n > open;
     return {
       label: `Night ${d.n}: ${d.name}`,
-      sub: locked ? `Win Night ${d.n - 1} to unlock.` : [d.blurb, d.rule, toughText(d.n), lanternLine(meta, d.n, meta.moon)].filter(Boolean).join(" "),
+      sub: locked ? `Win Night ${d.n - 1} to unlock.` : [d.blurb, d.rule, toughText(d.n), `Stars ${nightStars(meta.miles, d.n)}/33.`, lanternLine(meta, d.n, meta.moon)].filter(Boolean).join(" "),
       icon: artUrl(finalBoss(d.n)),
-      primary: d.n === open,
+      primary: d.n === open && !ready,
       disabled: locked,
       onClick: () => {
         if (locked) return;
         // Fetch the Night's floors and bosses while the hero is chosen.
         void loadNightArt(nightArt(d.n));
-        keeperPanel(sh, meta, nightMode(d.n), begin, () => nightPanel(sh, meta, begin, back));
+        keeperPanel(sh, meta, nightMode(d.n), begin, here);
       },
     };
   });
+  actions.unshift({ label: "Stage map", sub: mapLine(meta), icon: artUrl("chest"), primary: ready, onClick: () => stageMapPanel(sh, meta, play, here) });
   actions.push({ label: "Back", onClick: back });
   showPanel(sh, {
     kicker: "Survival",
@@ -66,7 +76,8 @@ export function nightPanel(sh: Shell, meta: Meta, begin: Begin, back: () => void
   });
 }
 
-export function keeperPanel(sh: Shell, meta: Meta, m: Mode, begin: Begin, back: () => void, edicts: readonly Edict[] = []): void {
+/** moon: a difficulty already chosen on the stage map, so the difficulty list is skipped. */
+export function keeperPanel(sh: Shell, meta: Meta, m: Mode, begin: Begin, back: () => void, edicts: readonly Edict[] = [], moon?: number): void {
   // The trinkets (with their ranks) and companion shown here are the ones the run takes. If
   // another tab changed them while this list or the difficulty list was open, the run does not
   // start: the hero list comes back with the new ones.
@@ -75,7 +86,7 @@ export function keeperPanel(sh: Shell, meta: Meta, m: Mode, begin: Begin, back: 
   const same = () => {
     syncMeta(meta);
     if (gear() === shown) return true;
-    keeperPanel(sh, meta, m, begin, back, edicts);
+    keeperPanel(sh, meta, m, begin, back, edicts, moon);
     toast(sh, "Your trinkets or companion changed in another tab. Here they are now.", 2600);
     return false;
   };
@@ -92,12 +103,12 @@ export function keeperPanel(sh: Shell, meta: Meta, m: Mode, begin: Begin, back: 
       primary: i === 0,
       // Long Shadow plays at one fixed difficulty, so its board holds comparable runs.
       // The Weekly is a shared race at one fixed difficulty too.
-      onClick: () => void (same() && (m.id === "shadow" ? begin(m, k.id, SHADOW_MOON) : m.id === "weekly" ? begin(m, k.id, WEEKLY_MOON) : meta.moon > 0 ? moonPanel(sh, meta, m, k.id, go, back) : begin(m, k.id, 0))),
+      onClick: () => void (same() && (m.id === "shadow" ? begin(m, k.id, SHADOW_MOON) : m.id === "weekly" ? begin(m, k.id, WEEKLY_MOON) : moon !== undefined ? go(m, k.id, Math.min(moon, meta.moon)) : meta.moon > 0 ? moonPanel(sh, meta, m, k.id, go, back) : begin(m, k.id, 0))),
     };
   });
   // Trinkets and the companion can be changed on the way into a run; the Daily and the Weekly leave them at home.
   if (!race(m)) {
-    const here = () => keeperPanel(sh, meta, m, begin, back);
+    const here = () => keeperPanel(sh, meta, m, begin, back, edicts, moon);
     actions.push({ label: "Trinkets", sub: wornLine(meta), icon: gearIcon("t-thimble"), onClick: () => trinketPanel(sh, meta, here, undefined, m.id === "shadow") });
     actions.push({ label: "Companion", sub: palLine(meta), icon: gearIcon(`p-${palNow(meta) ?? "gleaner"}`), onClick: () => palPanel(sh, meta, here, undefined, m.id === "shadow") });
   }

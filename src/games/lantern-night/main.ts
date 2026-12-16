@@ -32,6 +32,7 @@ import { SHADOW_BOSS, SHADOW_EVERY, SHADOW_PICKS, newShadow } from "./shadow";
 import { goldParts, runScore, scoreGold } from "./score";
 import { gainMastery, runXp } from "./mastery";
 import { heroesLine, heroesPanel, masteryFact } from "./mastery-menu";
+import { chestFact } from "./stages";
 import { endFacts } from "./end-facts";
 import { runFacts, settle } from "./tasks";
 import { featToast, loadout } from "./loadout";
@@ -668,7 +669,7 @@ function finish(): void {
   const list = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}` : parts.join("");
   const gold: [string, string] = ["Gold earned", `${embers + tasks.gold + mastery.gold}${list ? `, of which ${list}` : ""} (total ${meta.embers})`];
   const done: [string, string][] = tasks.done.length ? [["Tasks done", tasks.done.map((d) => `${d.text} (+${d.gold})`).join(", ")]] : [];
-  const mfact = masteryFact(mastery);
+  const extra = [masteryFact(mastery), chestFact(meta, ww)].filter((f): f is [string, string] => !!f);
   endRun(sh, {
     mode,
     modes: BOARD_MODES,
@@ -680,7 +681,7 @@ function finish(): void {
     // Long Shadow is a damage race: lasting the three minutes is its win.
     outcome: (shadow ? ww.over : ww.dawn) ? "win" : "loss",
     title: shadow ? (ww.over ? "Time's up" : ww.dead ? "Fallen in the shadow" : "Left the shadow") : ww.dawn ? "Victory!" : "Game Over",
-    facts: endFacts(ww, { score, played, gold, won: mfact ? [...done, mfact] : done, lit }),
+    facts: endFacts(ww, { score, played, gold, won: [...done, ...extra], lit }),
     // Again deals a fresh Daily (it may be a new day); the Weekly keeps the hero and deals this week's edicts.
     // A Weekly whose week has turned shows the new card first, so its edicts are seen before a hero is chosen.
     onAgain: () => (ww.mode === "daily" || (ww.mode === "weekly" && weeklyDraw().week !== weekKey(dayOf(runDate))) ? play(mode) : begin(mode, ww.keeper, ww.mode === "weekly" ? WEEKLY_MOON : ww.moon)),
