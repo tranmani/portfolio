@@ -12,7 +12,8 @@
 /** The modes each game has (src/games/catalog.ts); every game also has a daily board. */
 export const MODES = {
   // Survival has one board per Night (src/games/lantern-night/nights.ts): dusk is Night 1.
-  "lantern-night": ["dusk", "dusk2", "dusk3", "dusk4", "dusk5", "dusk6", "endless", "shadow"],
+  // renown is the lifetime board (src/games/lantern-night/renown.ts), not a mode.
+  "lantern-night": ["dusk", "dusk2", "dusk3", "dusk4", "dusk5", "dusk6", "endless", "shadow", "renown"],
   deepwell: ["dive"],
   "bloom-drop": ["classic", "zen", "wild"],
   // Levels (trail) count stars, not scores, so it has no board.
@@ -224,12 +225,13 @@ async function post(env, req, cors) {
   if ((reserved.meta?.changes ?? 0) < 2) return json({ error: "slow down" }, cors, 429);
 
   // Keep the best score; a lower score still updates the name, so a rename shows up.
+  // On the renown board an equal score also updates the detail (the keeper shown), keeping the tie-break time.
   const written = await env.DB.batch([
     env.DB.prepare(
       `INSERT INTO scores (game, board, pid, name, score, detail, at) VALUES (?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT (game, board, pid) DO UPDATE SET
          name = excluded.name,
-         detail = CASE WHEN excluded.score > scores.score THEN excluded.detail ELSE scores.detail END,
+         detail = CASE WHEN excluded.score > scores.score OR (excluded.board = 'renown' AND excluded.score = scores.score) THEN excluded.detail ELSE scores.detail END,
          at = CASE WHEN excluded.score > scores.score THEN excluded.at ELSE scores.at END,
          score = MAX(scores.score, excluded.score)`,
     ).bind(game, board, pid, name, score, detail, now),

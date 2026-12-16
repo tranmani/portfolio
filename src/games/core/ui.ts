@@ -696,7 +696,7 @@ function rankedOf(game: string, modes: readonly Mode[]): readonly Mode[] {
 }
 
 /** The auto-post setting, also under the boards, so it can be turned off before the next run starts. */
-function autoPostToggle(): HTMLElement {
+export function autoPostToggle(): HTMLElement {
   const box = h("input", { type: "checkbox", "data-autopost": "" });
   box.checked = autoPost();
   box.addEventListener("change", () => setAutoPost(box.checked));

@@ -6,7 +6,7 @@ import { load, save, remove, buzz } from "../core/store";
 import { tone, chime, noise } from "../core/audio";
 import { pointer, Keys } from "../core/input";
 import { shell, boot, showPanel, hidePanel, panelOpen, bindPause, hapticsAction, endRun, renderPageBoards, toast, focusStage, h, runStart, track, type Action, type Mode } from "../core/ui";
-import { boardOpen, closedText } from "../core/online";
+import { boardOpen, closedText, NAME_EVENT } from "../core/online";
 import { KEEPERS, WEAPONS, CHARMS, ENEMIES, MAX_MOON, lv, offers, offerFor, offerKey, offerName, offerText, type KeeperId, type Offer } from "./content";
 import { applyEdicts, newWorld, step, withRng, snapshot, statsOf, type World, type RunMode } from "./sim";
 import { draw, kick, burst, clearFx, setFlameSource, type Screen, type Stick } from "./draw";
@@ -37,7 +37,8 @@ import { TRINKET_MAX } from "./trinkets";
 import { endFacts } from "./end-facts";
 import { runFacts, settle } from "./tasks";
 import { featToast, loadout } from "./loadout";
-import { noteKeeper, openLobby } from "./lobby-menu";
+import { lastKeeper, noteKeeper, openLobby } from "./lobby-menu";
+import { postRenown } from "./hall";
 import { followRunTabs, markReplaced, newRunId, replacedSince, saveSlots, savedId } from "./run-tabs";
 
 /**
@@ -671,6 +672,7 @@ function finish(): void {
     deep.undo();
     storeMeta(meta);
   }
+  void postRenown(GAME, meta, ww.keeper); // renown earned this run reaches the board even if the lobby is never opened
   const daily = kept ? deep.gold : 0;
   const keeper = KEEPERS.find((k) => k.id === ww.keeper)!;
   const t = Math.floor(played);
@@ -737,7 +739,6 @@ function showMenu(): void {
     resume: resumeAct,
     // The Weekly's tile names this week's edicts; Survival is the stage and its Play button.
     modes: info.modes.filter((m) => m.id !== "dusk").map((m) => (m.id === "weekly" ? { ...m, blurb: `${weekLabel(weekKey())}: ${edictNames(weeklyDraw().edicts)}` } : m)),
-    boards: BOARD_MODES,
     play,
     replaceOk: () => !savedRun() || confirmReplace(),
     begin,
@@ -983,4 +984,6 @@ function render(): boolean {
 }
 
 renderPageBoards(GAME, BOARD_MODES);
+// A rename on the results screen reaches the Renown board too (only for a player who joined it).
+addEventListener(NAME_EVENT, () => void postRenown(GAME, meta, lastKeeper()));
 boot(sh, showMenu);

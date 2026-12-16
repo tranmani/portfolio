@@ -74,8 +74,12 @@ export function worldName(): string {
   return load<string>("wname", "");
 }
 
+/** Fired on window when the player picks a new nickname, so boards kept outside a run's post can follow. */
+export const NAME_EVENT = "gx-name-changed";
+
 export function setWorldName(name: string): void {
   save("wname", name);
+  if (typeof dispatchEvent === "function" && typeof Event === "function") dispatchEvent(new Event(NAME_EVENT));
 }
 
 /** The setting as last chosen in this tab, which wins over storage that refused the write. */
@@ -123,11 +127,16 @@ export interface Posted {
 /** The last post per board: posts to one board go one after another, so an old post never lands after a rename. */
 const lastPost = new Map<string, Promise<unknown>>();
 
+/** Fired on window when a score lands on a world board, with { game, board }, so an open board can redraw. */
+export const POSTED_EVENT = "gx-score-posted";
+
 /** Posts a score. The server keeps the best one and always takes the new name. rules is the run's rules generation, where a game has them. */
-export function postWorld(game: string, board: string, score: number, name: string, detail?: string, rules?: number): Promise<Posted | null> {
+/** go: asked again just before a queued post leaves; returning false drops it (a withdrawn consent). */
+export function postWorld(game: string, board: string, score: number, name: string, detail?: string, rules?: number, go?: () => boolean): Promise<Posted | null> {
   if (!online() || !(score > 0)) return Promise.resolve(null);
   const key = `${game}|${board}`;
   const send = (): Promise<Posted | null> => {
+    if (go && !go()) return Promise.resolve(null);
     cache.delete(key);
     const stop = new AbortController();
     const timer = setTimeout(() => stop.abort(), DEADLINE_MS);
@@ -143,7 +152,14 @@ export function postWorld(game: string, board: string, score: number, name: stri
       .catch(() => null)
       .finally(() => clearTimeout(timer));
   };
-  const p = (lastPost.get(key) ?? Promise.resolve()).then(send, send);
+  const p = (lastPost.get(key) ?? Promise.resolve())
+    .then(send, send)
+    .then((r) => {
+      // A board read while the post was on its way is stale now; the next visit reads it fresh.
+      if (r) cache.delete(key);
+      if (r && typeof dispatchEvent === "function" && typeof CustomEvent === "function") dispatchEvent(new CustomEvent(POSTED_EVENT, { detail: { game, board } }));
+      return r;
+    });
   lastPost.set(key, p);
   return p;
 }

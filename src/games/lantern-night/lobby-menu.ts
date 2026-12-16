@@ -1,9 +1,10 @@
-import { boardsPanel, showPanel, type Action, type Mode, type Shell } from "../core/ui";
+import { showPanel, type Action, type Mode, type Shell } from "../core/ui";
 import { online } from "../core/online";
 import { load, save } from "../core/store";
 import { keeperArt, loadNightArt, relicIcon, gearIcon, url as artUrl } from "./art";
 import { calendarLine, calendarPanel } from "./calendar-menu";
 import { FEATS, KEEPERS, type KeeperId } from "./content";
+import { hallPanel, postRenown } from "./hall";
 import { lobby, type Place } from "./lobby";
 import { placeBadges } from "./lobby-badges";
 import { heroesLine, heroesPanel } from "./mastery-menu";
@@ -24,7 +25,7 @@ export function noteKeeper(k: KeeperId): void {
   save(LAST_KEY, k);
 }
 
-function lastKeeper(): KeeperId {
+export function lastKeeper(): KeeperId {
   const k = load<unknown>(LAST_KEY, "wren");
   return KEEPERS.some((x) => x.id === k) ? (k as KeeperId) : "wren";
 }
@@ -35,8 +36,6 @@ export interface LobbyDeps {
   resume: Action | null;
   /** Every mode but Survival, which the Play button and the stage stand for. */
   modes: readonly Mode[];
-  /** The modes with a leaderboard. */
-  boards: readonly Mode[];
   /** Starts a mode the usual way (the Daily at once, others through their own lists). */
   play: (m: Mode) => void;
   /** False when the player keeps a saved run instead of starting over. */
@@ -51,6 +50,8 @@ export function openLobby(d: LobbyDeps): void {
   const { sh, meta, back } = d;
   // Another tab may have lit a lamp or claimed a trinket: badges and the HUD read the same fresh profile.
   syncMeta(meta);
+  // Runs post Renown as they end; the lobby retries a post that failed, once the player joined the board.
+  void postRenown(sh.game, meta, lastKeeper());
   const b = placeBadges(meta);
   const onNight = (n: number) => {
     if (!d.replaceOk()) return;
@@ -65,7 +66,7 @@ export function openLobby(d: LobbyDeps): void {
     { label: "Tasks", icon: artUrl("chest"), onClick: () => tasksPanel(sh, meta, back), badge: b.tasks, note: tasksLine(meta) },
     { label: "Calendar", icon: artUrl("prop-lantern"), onClick: () => calendarPanel(sh, meta, back), badge: b.calendar, note: calendarLine(meta) },
     { label: "Season", icon: artUrl("s-sunburst"), onClick: () => seasonPanel(sh, meta, back), note: seasonLine(meta) },
-    { label: "Leaderboard", icon: artUrl("s-vault"), onClick: () => boardsPanel(sh, d.boards, back), note: online() ? "World top 20 and your best runs" : "Your best runs on this device" },
+    { label: "Hall", icon: artUrl("s-vault"), onClick: () => hallPanel(sh, meta, lastKeeper(), back), note: online() ? "Leaderboards: renown, podiums and your best runs" : "Your renown and best runs on this device" },
     { label: "More", icon: relicIcon("star"), onClick: () => morePanel(sh, meta, back), note: "Synergies, bestiary and achievements" },
   ];
   lobby(sh, {

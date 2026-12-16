@@ -18,6 +18,8 @@ describe("scores worker", () => {
     );
     // Retired games keep their boards: Skyrift and Worldseed were replaced by Merge Isle.
     const retired: Record<string, string[]> = { worldseed: ["run"], skyrift: ["run"] };
+    // Lantern Night also ranks lifetime Renown, which no mode plays.
+    fromCatalog["lantern-night"] = [...fromCatalog["lantern-night"]!, "renown"];
     expect(MODES).toEqual({ ...fromCatalog, ...retired });
     // The weekly boards are open to exactly the games with a Weekly mode.
     expect(WEEKLY).toEqual(games.filter((g) => g.modes.some((m) => m.id === "weekly")).map((g) => g.slug));

@@ -15,7 +15,7 @@ keeps the boards tidy but cannot stop a determined cheater.
 ## Deploy
 
 Live at https://tm-games-scores.tranmani.workers.dev (account 78e958, D1 `tm_games_scores`),
-deployed 2026-12-12, last redeployed 2026-12-16 for the Night 4 to 6 boards. The deploy token is `SCORES_CF_TOKEN` in the cred store; pass it as
+deployed 2026-12-12, last redeployed 2026-12-16 for the Night 4 to 6 boards and the renown board. The deploy token is `SCORES_CF_TOKEN` in the cred store; pass it as
 `CLOUDFLARE_API_TOKEN` with `CLOUDFLARE_ACCOUNT_ID` set. To redeploy after a change, run only
 `npx wrangler deploy`. A first-time setup on a new account is:
 
