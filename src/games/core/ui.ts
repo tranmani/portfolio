@@ -5,6 +5,7 @@ import { unlock, chime } from "./audio";
 import { artImg, preloadEach, shortNum } from "./canvas";
 import { todayKey, weekKey } from "./rng";
 import { startTelemetry, track } from "./telemetry";
+import { bindHelp } from "./help";
 export { track, runStart } from "./telemetry";
 
 /**
@@ -24,6 +25,8 @@ export interface Shell {
   panel: HTMLElement;
   pause: HTMLButtonElement;
   toastEl: HTMLElement;
+  /** Set by a game whose clock keeps going under some of its panels, such as Merge Isle's shop in a rush. */
+  clockRuns?: () => boolean;
 }
 
 export interface Action {
@@ -129,7 +132,7 @@ export function shell(): Shell {
   // Browsers only start audio from a gesture; the first touch anywhere on the stage counts.
   sh.stage.addEventListener("pointerdown", unlock, { passive: true });
   window.addEventListener("keydown", unlock, { once: true });
-  bindFull(sh, q<HTMLButtonElement>(".gx-full"));
+  bindFull(sh, q<HTMLButtonElement>(".gx-full"), q<HTMLButtonElement>(".gx-help"));
   guardTouch(root);
   startTelemetry(sh.game);
   return sh;
@@ -184,6 +187,8 @@ let choice: boolean | undefined;
 let desk = false;
 // True when the view now showing was started by the desktop button, so a resize keeps it for that reason.
 let viaDesk = false;
+/** The view was turned on because the page runs as a home screen app, not by the player. */
+let viaApp = false;
 // Where the page was scrolled before the view covered it, to go back there when it ends.
 let scrollBack = 0;
 let fullBtn: HTMLButtonElement | null = null;
@@ -250,12 +255,15 @@ function apply(): void {
   // Once on, a resize does not take it away: native full screen itself makes the viewport
   // taller, and that must not end the session the player just asked for.
   // Phones go full screen during runs by themselves; a desktop only when the player asks.
-  const on = desk || ((handheld() || (immersive && !viaDesk)) && (choice ?? auto));
+  // A home screen app has no page around the game to go back to, so it always covers the screen.
+  const app = standalone();
+  const on = app || desk || ((handheld() || (immersive && !viaDesk && !viaApp)) && (choice ?? auto));
   fullBtn?.setAttribute("aria-pressed", String(on));
   if (on !== immersive) {
     immersive = on;
     if (on) {
       viaDesk = desk;
+      viaApp = app;
       scrollBack = window.scrollY;
     }
     document.documentElement.classList.toggle("gx-immersive", on);
@@ -267,7 +275,8 @@ function apply(): void {
   // and the next tap that starts a run or opens a menu gets another try.
   try {
     const el = document.documentElement;
-    if (on && !document.fullscreenElement && el.requestFullscreen) void el.requestFullscreen({ navigationUI: "hide" }).catch(() => undefined);
+    // The app already runs without a browser bar; asking again would only add the browser's exit hint.
+    if (on && !app && !document.fullscreenElement && el.requestFullscreen) void el.requestFullscreen({ navigationUI: "hide" }).catch(() => undefined);
     else if (!on && document.fullscreenElement && !exiting) leaveNative();
   } catch {
     /* no Fullscreen API: the CSS view still covers the page */
@@ -287,12 +296,21 @@ export function setImmersive(on: boolean): void {
   apply();
 }
 
-/** True when the page runs as a home screen app, which already has no browser bar. */
+let launchedAsApp: boolean | undefined;
+
+/**
+ * True when the page runs as a home screen app, which already has no browser bar. A browser
+ * tab also matches the fullscreen display mode once the Fullscreen API is on, so the answer is
+ * taken while the page is not in native full screen and kept: the launch mode never changes.
+ */
 function standalone(): boolean {
-  return matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches || (navigator as { standalone?: boolean }).standalone === true;
+  if (launchedAsApp === undefined && !document.fullscreenElement) {
+    launchedAsApp = matchMedia("(display-mode: standalone), (display-mode: fullscreen)").matches || (navigator as { standalone?: boolean }).standalone === true;
+  }
+  return launchedAsApp ?? false;
 }
 
-function bindFull(sh: Shell, btn: HTMLButtonElement): void {
+function bindFull(sh: Shell, btn: HTMLButtonElement, helpBtn: HTMLButtonElement): void {
   fullBtn = btn;
   fullShell = sh;
   const stage = sh.stage;
@@ -300,6 +318,30 @@ function bindFull(sh: Shell, btn: HTMLButtonElement): void {
   // true is always on, false always off, no entry means "full screen during runs".
   const saved = load<boolean | null>("full", null);
   choice = typeof saved === "boolean" ? saved : undefined;
+  const help = bindHelp(sh, helpBtn);
+  const sync = (): void => {
+    const app = standalone();
+    // Nothing to switch in a home screen app: the game is the whole screen there. The page
+    // section under the game is out of reach, so How to play gets its own button instead.
+    btn.hidden = app;
+    help(app);
+  };
+  sync();
+  // Chrome can move a loaded tab into its app window, or back, without a reload. A tab in
+  // native full screen also matches the fullscreen mode, so the check waits a frame for the
+  // Fullscreen API to settle and skips any change made while it is on.
+  const modes = ["(display-mode: standalone)", "(display-mode: fullscreen)"].map((q) => matchMedia(q));
+  const recheck = (): void => {
+    requestAnimationFrame(() => {
+      if (document.fullscreenElement || exiting) return;
+      const now = modes.some((m) => m.matches);
+      if (now === launchedAsApp) return;
+      launchedAsApp = now;
+      sync();
+      apply();
+    });
+  };
+  for (const m of modes) m.addEventListener("change", recheck);
   btn.addEventListener("click", (e) => {
     const want = !immersive;
     if (!want && viaDesk) {
@@ -349,7 +391,8 @@ function bindFull(sh: Shell, btn: HTMLButtonElement): void {
   );
   addEventListener("keydown", (e) => {
     const a = document.activeElement;
-    if (e.code !== "KeyF" || e.repeat || e.metaKey || e.ctrlKey || e.altKey || !game || !a || !game.contains(a)) return;
+    // A home screen app hides the button: there is no view to switch, and no setting to change by accident.
+    if (e.code !== "KeyF" || e.repeat || e.metaKey || e.ctrlKey || e.altKey || btn.hidden || !game || !a || !game.contains(a)) return;
     const t = e.target;
     if (t instanceof HTMLElement && (t.isContentEditable || t.closest("input, textarea, select"))) return;
     e.preventDefault();
@@ -641,7 +684,8 @@ export function boardsPanel(sh: Shell, modes: readonly Mode[], back: () => void,
   showPanel(sh, {
     kicker: modes.length === 1 ? modes[0]!.label : sh.title,
     title: "Leaderboard",
-    body: [modes.length > 1 ? h("div", { class: "gx-tabs", role: "group", "aria-label": "Mode" }, ...tabs) : null, host],
+    // The page boards carry this setting too, but a home screen app never shows the page.
+    body: [modes.length > 1 ? h("div", { class: "gx-tabs", role: "group", "aria-label": "Mode" }, ...tabs) : null, host, online() ? autoPostToggle() : null],
     actions: [{ label: "Back", primary: true, onClick: back }],
   });
 }

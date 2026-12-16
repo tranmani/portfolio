@@ -167,6 +167,8 @@ sh.canvas.addEventListener("webglcontextrestored", () => {
 
 /** True while island time runs: live and not paused. Shop and book panels do not stop it. */
 const running = () => !!g && live && !halted;
+// The How to play dialog of the home screen app pauses the rush first, even with the shop open.
+sh.clockRuns = running;
 /** True while the player can touch the island itself. */
 const playing = () => running() && !panelOpen(sh);
 

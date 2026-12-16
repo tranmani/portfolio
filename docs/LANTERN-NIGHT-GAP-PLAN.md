@@ -320,7 +320,26 @@ Also:
 - Extend the existing bot and balance harness (`tests/lantern-bot.ts`, `tests/lantern-balance.ts`): a bot that walks in circles must still die on moon 0 before 15:00 with no upgrades, and a scripted good build must win moon 0.
 - Track win time and deaths per boss in a local debug overlay while tuning.
 
-## 7. Sources
+## 7. Phone playtest, 2026-12-16
+
+Played on the OnePlus 7 Pro, installed from Chrome as a home screen app (Install app), by hand and with a touch bot over Chrome DevTools. Three runs of Night 1 with Wren: died at 3:47 (level 6, 614 kills, score 3731), at 1:23, and after about two minutes with one revive (level 9; the bot only kites in a circle). The shadow wall event, a lantern shrine, a treasure enemy and bonds on the level up cards all showed up and read clearly.
+
+### 7a. Fixed in the same change
+
+- **The installed app was a web page.** It showed the portfolio header (Work, Games, CV, Contact) and the boxed page frame, and the bottom of the menu (Achievements) sat below the screen. An installed game now always covers the screen, never asks for native full screen (that only added Chrome's "drag from the top to exit" hint), and hides the full screen button and its F key. Chrome moving a loaded tab into the app window, or back, switches the layout without a reload.
+- **How to play was out of reach in the app.** The cards under the stage are covered for good there, and Deepwell has no in-game help. A "?" button in the top bar now opens the How to play and About cards in a dialog. It pauses a run first, and keys pressed in it stay out of the game.
+- **Auto-post could not be turned off before a run in the app.** The toggle lived only under the page boards. The in-game Leaderboard panel now has it too.
+- **The app icon was the default Astro logo.** Each game now has its own icon at 192 and 512 pixels, plus maskable copies that keep the art inside Android's round mask (`scripts/game-icons.py`). Lantern Night has a painted icon of Wren with her lantern; the other games use the middle of their covers.
+
+### 7b. Still open, next candidates
+
+- **The menu is a long list, not a lobby.** Survivor.io opens on a lobby: the chapter picture and a big Play button in the middle, with tabs along the bottom (shop, equipment, evolve, challenges). Ours is twelve stacked buttons. A lobby screen with the current Night's art, one Play button and a bottom tab bar (Play, Keeper, Workshop, Boards) would make the meta layers look as deep as they are.
+- **Hero select is a wall of text.** Five cards with three lines of rules each. Show the portrait large, the starting weapon icon and the skill name, and move the numbers behind a tap.
+- **The first three minutes feel thin on a phone.** Level 6 at 3:00 and loose crowds next to Survivor.io's packed rings. Measure kills and level per minute with the balance bot on Night 1, then try a denser early spawn curve and a slightly cheaper early XP curve, keeping the 5:00 boss where it is.
+- **XP is left on the ground.** Many gems stayed behind while kiting. Survivor.io pulls them in with its magnet drop and a larger base pickup radius. Try a small base pickup increase, or a magnet drop on elites.
+- **Chest reveal.** On the phone screenshots the chest card looked static. Check that the phase 2 reveal plays at the phone's frame rate before calling this done.
+
+## 8. Sources
 
 - Google Play listing: https://play.google.com/store/apps/details?id=com.dxx.firenow
 - App Store listing: https://apps.apple.com/us/app/survivor-io/id1528941310

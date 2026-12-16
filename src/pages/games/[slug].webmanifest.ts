@@ -14,6 +14,7 @@ export const GET: APIRoute = ({ params }) => {
     name: g.title,
     short_name: g.title,
     description: g.tagline,
+    id: `/games/${g.slug}`,
     start_url: `/games/${g.slug}`,
     scope: `/games/${g.slug}`,
     display: "fullscreen",
@@ -21,7 +22,16 @@ export const GET: APIRoute = ({ params }) => {
     orientation: "any",
     background_color: g.hue,
     theme_color: g.hue,
-    icons: [{ src: "/favicon.svg", sizes: "any", type: "image/svg+xml", purpose: "any" }],
+    // Made per game by scripts/game-icons.py. The maskable files shrink the art into the
+    // safe circle that Android's round launchers keep, over a blurred copy that fills the edge.
+    icons: [192, 512].flatMap((size) =>
+      (["any", "maskable"] as const).map((purpose) => ({
+        src: `/games/icons/${g.slug}-${size}${purpose === "maskable" ? "-maskable" : ""}.png`,
+        sizes: `${size}x${size}`,
+        type: "image/png",
+        purpose,
+      })),
+    ),
   };
   return new Response(JSON.stringify(body), { headers: { "content-type": "application/manifest+json" } });
 };
