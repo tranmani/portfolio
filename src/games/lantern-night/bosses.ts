@@ -3,6 +3,7 @@ import { arenaAt, onGround } from "./shape";
 import { spawn } from "./spawn";
 import { hurt } from "./combat";
 import { dropGem } from "./pickups";
+import { ashLands } from "./hazards";
 import { R, bossAlive, fx, type Enemy, type Warn, type World } from "./world";
 
 /**
@@ -62,6 +63,9 @@ export const BOSSES: Partial<Record<EnemyKind, BossDef>> = {
   wyrm: { title: "Coils Beneath the Bridge", p1: ["fan", "dash", "ring"], p2: ["spiral", "beam"], cd: 1.4, minion: "wisp" },
   gargoyle: { title: "Stone That Wakes", p1: ["leap", "ring", "fan"], p2: ["rain"], cd: 1.8, minion: "shade" },
   king: { title: "Crowned in Ash", p1: ["spiral", "leap", "summon"], p2: ["beam", "ring"], cd: 1.4, minion: "wraith" },
+  cinder: { title: "Ash That Remembers Fire", p1: ["rain", "leap", "fan"], p2: ["ring", "spiral"], cd: 1.4, minion: "shade" },
+  bellman: { title: "Rings the Last Hour", p1: ["ring", "dash", "summon"], p2: ["beam", "rain"], cd: 1.5, minion: "bat" },
+  umbra: { title: "The Dark Before Dawn", p1: ["beam", "spiral", "summon"], p2: ["rain", "leap", "dash"], cd: 1.2, minion: "wraith" },
 };
 
 /** How many times an attack repeats once the boss is enraged. */
@@ -133,7 +137,7 @@ function warn(w: World, e: Enemy, k: Warn["k"], x: number, y: number, a: number,
 }
 
 /** A point pulled inside the arena, if there is one. */
-function inArena(w: World, x: number, y: number, pad: number): [number, number] {
+export function inArena(w: World, x: number, y: number, pad: number): [number, number] {
   const a = w.arena;
   if (!a) return [x, y];
   const dx = x - a.x;
@@ -395,7 +399,15 @@ export function stepWarns(w: World, dt: number): void {
       if (wn.sp) {
         const s = spawn(w, wn.sp, wn.x, wn.y);
         s.t = 0.5;
+        // A called bat dives straight at the keeper, as a bat swarm does.
+        if (s.k === "bat") {
+          const a = Math.atan2(w.y - s.y, w.x - s.x);
+          s.dx = Math.cos(a);
+          s.dy = Math.sin(a);
+        }
         fx(w, wn.x, wn.y, 6, "#c9a6ff", 80);
+      } else if (wn.burn) {
+        ashLands(w, wn);
       } else if (wn.k === "circle" && wn.dmg > 0 && !wn.live) {
         fx(w, wn.x, wn.y, 10, "#ffb36b", 150);
         if (wn.r < 60) w.ev.push({ t: "slam", big: false });

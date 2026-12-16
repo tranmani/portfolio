@@ -24,6 +24,8 @@ export interface NightResult {
   alive: boolean;
   level: number;
   kills: number;
+  /** Bosses felled. */
+  bosses: number;
   bonds: number;
   relics: number;
   awake: number;
@@ -206,7 +208,7 @@ export function playNight(keeper: KeeperId, moon: number, seed: number, minutes 
     w.ev = [];
   }
   return { t: Math.round(w.t - w.t0), won: w.dawn && !w.dead,
-    alive: !w.dead && !w.dawn, level: w.level, kills: w.kills, bonds: w.bonds.length, relics: w.relics.length, awake: w.awake.length, casts: w.sk?.n ?? 0, star: !!w.star };
+    alive: !w.dead && !w.dawn, level: w.level, kills: w.kills, bosses: w.bosses, bonds: w.bonds.length, relics: w.relics.length, awake: w.awake.length, casts: w.sk?.n ?? 0, star: !!w.star };
 }
 
 /** A Long Shadow played by the same bot: the damage it deals, and whether it lasted the three minutes. */

@@ -1,9 +1,10 @@
 import type { Rand } from "../core/rng";
+import { tollMods } from "./hazard-rules";
 import { BOSS_EVERY, DAWN, ENEMIES, dmgScale, hpScale, moonMods, spawnRate, waveMix, type EnemyKind } from "./content";
 import { edictMods } from "./weekly";
 import type { Enemy, World } from "./world";
 import { elitePack, emberRain, fresh, rollAffix, treasureMoth } from "./omens";
-import { nightDef, nightMix, slotBoss } from "./nights";
+import { bossDmg, nightDef, nightMix, slotBoss } from "./nights";
 import { BRIDGE_HW, entry, onGround, shapeOf } from "./shape";
 import { box, spiral, wall } from "./formations";
 
@@ -41,7 +42,7 @@ export function spawn(w: World, k: EnemyKind, x: number, y: number, elite = fals
     max: hp,
     r: d.r * (elite ? 1.5 : 1),
     spd: d.speed * mm.speed * em.speed * (0.92 + R.next() * 0.16),
-    dmg: d.dmg * mm.dmg * (elite ? 1.5 : 1) * dmgScale(diffT(w)) * nd.dmg,
+    dmg: (d.boss ? bossDmg(w.night, k) : d.dmg) * mm.dmg * (elite ? 1.5 : 1) * dmgScale(diffT(w)) * nd.dmg,
     xp: d.xp * (elite ? 10 : 1),
     elite,
     boss: !!d.boss,
@@ -70,7 +71,9 @@ export function spawnTick(w: World, dt: number): void {
   const mm = moonMods(w.moon);
   const { rate, cap } = spawnRate(diffT(w), w.moon);
   const em = edictMods(w);
-  const capN = Math.floor(cap * mm.spawn * em.spawn);
+  // Tolling Bridge: while the bell tolls the shadows rush in (hazards.ts).
+  const toll = tollMods(w);
+  const capN = Math.floor(cap * mm.spawn * em.spawn * toll.cap);
   // From generation 3 a boss fight is a duel: while the arena stands the crowd thins
   // to a trickle, and elites and night events wait until it falls.
   const duel = w.gen >= 3 && !!w.arena;
@@ -78,7 +81,7 @@ export function spawnTick(w: World, dt: number): void {
     w.nextElite += dt;
     w.nextEvent += dt;
   }
-  w.spawnAcc += dt * rate * mm.spawn * em.spawn * (duel ? DUEL_SPAWN : 1);
+  w.spawnAcc += dt * rate * mm.spawn * em.spawn * toll.rate * (duel ? DUEL_SPAWN : 1);
   const mix = nightMix(w.night, waveMix(diffT(w)));
   while (w.spawnAcc >= 1) {
     w.spawnAcc -= 1;

@@ -187,6 +187,7 @@ export function unlockFeats(meta: Meta, w: World): string[] {
   give("awake", w.awake.length >= 1);
   give("awake3", w.awake.length >= 3);
   give("star", !!w.star);
+  give("throne", w.dawn && w.mode === "dusk" && w.night === 6);
   // A constellation fills one slot with two weapons, so slots are counted, not weapons.
   give("full", weaponSlots(w) >= 5 && Object.keys(w.charms).length >= 5);
   give("endless30", w.mode === "endless" && w.t - w.t0 >= 1800);

@@ -38,6 +38,8 @@ export interface NightDef {
   dmg: number;
   /** The leaderboard this Night's Survival runs post to. */
   board: string;
+  /** Nights 4 to 6: the rule's own mechanic (hazards.ts). */
+  hazard?: "ash" | "toll" | "fade";
 }
 
 export const NIGHTS: readonly NightDef[] = [
@@ -92,10 +94,84 @@ export const NIGHTS: readonly NightDef[] = [
     dmg: 1.2,
     board: "dusk3",
   },
+  {
+    n: 4,
+    name: "Ember Waste",
+    blurb: "A burnt plain still glowing underfoot. Ash falls from a red sky.",
+    rule: "Ash fall: burning ash lands near you. Step out of the circles, or lead shadows into them.",
+    shape: "open",
+    floor: "ash",
+    dark: "rgba(22,8,6,0.82)",
+    tint: "rgba(255,150,80,0.2)",
+    mix: { spitter: 1.6, brute: 1.3, bat: 0.6 },
+    bosses: ["gargoyle", "eclipse", "cinder"],
+    light: 1,
+    elite: 1,
+    hp: 1.75,
+    dmg: 1.3,
+    board: "dusk4",
+    hazard: "ash",
+  },
+  {
+    n: 5,
+    name: "Tolling Bridge",
+    blurb: "A wooden bridge under an old bell tower. Every toll brings a rush.",
+    rule: "The bell: from 1:00 it tolls every 75 seconds, and shadows rush in for 8 seconds. It waits while you fight a boss.",
+    shape: "bridge",
+    floor: "planks",
+    dark: "rgba(10,12,22,0.84)",
+    tint: "rgba(255,210,140,0.17)",
+    mix: { bat: 1.6, wraith: 1.3, shade: 1.2 },
+    bosses: ["ferryman", "wyrm", "bellman"],
+    light: 1,
+    elite: 1,
+    hp: 2,
+    dmg: 1.4,
+    board: "dusk5",
+    hazard: "toll",
+  },
+  {
+    n: 6,
+    name: "The Dark Throne",
+    blurb: "The Hollow King's hall, where the night is born. The last Night.",
+    rule: "Failing light: your light shrinks as the night goes on. Each boss you fell rekindles it.",
+    shape: "court",
+    floor: "throne",
+    dark: "rgba(12,6,20,0.86)",
+    tint: "rgba(230,170,255,0.16)",
+    mix: { wraith: 1.6, splitter: 1.3, brute: 1.2, wisp: 0.7 },
+    bosses: ["king", "warden", "umbra"],
+    light: 1,
+    elite: 0.75,
+    hp: 2.3,
+    dmg: 1.5,
+    board: "dusk6",
+    hazard: "fade",
+  },
 ];
+
+/**
+ * The Daily and the Weekly draw from Nights 1 to 3 only. They are races played
+ * without workshop upgrades, and Nights 4 to 6 are built for a keeper who has them.
+ */
+export const RACE_NIGHTS = 3;
 
 /** Boss health by slot (5, 10 and 15 minutes), whatever the boss: a Night's bosses are as tough as the meadow's. */
 export const SLOT_HP = [2600, 8000, 18000] as const;
+
+/**
+ * The most a 5:00 or 10:00 boss hits for. A final boss met earlier on another
+ * Night hits no harder than a middle boss, so the King opening the Dark Throne
+ * is not a final boss at 5:00. A final boss keeps its own damage, and no boss on
+ * Nights 1 to 3 hits harder than this before its own dawn.
+ */
+export const EARLY_BOSS_DMG = 22;
+
+/** A boss's damage on this Night, before the moon, the clock and the Night's own scale. */
+export function bossDmg(n: number | undefined, k: EnemyKind): number {
+  const i = nightDef(n).bosses.indexOf(k);
+  return i === 0 || i === 1 ? Math.min(ENEMIES[k].dmg, EARLY_BOSS_DMG) : ENEMIES[k].dmg;
+}
 
 /** The Night a run is on. Old saves and Endless have no night field: Night 1. */
 export function nightDef(n: number | undefined): NightDef {
@@ -200,7 +276,7 @@ export function nightsOpen(miles: Record<string, number>, night1: boolean): numb
   return open;
 }
 
-/** The art a Night needs beyond the meadow's: its floors, its bosses and the court's pillars. */
+/** The art a Night needs beyond the meadow's: its floor, its bosses, a bridge's water and a court's pillars. */
 export function nightArt(n: number): string[] {
   const d = NIGHTS[n - 1];
   if (!d || n === 1) return [];
@@ -212,18 +288,19 @@ export function nightArt(n: number): string[] {
 
 /**
  * When a boss comes, for the Bestiary, read from the Nights so it stays true
- * on every map: "Boss at 10:00 on The Meadow, at 5:00 on Hollow Court."
- * Empty for a shadow that is no Night's boss.
+ * on every map: "Boss at 10:00 on The Meadow, at 5:00 on Hollow Court." A boss
+ * that ends one Night and comes earlier on another gets both sentences. Empty for
+ * a shadow that is no Night's boss.
  */
 export function bossWhen(k: EnemyKind): string {
-  const at: string[] = [];
-  let last = false;
-  NIGHTS.forEach((d) => {
+  const mid: string[] = [];
+  const last: string[] = [];
+  for (const d of NIGHTS) {
     const i = d.bosses.indexOf(k);
-    if (i < 0) return;
-    at.push(`at ${(i + 1) * 5}:00 on ${d.name}`);
-    if (i === 2) last = true;
-  });
-  if (!at.length) return "";
-  return `${last ? "Final boss" : "Boss"} ${at.join(", ")}.${last ? " Kill it to win." : ""}`;
+    if (i >= 0) (i === 2 ? last : mid).push(`at ${(i + 1) * 5}:00 on ${d.name}`);
+  }
+  const out: string[] = [];
+  if (mid.length) out.push(`Boss ${mid.join(", ")}.`);
+  if (last.length) out.push(`Final boss ${last.join(", ")}. Kill it ${mid.length ? "there " : ""}to win.`);
+  return out.join(" ");
 }

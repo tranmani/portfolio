@@ -27,10 +27,11 @@ const WALL = 46;
 /** Fills the view with the Night's floor. t drifts the river. */
 export function drawFloor(c: CanvasRenderingContext2D, w: World, v: View): void {
   const shape = shapeOf(w);
+  const floor = nightDef(w.night).floor;
   const W = v.x1 - v.x0;
   const H = v.y1 - v.y0;
   if (shape === "open") {
-    c.fillStyle = floorPattern(c, "ground") ?? "#25301f";
+    c.fillStyle = floorPattern(c, floor) ?? (floor === "ash" ? "#2c2624" : "#25301f");
     c.fillRect(v.x0, v.y0, W, H);
     return;
   }
@@ -43,7 +44,7 @@ export function drawFloor(c: CanvasRenderingContext2D, w: World, v: View): void 
     // The bridge's shadow on the water, then its deck.
     c.fillStyle = "rgba(0,0,0,0.35)";
     c.fillRect(-BRIDGE_HW - PARAPET - 10, v.y0, (BRIDGE_HW + PARAPET) * 2 + 34, H);
-    c.fillStyle = floorPattern(c, "bridge") ?? "#3c4650";
+    c.fillStyle = floorPattern(c, floor) ?? (floor === "planks" ? "#3b3026" : "#3c4650");
     c.fillRect(-BRIDGE_HW, v.y0, BRIDGE_HW * 2, H);
     for (const side of [-1, 1]) parapet(c, side, v);
     return;
@@ -51,7 +52,7 @@ export function drawFloor(c: CanvasRenderingContext2D, w: World, v: View): void 
   // The court: dark outside, flagstones inside, a wall round the edge.
   c.fillStyle = "#0b0a14";
   c.fillRect(v.x0, v.y0, W, H);
-  c.fillStyle = floorPattern(c, "court") ?? "#3d3848";
+  c.fillStyle = floorPattern(c, floor) ?? (floor === "throne" ? "#2e2836" : "#3d3848");
   const x0 = Math.max(v.x0, -COURT);
   const y0 = Math.max(v.y0, -COURT);
   const x1 = Math.min(v.x1, COURT);

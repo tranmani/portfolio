@@ -106,9 +106,11 @@ export interface Warn {
   max: number;
   dmg: number;
   live: number;
-  /** The boss that made it. */
+  /** The boss that made it, or -1 for a Night's own hazard (hazards.ts). */
   src: number;
   sp?: EnemyKind;
+  /** Falling ash (Night 4): it also burns the shadows standing in it, bosses aside. */
+  burn?: boolean;
 }
 
 /** The ring of lantern posts around a boss fight. t is its age; b is 1 once the boss has come. */
@@ -256,6 +258,8 @@ export type Ev =
   | { t: "event"; text: string }
   | { t: "enrage"; k: EnemyKind }
   | { t: "slam"; big: boolean }
+  | { t: "ash" }
+  | { t: "toll" }
   | { t: "arena"; up: boolean; k?: EnemyKind }
   | { t: "bomb" }
   | { t: "skill"; id: SkillId }
@@ -289,6 +293,12 @@ export interface World {
   starOffer?: string[];
   /** Generation 6: the Night (nights.ts). Absent on Night 1, the meadow, as in every older save. */
   night?: number;
+  /** Nights 4 and 5 (hazards.ts): when the next ash falls or the bell next tolls, and the seconds left of a toll. */
+  hzAt?: number;
+  toll?: number;
+  /** Night 6 (hazards.ts): the share of the light the night has taken, and the bosses felled so far, whose kills give it back. */
+  fade?: number;
+  fadeN?: number;
   om: OmenState;
   keeper: KeeperId;
   moon: number;

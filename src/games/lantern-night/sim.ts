@@ -12,9 +12,11 @@ import { POOL_BOSS_SLOW, POOL_SLOW, stepBeams, stepZaps } from "./arsenal";
 import { stepProps } from "./props";
 import { actSkill, stepSkill } from "./skills";
 import { GROW } from "./skill-data";
+import { lightFade } from "./hazard-rules";
+import { stepHazards } from "./hazards";
 import { airborne, bossAct, bossMove, keepIn, noTouch, orb, ringHold, stepArena, stepWarns } from "./bosses";
 import { FLIES } from "./enemies";
-import { nightDef } from "./nights";
+import { nightDef, RACE_NIGHTS } from "./nights";
 import { COURT, entry, hold as stay, shapeOf } from "./shape";
 import { formMove } from "./formations";
 import { shadowTick } from "./shadow";
@@ -160,6 +162,11 @@ export function step(w: World, dt: number, mx: number, my: number): void {
       e.slow = Math.max(0, e.slow - dt);
       hold *= e.boss ? POOL_BOSS_SLOW : POOL_SLOW;
     }
+    const charging = e.atk?.p === "dash" && e.atk.s === 1;
+    // A flying boss crosses the stone, but not in a charge: one that sets off from clear ground
+    // stops at the first rail or pillar, as a walker's does, so the stone still shelters the keeper.
+    // Only past the race Nights, whose rules are fixed for their boards' generation.
+    const flyCharge = charging && (w.night ?? 1) > RACE_NIGHTS && shape !== "open" && !!FLIES[e.k] && e.rich === undefined && !stay(w, { x: e.x, y: e.y }, e.r);
     e.x += (vx * hold + e.kx) * dt;
     e.y += (vy * hold + e.ky) * dt;
     e.kx *= 0.86;
@@ -173,13 +180,13 @@ export function step(w: World, dt: number, mx: number, my: number): void {
       // other). So does the treasure moth, or it would flee where the keeper cannot follow.
       // A charging boss that meets the rail or a pillar stops there, as it does
       // at the ring's edge (keepIn), so it never slides off the lane its warning drew.
-      const charging = e.atk?.p === "dash" && e.atk.s === 1;
       if (stay(w, e, e.r, charging ? 0 : (e.id & 1 ? 1 : -1) * e.spd * dt * 0.6) && charging) e.atk!.t = Math.min(e.atk!.t, 0);
       // A wall that reaches the court's far wall breaks up and hunts.
       if (e.fm?.k === "wall" && shape === "court" && Math.max(Math.abs(e.x), Math.abs(e.y)) >= COURT - e.r - 1) e.fm = undefined;
-    }
+    } else if (flyCharge && stay(w, e, e.r)) e.atk!.t = Math.min(e.atk!.t, 0);
     if (d < e.r + 10 && e.dmg > 0 && !noTouch(e)) hurt(w, e.dmg, e);
   }
+  stepHazards(w, dt);
   if (w.warns) stepWarns(w, dt);
   omenTick(w, dt, HOOKS);
 
@@ -205,10 +212,10 @@ export function step(w: World, dt: number, mx: number, my: number): void {
   w.rs = R.s;
 }
 
-/** Light reach around the keeper, for drawing. The Eclipse dims it. */
+/** Light reach around the keeper, for drawing. The Eclipse dims it, and so does the Dark Throne's failing light. */
 export function lightRadius(w: World): number {
   const ecl = w.enemies.some((e) => e.k === "eclipse" && e.hp > 0);
-  return 175 * statsOf(w).area * (ecl ? 0.62 : 1) * nightDef(w.night).light;
+  return 175 * statsOf(w).area * (ecl ? 0.62 : 1) * nightDef(w.night).light * (1 - lightFade(w));
 }
 
 export function baseScore(w: World): number {

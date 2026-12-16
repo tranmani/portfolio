@@ -3,7 +3,7 @@
  * spawn mix and rate by minute, and the difficulty (moon) modifiers.
  */
 
-export type EnemyKind = "wisp" | "shade" | "bat" | "brute" | "spitter" | "splitter" | "wraith" | "moth" | "warden" | "eclipse" | "ferryman" | "wyrm" | "gargoyle" | "king";
+export type EnemyKind = "wisp" | "shade" | "bat" | "brute" | "spitter" | "splitter" | "wraith" | "moth" | "warden" | "eclipse" | "ferryman" | "wyrm" | "gargoyle" | "king" | "cinder" | "bellman" | "umbra";
 
 // ---- Shadows ----
 
@@ -35,10 +35,13 @@ export const ENEMIES: Record<EnemyKind, EnemyDef> = {
   wyrm: { kind: "wyrm", name: "River Wyrm", hp: 18000, speed: 48, r: 42, dmg: 28, xp: 200, text: "Charges along the bridge.", color: "#1f4a5a", boss: true },
   gargoyle: { kind: "gargoyle", name: "The Gargoyle", hp: 8000, speed: 40, r: 40, dmg: 22, xp: 120, text: "Leaps, then sprays stone.", color: "#4a4058", boss: true },
   king: { kind: "king", name: "The Hollow King", hp: 18000, speed: 46, r: 44, dmg: 28, xp: 200, text: "Spirals, leaps and calls Wraiths.", color: "#3a1a4a", boss: true },
+  cinder: { kind: "cinder", name: "The Cinder Queen", hp: 18000, speed: 48, r: 42, dmg: 28, xp: 200, text: "Rains fire and leaps through the ash.", color: "#5a2a1a", boss: true },
+  bellman: { kind: "bellman", name: "The Bell Ringer", hp: 18000, speed: 44, r: 46, dmg: 30, xp: 200, text: "Rings out bullet rings and calls Dusk Bats.", color: "#4a3420", boss: true },
+  umbra: { kind: "umbra", name: "Umbra", hp: 18000, speed: 50, r: 44, dmg: 30, xp: 200, text: "Beams, spirals and Wraiths from the dark.", color: "#1a0f2a", boss: true },
 };
 
 /** Shadows that fly: they cross water and walls, and cast no foot shadow. */
-export const FLIES: Partial<Record<EnemyKind, true>> = { wisp: true, bat: true, wraith: true, moth: true, eclipse: true, ferryman: true, king: true };
+export const FLIES: Partial<Record<EnemyKind, true>> = { wisp: true, bat: true, wraith: true, moth: true, eclipse: true, ferryman: true, king: true, umbra: true };
 
 export const BOSS_ORDER: EnemyKind[] = ["moth", "warden", "eclipse"];
 

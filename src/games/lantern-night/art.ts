@@ -13,7 +13,7 @@ const BASE = "/games/lantern-night/";
  * GameShell.astro builds from the top-level files) skips it; loadNightArt
  * fetches it when a Night is chosen.
  */
-const NIGHT_ONLY = new Set(["bridge", "water", "court", "pillar", "ferryman", "wyrm", "gargoyle", "king"]);
+const NIGHT_ONLY = new Set(["bridge", "water", "court", "pillar", "ferryman", "wyrm", "gargoyle", "king", "ash", "planks", "throne", "cinder", "bellman", "umbra"]);
 export const url = (name: string) => `${BASE}${NIGHT_ONLY.has(name) ? "night/" : ""}${name}.webp`;
 
 export const keeperArt = (k: KeeperId) => url(k);
@@ -31,7 +31,7 @@ export const charmIcon = (id: CharmId) => url(`c-${id}`);
  */
 export const gearIcon = (name: string) => url(`gear/${name}`);
 
-// The Night bosses (ferryman, wyrm, gargoyle, king) load with their Night, through loadNightArt.
+// The Night bosses (ferryman, wyrm, gargoyle, king, cinder, bellman, umbra) load with their Night, through loadNightArt.
 const ENEMY_KINDS: EnemyKind[] = ["wisp", "shade", "bat", "brute", "spitter", "splitter", "wraith", "moth", "warden", "eclipse"];
 const KEEPER_IDS: KeeperId[] = ["wren", "oren", "bram", "ivy", "sable"];
 
@@ -129,8 +129,8 @@ export function darkness(night = DARK, tint = "rgba(255,200,110,0.18)"): HTMLCan
 }
 export const DARK = "rgba(10,8,26,0.8)";
 
-/** World units one tile of each floor covers: the court's flagstones and the bridge's cobbles read larger. */
-const FLOOR_SIZE: Record<string, number> = { ground: 256, bridge: 320, water: 384, court: 512 };
+/** World units one tile of each floor covers: the flagstones, cobbles and planks read larger than grass or ash. */
+const FLOOR_SIZE: Record<string, number> = { ground: 256, bridge: 320, water: 384, court: 512, ash: 320, planks: 384, throne: 448 };
 const floors = new Map<string, CanvasPattern>();
 let floorsFor: CanvasRenderingContext2D | null = null;
 /** A painted floor as a repeating pattern in world units. Null until its picture has loaded. */

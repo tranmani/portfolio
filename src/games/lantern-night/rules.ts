@@ -1,6 +1,6 @@
 import { Rand, dailySeed, dailyStillOpen, dayOf, weekKey, weekStillOpen } from "../core/rng";
 import { KEEPERS, type KeeperId } from "./content";
-import { NIGHTS } from "./nights";
+import { RACE_NIGHTS } from "./nights";
 
 /**
  * Which rules a new run plays by. The Daily follows its date, so one day's board
@@ -40,7 +40,7 @@ export function rulesFor(id: string, date: string): number {
 export function dailyDraw(gen: number): { keeper: KeeperId; night: number } {
   const r = new Rand(dailySeed(GAME) ^ 0x2545f491);
   const keeper = KEEPERS[r.int(0, KEEPERS.length - 1)]!.id;
-  return { keeper, night: gen >= 6 ? r.int(1, NIGHTS.length) : 1 };
+  return { keeper, night: gen >= 6 ? r.int(1, RACE_NIGHTS) : 1 };
 }
 
 /** False for a saved race run that can no longer be finished for its board, or that plays by rules its board has left. */

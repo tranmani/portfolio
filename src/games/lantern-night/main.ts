@@ -33,7 +33,7 @@ import { goldParts, runScore } from "./score";
 import { runFacts, settle } from "./tasks";
 import { featFacts, featToast, loadout } from "./loadout";
 import { workshopPanel } from "./workshop-menu";
-import { followRunTabs, newRunId, savedId } from "./run-tabs";
+import { followRunTabs, markReplaced, newRunId, replacedSince, saveSlots, savedId } from "./run-tabs";
 import { trinketPanel, trinketsLine } from "./trinket-menu";
 import { tasksLine, tasksPanel } from "./tasks-menu";
 
@@ -50,10 +50,7 @@ const sh = shell();
 const sr = h("p", { class: "gx-sr", role: "status", "aria-live": "polite" });
 sh.stage.append(sr);
 const GAME = info.slug;
-const SAVE = `save:${GAME}`;
-/** Weekly runs keep a slot of their own, which a page from before the Weekly never reads or overwrites. */
-const SAVE_WK = `save-weekly:${GAME}`;
-const SLOTS = [SAVE, SAVE_WK];
+const { all: SLOTS, of: slotOf } = saveSlots(GAME);
 
 interface Saved {
   w: World;
@@ -86,6 +83,8 @@ let w: World | null = null;
 let ended = false;
 /** The live run's id; a save carrying it in another tab means that tab now plays this run. */
 let runId = "";
+/** When this tab took up its run, so a later replaced mark from another tab can be told apart. */
+let runAt = 0;
 let mode: Mode = info.modes[0]!;
 let live = false;
 let runDate = todayKey();
@@ -150,9 +149,10 @@ function begin(m: Mode, keeper: KeeperId, moon: number): void {
   clearFx();
   ended = false;
   runId = newRunId();
-  // The run this one replaces may sit in the other slot: mark it replaced so it never comes back as Continue.
+  runAt = Date.now();
+  // The run this one replaces may sit in another slot: mark it replaced so it never comes back as Continue.
   // A mark, not a removal: as with one slot, a run still live in another tab plays on there (run-tabs.ts).
-  save(run === "weekly" ? SAVE : SAVE_WK, { replaced: Date.now() });
+  for (const k of SLOTS) if (k !== slotOf(run, night)) markReplaced(k, Date.now());
   calm();
   fitView(w);
   start();
@@ -196,13 +196,15 @@ function persist(): void {
   const s: Saved = { w: snapshot(w), date: runDate, offered: w.pending > 0 && offerShown ? offered : undefined, id: runId, at: Date.now() };
   const queued = showing ? [showing, ...reveals] : reveals;
   if (queued.length) s.reveals = queued;
-  save(w.mode === "weekly" ? SAVE_WK : SAVE, s);
+  const key = slotOf(w.mode, w.night);
+  if (!replacedSince(key, runAt)) save(key, s);
 }
 
-/** The run to continue: the newer of the two slots, when both hold one. */
+/** The run to continue: the newest of the slots that hold one. */
 function savedRun(): Saved | null {
-  const [a, b] = SLOTS.map((k) => usable(load<Saved | null>(k, null)));
-  return a && b ? ((b.at ?? 0) >= (a.at ?? 0) ? b : a) : (a ?? b ?? null);
+  // A page from before Nights 4 to 6 never marks their slot replaced, so a late run stays here to continue.
+  const runs = SLOTS.map((k) => usable(load<Saved | null>(k, null)));
+  return runs.reduce<Saved | null>((a, b) => (b && (!a || (b.at ?? 0) >= (a.at ?? 0)) ? b : a), null);
 }
 
 function usable(s: Saved | null): Saved | null {
@@ -221,6 +223,7 @@ function resume(s: Saved): void {
   if (s.w.edicts !== undefined) w.edicts = cleanEdicts(s.w.edicts);
   ended = false;
   runId = savedId(s);
+  runAt = Date.now();
   introLater = null;
   calm();
   fitView(w);
@@ -480,7 +483,7 @@ function handle(): void {
         break;
       case "bossdown":
         chime(523, 5, 0.09);
-        toast(sh, `${ENEMIES[e.k].name} falls. It dropped a chest.`, 2400);
+        toast(sh, `${ENEMIES[e.k].name} falls. It dropped a chest.${nightDef(w.night).hazard === "fade" ? " The light rekindles." : ""}`, 2400);
         flash = 0.6;
         kick(14);
         burst(w.x, w.y, "#ffd36b", 260);
@@ -488,6 +491,15 @@ function handle(): void {
         break;
       case "elite":
         toast(sh, "Treasure enemy spawned!", 1800);
+        break;
+      case "ash":
+        noise(0.12, 0.05, 700);
+        break;
+      case "toll":
+        // Three slow strokes of a low bell.
+        for (let i = 0; i < 3; i++) tone(196, 1.3, { type: "triangle", vol: 0.13, delay: i * 0.55 });
+        toast(sh, "The bell tolls. Shadows rush in", 2200);
+        kick(4);
         break;
       case "event":
         toast(sh, e.text, 1800);
@@ -619,8 +631,8 @@ function finish(): void {
   calm();
   syncMeta(meta);
   // Another run (begun in another tab) may hold the slot now; only this run's own save is cleared.
-  // Only this run's own slot; the other slot holds another run, or a replaced mark that the next save there overwrites.
-  const own = ww.mode === "weekly" ? SAVE_WK : SAVE;
+  // Only this run's own slot; the others hold another run, or a replaced mark that the next save there overwrites.
+  const own = slotOf(ww.mode, ww.night);
   const id = load<Saved | null>(own, null)?.id;
   if (!id || id === runId) remove(own);
   for (const [k, n] of Object.entries(ww.codex)) meta.codex[k] = (meta.codex[k] ?? 0) + (n ?? 0);

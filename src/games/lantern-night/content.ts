@@ -587,6 +587,7 @@ export const FEATS: Feat[] = [
   { id: "shrines", name: "Pilgrim", text: "Light 3 lantern shrines in one run." },
   { id: "moth", name: "Gilded wings", text: "Catch a treasure moth." },
   { id: "star", name: "Constellation", text: "Fuse two evolved weapons into a Constellation." },
+  { id: "throne", name: "Last dawn", text: "Win The Dark Throne, the last Night." },
 ];
 
 export function moonScore(base: number, moon: number): number {

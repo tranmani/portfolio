@@ -57,6 +57,9 @@ const SIZE: Record<EnemyKind, number> = {
   wyrm: 2.4,
   gargoyle: 2.3,
   king: 2.6,
+  cinder: 2.5,
+  bellman: 2.3,
+  umbra: 2.5,
 };
 const KEEPER_H = 40;
 

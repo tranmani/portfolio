@@ -25,6 +25,8 @@ const LAMP = rgb("#ffcf7a");
 const RAGE = rgb("#ff5a4d");
 const WARN = "255,77,77";
 const CALL = "185,140,255";
+/** Falling ash on Ember Waste (hazards.ts). */
+const ASH = "255,140,60";
 const MAX_ELITE_ARROWS = 3;
 
 function glowAt(c: CanvasRenderingContext2D, color: string, x: number, y: number, r: number): void {
@@ -55,7 +57,7 @@ export function drawWarns(c: CanvasRenderingContext2D, w: World): void {
   if (!list?.length) return;
   for (const wn of list) {
     const p = wn.max > 0 ? Math.min(1, 1 - wn.t / wn.max) : 1;
-    const col = wn.sp ? CALL : WARN;
+    const col = wn.sp ? CALL : wn.burn ? ASH : WARN;
     if (wn.k === "circle") {
       c.fillStyle = `rgba(${col},0.13)`;
       c.beginPath();

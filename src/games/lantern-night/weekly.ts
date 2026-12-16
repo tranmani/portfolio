@@ -1,6 +1,6 @@
 import { Rand, hashString, weekKey } from "../core/rng";
 import type { Stats } from "./content";
-import { NIGHTS } from "./nights";
+import { RACE_NIGHTS } from "./nights";
 
 /**
  * The Weekly challenge: one Night and three edicts, drawn from the week's key,
@@ -45,7 +45,7 @@ export interface WeeklyDraw {
 /** The week's Night and edicts, from its key alone, so every device deals the same. */
 export function weeklyDraw(week: string = weekKey()): WeeklyDraw {
   const r = new Rand(hashString(`lantern-night:weekly:${week}`));
-  const night = r.int(1, NIGHTS.length);
+  const night = r.int(1, RACE_NIGHTS);
   const edicts: Edict[] = [];
   const pool = [...EDICT_IDS];
   while (edicts.length < EDICT_COUNT && pool.length) {

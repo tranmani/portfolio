@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { followOtherTabs, metaRev, loadMeta, storeMeta, syncMeta } from "../src/games/lantern-night/meta";
-import { legacyRunId, newRunId, savedId, touchesRun } from "../src/games/lantern-night/run-tabs";
+import { legacyRunId, markReplaced, newRunId, replacedSince, savedId, touchesRun } from "../src/games/lantern-night/run-tabs";
 import { newWorld } from "../src/games/lantern-night/world";
 
 const SAVE = "save:lantern-night";
@@ -56,6 +56,17 @@ describe("profile from other tabs", () => {
   afterEach(() => {
     delete g.window;
     delete g.localStorage;
+  });
+
+  it("keeps a replaced run from saving, even after a newer run reuses its slot", () => {
+    const late = "save-late:lantern-night";
+    // Tab A took up its late run at 100; tab B then started a Meadow run at 200.
+    markReplaced(late, 200);
+    expect(replacedSince(late, 100)).toBe(true);
+    // B starts a new late run at 300 and saves it into the slot, over the slot's mark.
+    store.set(`tm-games:v1:${late}`, JSON.stringify({ id: "b2", at: 300 }));
+    expect(replacedSince(late, 100)).toBe(true);
+    expect(replacedSince(late, 300)).toBe(false);
   });
 
   it("follows the other tab's save only for the meta key", () => {

@@ -3,7 +3,7 @@ import { Rand } from "../src/games/core/rng";
 import { newWorld, step, type World } from "../src/games/lantern-night/sim";
 import { BRIDGE_HW, COURT, PILLAR_R, PILLARS, entry, onGround, shapeOf, walks } from "../src/games/lantern-night/shape";
 import { box, spiral, wall } from "../src/games/lantern-night/formations";
-import { MILE_10, MILE_5, MILE_WIN, NIGHTS, bossWhen, finalBoss, mileList, milestones, nightDef, nightMode, nightOfMode, nightsOpen, slotBoss, SLOT_HP } from "../src/games/lantern-night/nights";
+import { MILE_10, MILE_5, MILE_WIN, NIGHTS, bossWhen, finalBoss, mileList, milestones, nightDef, nightMode, nightOfMode, nightsOpen, slotBoss, SLOT_HP, EARLY_BOSS_DMG, bossDmg } from "../src/games/lantern-night/nights";
 import { ENEMIES } from "../src/games/lantern-night/enemies";
 import { nightEvent, spawn } from "../src/games/lantern-night/spawn";
 import { arenaPost } from "../src/games/lantern-night/bosses";
@@ -93,10 +93,28 @@ describe("Lantern Night Nights", () => {
     expect(nightDef(99)).toBe(NIGHTS[0]);
   });
 
+  it("caps an early boss's damage, which leaves Nights 1 to 3 as they were", () => {
+    for (const d of NIGHTS) {
+      d.bosses.forEach((k, s) => {
+        if (d.n <= 3 || s === 2) expect(bossDmg(d.n, k)).toBe(ENEMIES[k].dmg);
+        else expect(bossDmg(d.n, k)).toBeLessThanOrEqual(EARLY_BOSS_DMG);
+      });
+    }
+    // The King opens the Dark Throne with a middle boss's damage, and keeps its own at Hollow Court's dawn.
+    expect(bossDmg(6, "king")).toBe(EARLY_BOSS_DMG);
+    expect(bossDmg(3, "king")).toBe(ENEMIES.king.dmg);
+    // Endless plays the meadow's bosses; a boss from no Night keeps its own damage.
+    expect(bossDmg(undefined, "eclipse")).toBe(ENEMIES.eclipse.dmg);
+    expect(bossDmg(1, "umbra")).toBe(ENEMIES.umbra.dmg);
+  });
+
   it("tells the Bestiary when each boss comes on every Night", () => {
-    expect(bossWhen("warden")).toBe("Boss at 10:00 on The Meadow, at 5:00 on Hollow Court.");
-    expect(bossWhen("gargoyle")).toBe("Boss at 10:00 on Hollow Court.");
-    expect(bossWhen("king")).toBe("Final boss at 15:00 on Hollow Court. Kill it to win.");
+    expect(bossWhen("warden")).toBe("Boss at 10:00 on The Meadow, at 5:00 on Hollow Court, at 10:00 on The Dark Throne.");
+    expect(bossWhen("gargoyle")).toBe("Boss at 10:00 on Hollow Court, at 5:00 on Ember Waste.");
+    // A boss that ends one Night and comes earlier on another says where killing it wins.
+    expect(bossWhen("king")).toBe("Boss at 5:00 on The Dark Throne. Final boss at 15:00 on Hollow Court. Kill it there to win.");
+    expect(bossWhen("eclipse")).toBe("Boss at 10:00 on Ember Waste. Final boss at 15:00 on The Meadow. Kill it there to win.");
+    expect(bossWhen("umbra")).toBe("Final boss at 15:00 on The Dark Throne. Kill it to win.");
     expect(bossWhen("shade")).toBe("");
     // No enemy's own text repeats a time that may differ between Nights.
     for (const d of Object.values(ENEMIES)) expect(d.text).not.toMatch(/\d:\d\d/);
@@ -390,6 +408,61 @@ describe("Lantern Night formations", () => {
     expect(dashes).toBeGreaterThan(0);
     // One step's slide at most, well inside the lane's half-width.
     expect(worst).toBeLessThan(12);
+  });
+
+  it("stops a flying boss's charge at a pillar it set off clear of", () => {
+    const w = fresh(6);
+    const [px, py] = PILLARS.reduce((a, b) => (Math.hypot(b[0], b[1]) < Math.hypot(a[0], a[1]) ? b : a));
+    const boss = spawn(w, "umbra", px - 160, py);
+    let dashes = 0;
+    let deepest = Infinity;
+    let clear = false;
+    for (let i = 0; i < 60 * 90 && dashes < 4; i++) {
+      // The keeper shelters behind the pillar, so every charge runs at the stone.
+      w.x = px + PILLAR_R + 40;
+      w.y = py;
+      const at0 = boss.atk;
+      const was = at0?.p === "dash" && at0.s === 1;
+      if (!was) clear = Math.hypot(boss.x - px, boss.y - py) >= PILLAR_R + boss.r;
+      step(w, 1 / 60, 0, 0);
+      w.enemies = w.enemies.filter((e) => e === boss);
+      w.hp = 100;
+      // Held below half, where its charge is in the pool.
+      boss.hp = boss.max * 0.4;
+      const at = boss.atk;
+      if (at?.p === "dash" && at.s === 1) {
+        if (!was) dashes++;
+        if (clear) deepest = Math.min(deepest, Math.hypot(boss.x - px, boss.y - py) - PILLAR_R - boss.r);
+      }
+      // Between charges it drifts back to the far side, so the next one runs at the stone too.
+      if (!at || at.p !== "dash") {
+        boss.x = px - 160;
+        boss.y = py;
+      }
+    }
+    expect(dashes).toBeGreaterThan(0);
+    expect(deepest).toBeGreaterThan(-1);
+  });
+
+  it("leaves the race Nights' flying charges as they were", () => {
+    // Mistbridge is raced on the Daily and the Weekly: its Ferryman's charge still crosses the rail.
+    const w = fresh(2);
+    const boss = spawn(w, "ferryman", 0, 0);
+    let crossed = false;
+    for (let i = 0; i < 60 * 60 && !crossed; i++) {
+      w.x = BRIDGE_HW - 20;
+      w.y = boss.y;
+      if (!(boss.atk?.p === "dash" && boss.atk.s === 1)) {
+        boss.x = 0;
+        boss.y = w.y;
+      }
+      step(w, 1 / 60, 0, 0);
+      w.enemies = w.enemies.filter((e) => e === boss);
+      w.hp = 100;
+      boss.hp = boss.max;
+      crossed = Math.abs(boss.x) > BRIDGE_HW - boss.r + 2;
+    }
+    expect(crossed).toBe(true);
   });
 
   it("opens the box on a side that is inside the court", () => {
