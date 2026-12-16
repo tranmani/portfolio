@@ -180,8 +180,8 @@ export function stepPickups(w: World, dt: number): void {
     compact(w.gems, aliveV);
     w.xp += got * K.st.luck * xpBoost(w) * forkXp(w.shop) * (1 + tv(w.shop, "map", MAP)) * edictMods(w).xp;
     w.gold += got;
-    while (w.xp >= xpNeed(w.level)) {
-      w.xp -= xpNeed(w.level);
+    while (w.xp >= xpNeed(w.level, w.gen)) {
+      w.xp -= xpNeed(w.level, w.gen);
       w.level++;
       w.pending++;
       w.ev.push({ t: "level" });

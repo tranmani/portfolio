@@ -1,6 +1,6 @@
 import type { Rand } from "../core/rng";
 import { tollMods } from "./hazard-rules";
-import { BOSS_EVERY, DAWN, ENEMIES, dmgScale, hpScale, moonMods, spawnRate, waveMix, type EnemyKind } from "./content";
+import { BOSS_EVERY, DAWN, ENEMIES, PACE_GEN, dmgScale, hpScale, moonMods, spawnRate, waveMix, type EnemyKind } from "./content";
 import { edictMods } from "./weekly";
 import type { Enemy, World } from "./world";
 import { elitePack, emberRain, fresh, rollAffix, treasureMoth } from "./omens";
@@ -69,7 +69,13 @@ export function edgePoint(w: World, ang?: number): [number, number] {
 
 export function spawnTick(w: World, dt: number): void {
   const mm = moonMods(w.moon);
-  const { rate, cap } = spawnRate(diffT(w), w.moon);
+  // Generation 12: a Survival Night opens fuller, and a ring of wisps closes in at 0:40.
+  const open = w.gen >= PACE_GEN && w.mode === "dusk";
+  const { rate, cap } = spawnRate(diffT(w), w.moon, open);
+  if (open && w.t >= OPENING_RING && w.t - dt < OPENING_RING) {
+    ring(w, "wisp", 22, true);
+    w.ev.push({ t: "event", text: "The dark closes in!" });
+  }
   const em = edictMods(w);
   // Tolling Bridge: while the bell tolls the shadows rush in (hazards.ts).
   const toll = tollMods(w);
@@ -153,6 +159,39 @@ export function bossAt(w: World, t: number): [EnemyKind, number] {
   return [k, (1 + 0.6 * Math.floor(w.bossCount / 3) + (w.mode === "endless" ? 0.3 : 0.8)) * slot];
 }
 
+/** When a generation-12 Survival Night sends its first ring of wisps. */
+const OPENING_RING = 40;
+
+/**
+ * A ring of shadows just off screen; on the bridge, two lines across the deck, one at each end.
+ * over: the ring stays whole beyond the court walls, for flyers (the opening wisps).
+ */
+function ring(w: World, k: EnemyKind, n: number, over = false): void {
+  if (shapeOf(w) === "bridge") {
+    const half = Math.ceil(n / 2);
+    for (let i = 0; i < n; i++) {
+      const end = i < half ? -1 : 1;
+      const x = (((i % half) + 0.5) / half - 0.5) * 2 * (BRIDGE_HW - 16);
+      spawn(w, k, x, w.y + end * (w.viewR + 10));
+    }
+    return;
+  }
+  for (let i = 0; i < n; i++) {
+    const a = (i / n) * Math.PI * 2;
+    // In the court the part of the ring beyond a wall comes over the wall
+    // instead, but never close to a keeper standing by that wall.
+    const rx = w.x + Math.cos(a) * (w.viewR + 10);
+    const ry = w.y + Math.sin(a) * (w.viewR + 10);
+    if (over) {
+      spawn(w, k, rx, ry);
+      continue;
+    }
+    const [x, y] = onGround(w, rx, ry, 20);
+    if (Math.hypot(x - w.x, y - w.y) < w.viewR * 0.6) continue;
+    spawn(w, k, x, y);
+  }
+}
+
 /** Night events in their order: the old three, with the omen events woven between them. */
 const ROTATION = [0, 3, 1, 4, 2, 5];
 /** Generation 6: the three formations (6 wall, 7 spiral, 8 box) join the rotation. */
@@ -176,24 +215,7 @@ export function nightEvent(w: World): void {
     }
     w.ev.push({ t: "event", text: "Bat swarm incoming!" });
   } else if (n === 1) {
-    const k: EnemyKind = diffT(w) > 480 ? "wraith" : "shade";
-    if (shapeOf(w) === "bridge") {
-      // On the bridge the ring is two lines across the deck, one at each end.
-      for (let i = 0; i < 26; i++) {
-        const end = i < 13 ? -1 : 1;
-        const x = (((i % 13) + 0.5) / 13 - 0.5) * 2 * (BRIDGE_HW - 16);
-        spawn(w, k, x, w.y + end * (w.viewR + 10));
-      }
-    } else {
-      for (let i = 0; i < 26; i++) {
-        const a = (i / 26) * Math.PI * 2;
-        // In the court the part of the ring beyond a wall comes over the wall
-        // instead, but never close to a keeper standing by that wall.
-        const [x, y] = onGround(w, w.x + Math.cos(a) * (w.viewR + 10), w.y + Math.sin(a) * (w.viewR + 10), 20);
-        if (Math.hypot(x - w.x, y - w.y) < w.viewR * 0.6) continue;
-        spawn(w, k, x, y);
-      }
-    }
+    ring(w, diffT(w) > 480 ? "wraith" : "shade", 26);
     w.ev.push({ t: "event", text: shapeOf(w) === "bridge" ? "Shadows at both ends of the bridge!" : "Surrounded!" });
   } else if (n === 2) {
     const a = R.next() * Math.PI * 2;

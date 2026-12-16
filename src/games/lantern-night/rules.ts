@@ -38,11 +38,13 @@ const GEN9_WEEK = "2027-W01";
  * Shadow play by. Generation 10 brings keeper mastery stats to Survival and
  * Endless; a page from before them would resume such a run without the stat,
  * so it refuses a save from a generation it does not know. Generation 11 brings
- * starred trinkets (ranks 4 and 5) the same way. The races and Long Shadow stay
- * on 9, since they leave the mastery stat and stars at home.
+ * starred trinkets (ranks 4 and 5) the same way. Generation 12 brings the fuller
+ * opening (enemies.ts PACE_GEN): a run on it spawns and levels faster than an
+ * older page would replay it. The races and Long Shadow stay on 9, since they
+ * leave the mastery stat and stars at home and keep their old pace.
  */
-export const RULES_NOW = 11;
-/** Long Shadow's rules: generations 10 and 11 changed nothing in it, so pages on 9 still share its runs. */
+export const RULES_NOW = 12;
+/** Long Shadow's rules: generations 10 to 12 changed nothing in it, so pages on 9 still share its runs. */
 const SHADOW_GEN = 9;
 
 /** The rules a new run plays by: the Daily by its date, so one day's board never mixes two rule sets. */

@@ -628,7 +628,7 @@ function hud(c: CanvasRenderingContext2D, w: World, S: Screen, stick: Stick): vo
   c.fillRect(px - 17, py, 34 * Math.max(0, w.hp / st.maxHp), 4);
 
   // Spark bar across the top
-  const need = xpNeed(w.level);
+  const need = xpNeed(w.level, w.gen);
   c.fillStyle = "rgba(10,8,26,0.75)";
   c.fillRect(0, 0, S.w, 8);
   c.fillStyle = "#8fe3ff";

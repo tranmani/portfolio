@@ -1,4 +1,4 @@
-import { ENEMIES, lv, moonMods, type EnemyKind } from "./content";
+import { ENEMIES, PACE_GEN, lv, moonMods, type EnemyKind } from "./content";
 import { edictMods } from "./weekly";
 import { limitDmg } from "./bonds";
 import { spawn } from "./spawn";
@@ -57,7 +57,20 @@ export function kill(w: World, e: Enemy): void {
   const [gx, gy] = onGround(w, e.x, e.y);
   // Long Shadow has no XP: its build comes from the draft.
   if (w.mode !== "shadow") dropGem(w, gx, gy, e.xp);
-  if (e.elite) w.items.push({ x: gx, y: gy, k: "chest", big: false });
+  if (e.elite) {
+    w.items.push({ x: gx, y: gy, k: "chest", big: false });
+    // Generation 12: an elite also drops a magnet, which gathers the sparks left behind while kiting.
+    if (w.gen >= PACE_GEN && w.mode !== "shadow") {
+      // Beside the chest, on the first side the ground allows: at a rail or wall the
+      // clamp would put it on the chest itself.
+      let [mx, my] = onGround(w, gx + 18, gy);
+      for (const [ox, oy] of [[-18, 0], [0, 18], [0, -18]]) {
+        if (Math.hypot(mx - gx, my - gy) >= 12) break;
+        [mx, my] = onGround(w, gx + ox, gy + oy);
+      }
+      w.items.push({ x: mx, y: my, k: "magnet", big: false });
+    }
+  }
   else if (!e.boss && R.chance(0.004 * st.luck * moonMods(w.moon).heart * edictMods(w).heart)) w.items.push({ x: gx, y: gy, k: "heart", big: false });
   // A magnet only gathers XP, which Long Shadow does not have.
   else if (!e.boss && w.mode !== "shadow" && R.chance(0.0015 * st.luck)) w.items.push({ x: gx, y: gy, k: "magnet", big: false });

@@ -73,10 +73,22 @@ export function waveMix(seconds: number): [EnemyKind, number][] {
   return mix;
 }
 
-/** Spawns per second, and the most shadows on the field at once. */
-export function spawnRate(seconds: number, moon: number): { rate: number; cap: number } {
+/**
+ * The first rules generation with the fuller opening (plan 7b): on a phone the first minutes
+ * read as a few loose shadows. A Survival Night spawns faster and holds more shadows at the
+ * start, easing back to the old curve by 5:00; elites also drop a magnet; and the first levels
+ * cost fewer sparks (content.ts xpNeed). The races and Long Shadow keep their own generations.
+ */
+export const PACE_GEN = 12;
+/** How much faster a generation-12 Night spawns at 0:00 (fading to nothing at 5:00), and how many more shadows it holds. */
+const OPEN_RATE = 0.6;
+const OPEN_CAP = 40;
+
+/** Spawns per second, and the most shadows on the field at once. open: a generation-12 Survival Night. */
+export function spawnRate(seconds: number, moon: number, open = false): { rate: number; cap: number } {
   const m = seconds / 60;
-  return { rate: (1.3 + m * 0.5) * (1 + moon * 0.06), cap: Math.min(320, Math.floor(70 + m * 16 + moon * 6)) };
+  const e = open ? Math.max(0, 1 - m / 5) : 0;
+  return { rate: (1.3 + m * 0.5) * (1 + moon * 0.06) * (1 + OPEN_RATE * e), cap: Math.min(320, Math.floor(70 + m * 16 + moon * 6 + OPEN_CAP * e)) };
 }
 
 // ---- Moons ----

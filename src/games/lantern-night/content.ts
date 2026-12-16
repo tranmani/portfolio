@@ -1,6 +1,6 @@
 import type { Rand } from "../core/rng";
 import { BONDS, LIMIT_MAX, limitCd, limitDmg } from "./bonds";
-import { moonMods } from "./enemies";
+import { PACE_GEN, moonMods } from "./enemies";
 import { forkStats } from "./workshop";
 import { masteryStats } from "./mastery";
 import { trinketStats } from "./trinkets";
@@ -460,10 +460,14 @@ export function weaponUpText(id: WeaponId, nextLevel: number): string {
 
 // ---- Levels and offers ----
 
-/** Sparks needed to go from this level to the next. */
-export function xpNeed(level: number): number {
+/**
+ * Sparks needed to go from this level to the next. From generation 12 the first levels cost
+ * less: 30% off the first, shrinking to nothing by level 15, so a build takes shape sooner.
+ */
+export function xpNeed(level: number, gen = 0): number {
   const k = level - 1;
-  return Math.floor(5 + k * 6 + Math.pow(k, 1.5) * 1.2);
+  const base = 5 + k * 6 + Math.pow(k, 1.5) * 1.2;
+  return Math.floor(gen >= PACE_GEN ? Math.max(3, base * (0.7 + 0.3 * Math.min(1, k / 14))) : base);
 }
 
 export type Offer =
