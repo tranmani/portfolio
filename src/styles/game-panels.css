@@ -201,3 +201,86 @@
   padding: 0.7rem 1.1rem 1.1rem;
   background: inherit;
 }
+
+/*
+ * A phone in full screen: a menu covers the whole game area instead of floating as a small
+ * card with a gap on every side. The text keeps a readable column (wider screens get side
+ * room) and sits in the middle of the screen when it is short.
+ */
+@media (max-width: 40rem), (max-height: 30rem) {
+  html.gx-immersive .gx .gx-overlay {
+    padding: 0;
+  }
+  /* Pinned to the screen below the toolbar, not to the stage: a game with a tall minimum board
+     (Bloom Drop) can make the stage taller than the screen or leave it scrolled, and the menu
+     must still show its top and reach every button. */
+  html.gx-immersive .gx .gx-panel {
+    position: fixed;
+    top: calc(3rem + env(safe-area-inset-top));
+    bottom: env(safe-area-inset-bottom);
+    left: env(safe-area-inset-left);
+    right: env(safe-area-inset-right);
+    width: auto;
+    height: auto;
+    max-height: none;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    padding-inline: max(1.1rem, calc((100% - 26rem) / 2));
+    align-content: safe center;
+  }
+  html.gx-immersive .gx .gx-hero {
+    border-radius: 0;
+  }
+  /* The loading screen keeps its own late fade-in, so a quick start shows no flash. */
+  html.gx-immersive .gx .gx-overlay:not([hidden]) > .gx-panel:not(.gx-loading) {
+    animation: gx-sheet 0.18s ease-out;
+  }
+  /* A toast shows over the menu, narrower than its text column, so it never covers the close
+     button at the right edge of that column. */
+  html.gx-immersive .gx:not([data-game="merge-isle"]) .gx-stage:has(> .gx-overlay:not([hidden])) .gx-toast {
+    position: fixed;
+    top: calc(3.75rem + env(safe-area-inset-top));
+    z-index: 5;
+    max-width: calc(min(100% - 2.2rem, 26rem) - 6.4rem);
+  }
+  /* Merge Isle keeps a strip at the bottom for its toasts, outside the part that scrolls. */
+  html.gx-immersive .gx[data-game="merge-isle"] .gx-panel {
+    bottom: calc(4.25rem + env(safe-area-inset-bottom));
+  }
+  html.gx-immersive .gx[data-game="merge-isle"] .gx-overlay {
+    background: #0f3a52; /* the bottom colour of its menu, so the strip reads as part of it */
+  }
+}
+/* A very short screen (a desktop window zoomed in a lot) has no room to spare: the menu takes the
+   whole height, a toast drops to the bottom at full width, and Merge Isle's Pearl balance
+   scrolls with its list instead of staying pinned over it. */
+@media (max-height: 22rem) {
+  html.gx-immersive .gx[data-game="merge-isle"] .gx-panel {
+    bottom: env(safe-area-inset-bottom);
+  }
+  html.gx-immersive .gx .gx-stage:has(> .gx-overlay:not([hidden])) .gx-toast {
+    position: fixed;
+    top: auto;
+    bottom: calc(0.5rem + env(safe-area-inset-bottom));
+    z-index: 5;
+    max-width: calc(100% - 2rem);
+  }
+  html.gx-immersive .gx .mi-purse {
+    position: static;
+  }
+  html.gx-immersive .gx .gx-panel:has(> .mi-purse) {
+    scroll-padding-top: 0;
+  }
+}
+@keyframes gx-sheet {
+  from {
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html.gx-immersive .gx .gx-overlay:not([hidden]) > .gx-panel:not(.gx-loading) {
+    animation: none;
+  }
+}
