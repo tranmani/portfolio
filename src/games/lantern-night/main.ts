@@ -152,7 +152,7 @@ function begin(m: Mode, keeper: KeeperId, moon: number): void {
   runAt = Date.now();
   // The run this one replaces may sit in another slot: mark it replaced so it never comes back as Continue.
   // A mark, not a removal: as with one slot, a run still live in another tab plays on there (run-tabs.ts).
-  for (const k of SLOTS) if (k !== slotOf(run, night)) markReplaced(k, Date.now());
+  for (const k of SLOTS) if (k !== slotOf(run, night, gen)) markReplaced(k, Date.now());
   calm();
   fitView(w);
   start();
@@ -196,7 +196,7 @@ function persist(): void {
   const s: Saved = { w: snapshot(w), date: runDate, offered: w.pending > 0 && offerShown ? offered : undefined, id: runId, at: Date.now() };
   const queued = showing ? [showing, ...reveals] : reveals;
   if (queued.length) s.reveals = queued;
-  const key = slotOf(w.mode, w.night);
+  const key = slotOf(w.mode, w.night, w.gen);
   if (!replacedSince(key, runAt)) save(key, s);
 }
 
@@ -632,7 +632,7 @@ function finish(): void {
   syncMeta(meta);
   // Another run (begun in another tab) may hold the slot now; only this run's own save is cleared.
   // Only this run's own slot; the others hold another run, or a replaced mark that the next save there overwrites.
-  const own = slotOf(ww.mode, ww.night);
+  const own = slotOf(ww.mode, ww.night, ww.gen);
   const id = load<Saved | null>(own, null)?.id;
   if (!id || id === runId) remove(own);
   for (const [k, n] of Object.entries(ww.codex)) meta.codex[k] = (meta.codex[k] ?? 0) + (n ?? 0);

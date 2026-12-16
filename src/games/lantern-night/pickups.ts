@@ -5,7 +5,7 @@ import { RELICS } from "./bonds";
 import { xpBoost } from "./omens";
 import { compact } from "../core/canvas";
 import { aliveV } from "./grid";
-import { K, R, statsOf, withRng, type Prize, type World } from "./world";
+import { K, R, pickupReach, statsOf, withRng, type Prize, type World } from "./world";
 import { flashPowder } from "./combat";
 import { stepCoins } from "./props";
 import { BEAD, CHART, LODESTONE, MAP, tv } from "./trinkets";
@@ -157,7 +157,7 @@ export function takeRelic(w: World, id: string): void {
 }
 
 export function stepPickups(w: World, dt: number): void {
-  const mag = 42 * K.st.magnet;
+  const mag = pickupReach(w);
   const mag2 = mag * mag;
   let got = 0;
   for (const g of w.gems) {

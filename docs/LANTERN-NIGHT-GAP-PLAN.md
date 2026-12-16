@@ -378,7 +378,7 @@ Each phase ships on its own and gets its own gates and Codex review (at most 5 r
 
 ### 8d. Status
 
-- Nothing shipped yet.
+- L0 shipped as rules generation 9: the base pickup reach is 60 pixels, up from 42, for sparks, coins and the gleaning companion. Survival and Endless use it at once; the Daily switches on 2026-12-28 and the Weekly with 2027-W01. The pacing probe (Night 1, moon 0, every keeper, 3 seeds) shows the same levels and kills per minute for the bot, which already walks to its sparks, while the sparks left on the ground at minute 6 fall from about 200 to about 100. A human who kites gains more than the bot.
 
 ## 9. Sources
 

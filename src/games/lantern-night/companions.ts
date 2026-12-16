@@ -1,6 +1,6 @@
 import { nearest } from "./grid";
 import { hit } from "./combat";
-import { K, fx, type World } from "./world";
+import { K, fx, pickupReach, type World } from "./world";
 import { CINDER_EVERY, CINDER_REACH, CREST_EVERY, GLEAN_REACH, GLEAN_SWEEP, HUSH_EVERY, HUSH_HOLD, HUSH_R, cinderBite, palOf } from "./pals";
 
 /**
@@ -85,7 +85,7 @@ function glean(w: World, s: PalState, dt: number): void {
     rest(w, s, dt);
     if (s.cd > 0) return;
     // The nearest gem to the keeper that is not already on its way in.
-    const mag = 42 * K.st.magnet;
+    const mag = pickupReach(w);
     let best = GLEAN_REACH * GLEAN_REACH;
     let gx = 0;
     let gy = 0;

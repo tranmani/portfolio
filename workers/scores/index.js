@@ -34,8 +34,8 @@ const GAMES = new Set(Object.keys(MODES));
  */
 export const RULES = {
   "lantern-night": {
-    daily: [["2026-12-26", 8]],
-    weekly: [["2026-W53", 8]],
+    daily: [["2026-12-26", 8], ["2026-12-28", 9]],
+    weekly: [["2026-W53", 8], ["2027-W01", 9]],
   },
 };
 

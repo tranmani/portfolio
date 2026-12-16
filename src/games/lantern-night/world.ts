@@ -491,6 +491,17 @@ export function newWorld(mode: RunMode, keeper: KeeperId, moon: number, seed: nu
 }
 
 /** Seconds into the night before the first prop stands at the edge of the light. */
+/**
+ * The first rules generation with the longer base pickup reach. On a phone a player
+ * kites and leaves sparks behind; 42 pixels made the first minutes feel slow.
+ */
+export const REACH_GEN = 9;
+
+/** How near sparks, coins and the companion's gleaning start pulling in, before the Magnet charm and workshop. */
+export function pickupReach(w: World): number {
+  return (w.gen >= REACH_GEN ? 60 : 42) * K.st.magnet;
+}
+
 export const PROP_FIRST = 25;
 
 /** Banishes a run starts with (generation 4 on). */

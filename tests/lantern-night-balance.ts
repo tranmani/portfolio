@@ -5,7 +5,7 @@ import { playNight } from "./lantern-bot";
 
 // How hard each Night is with the gear a player has on reaching it (phase 8d). Plays the same
 // seeds with no gear, the workshop maxed, and everything maxed (forks on path A and three
-// rank-3 trinkets), on the current rules (generation 8). Survival has no deadline, so each run
+// rank-3 trinkets), on the current rules (generation 9). Survival has no deadline, so each run
 // gets 20:30 to win (20 minutes, plus the 30 seconds the bot gives any Survival run past the
 // dawn), and a run still going then is counted apart, neither win nor death.
 // npx tsx tests/lantern-night-balance.ts [moon] [seeds] [nights, comma separated]
@@ -28,7 +28,7 @@ for (const night of nights) {
     const deaths: number[] = [];
     for (const k of KEEPERS) {
       for (let s = 1; s <= seeds; s++) {
-        const r = playNight(k.id, moon, s * 977, 20, "dusk", 8, 1, night, shop);
+        const r = playNight(k.id, moon, s * 977, 20, "dusk", 9, 1, night, shop);
         runs++;
         t += r.t;
         if (r.won) wins++;

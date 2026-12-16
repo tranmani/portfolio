@@ -1,6 +1,6 @@
 import { load, save, keys, remove } from "./store";
 import { todayKey, weekKey } from "./rng";
-import { boardGen } from "./board-rules";
+import { OWN_PREFIX_GEN, boardGen, boardPrefixes } from "./board-rules";
 import type { Posted } from "./online";
 
 /**
@@ -32,6 +32,7 @@ export function boardKey(game: string, mode: string, now = new Date()): string {
   if (mode !== "daily" && mode !== "weekly") return `board:${game}:${mode}`;
   const key = mode === "daily" ? todayKey(now) : weekKey(now);
   const gen = boardGen(game, mode, key);
+  if (gen >= OWN_PREFIX_GEN) return `board:${game}:${mode}~g${gen}:${key}`;
   return `board:${game}:${mode}:${key}${gen ? `:g${gen}` : ""}`;
 }
 
@@ -130,7 +131,8 @@ function pruneDaily(game: string, keep: string): void {
   // A run dealt yesterday may finish today (dailyStillOpen): keep today's and yesterday's boards.
   const today = boardKey(game, "daily");
   const yesterday = boardKey(game, "daily", new Date(Date.now() - 86400000));
-  for (const k of keys(`board:${game}:daily:`)) if (k !== keep && k !== today && k !== yesterday) remove(k);
+  // Only the prefixes this page knows: a board kept by newer rules stays for the page that wrote it.
+  for (const p of boardPrefixes(game, "daily")) for (const k of keys(p)) if (k !== keep && k !== today && k !== yesterday) remove(k);
 }
 
 function pruneWeekly(game: string, keep: string): void {
@@ -138,7 +140,7 @@ function pruneWeekly(game: string, keep: string): void {
   const now = Date.now();
   const thisWeek = boardKey(game, "weekly");
   const lastWeek = boardKey(game, "weekly", new Date(now - 7 * 86400000));
-  for (const k of keys(`board:${game}:weekly:`)) if (k !== keep && k !== thisWeek && k !== lastWeek) remove(k);
+  for (const p of boardPrefixes(game, "weekly")) for (const k of keys(p)) if (k !== keep && k !== thisWeek && k !== lastWeek) remove(k);
 }
 
 /** Lifetime counters per game, shown on the library page. */

@@ -170,10 +170,15 @@ describe("Lantern Night constellations", () => {
     expect(rulesFor("daily", "2026-12-26")).toBe(8);
     expect(rulesFor("weekly", "2026-12-27")).toBe(7);
     expect(rulesFor("weekly", "2026-12-28")).toBe(8);
-    expect(rulesFor("weekly", "2027-01-05")).toBe(8);
-    expect(rulesFor("dusk", "2026-12-16")).toBe(8);
+    expect(rulesFor("weekly", "2027-01-03")).toBe(8);
+    expect(rulesFor("weekly", "2027-01-04")).toBe(9);
+    expect(rulesFor("daily", "2026-12-27")).toBe(8);
+    expect(rulesFor("daily", "2026-12-28")).toBe(9);
+    expect(rulesFor("dusk", "2026-12-16")).toBe(9);
     const now = new Date("2026-12-29T12:00:00Z");
     expect(stillPlayable({ mode: "weekly", gen: 7 }, "2026-12-29", now)).toBe(false);
     expect(stillPlayable({ mode: "weekly", gen: 8 }, "2026-12-29", now)).toBe(true);
+    // A Weekly dealt on 2027-01-04 or later needs the longer pickup reach.
+    expect(stillPlayable({ mode: "weekly", gen: 8 }, "2027-01-04", new Date("2027-01-04T12:00:00Z"))).toBe(false);
   });
 });

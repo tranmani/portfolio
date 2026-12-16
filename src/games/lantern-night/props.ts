@@ -1,6 +1,6 @@
 import { onGround } from "./shape";
 import { edictMods } from "./weekly";
-import { K, R, fx, type Item, type Prop, type World } from "./world";
+import { K, R, fx, pickupReach, type Item, type Prop, type World } from "./world";
 import { flashPowder } from "./combat";
 
 /**
@@ -144,7 +144,7 @@ function breakProp(w: World, p: Prop): void {
  */
 export function stepCoins(w: World, dt: number): void {
   if (w.coins === undefined) return;
-  const mag = 42 * K.st.magnet;
+  const mag = pickupReach(w);
   for (const it of w.items) {
     if (it.k !== "coin") continue;
     const dx = w.x - it.x;

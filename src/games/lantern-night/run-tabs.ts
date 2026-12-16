@@ -9,15 +9,31 @@ import type { RunMode, World } from "./world";
  */
 
 /**
+ * The first rules generation whose Daily and Weekly runs save to the race slots. A page from
+ * before it would read such a run, play it by its own older rules and still post it under
+ * the newer generation.
+ */
+export const RACE_SLOT_GEN = 9;
+
+/**
  * The save slots of one game. Weekly runs keep a slot of their own, which a page from before
  * the Weekly never reads or overwrites; Nights 4 to 6 likewise, as a page from before them
- * would read the run as Night 1 and save over it.
+ * would read the run as Night 1 and save over it. Daily and Weekly runs from generation 9 on
+ * keep race slots of their own, which no older page reads.
  */
-export function saveSlots(game: string): { all: string[]; of: (m: RunMode, night?: number) => string } {
+export function saveSlots(game: string): { all: string[]; of: (m: RunMode, night?: number, gen?: number) => string } {
   const main = `save:${game}`;
   const weekly = `save-weekly:${game}`;
   const late = `save-late:${game}`;
-  return { all: [main, weekly, late], of: (m, night = 1) => (m === "weekly" ? weekly : night > 3 ? late : main) };
+  // One slot each, so a Daily in one tab and a Weekly in another never save over each other.
+  const daily9 = `save-race-daily:${game}`;
+  const weekly9 = `save-race-weekly:${game}`;
+  const of = (m: RunMode, night = 1, gen = 0): string => {
+    if (m === "daily" && gen >= RACE_SLOT_GEN) return daily9;
+    if (m === "weekly" && gen >= RACE_SLOT_GEN) return weekly9;
+    return m === "weekly" ? weekly : night > 3 ? late : main;
+  };
+  return { all: [main, weekly, late, daily9, weekly9], of };
 }
 
 /** When a slot was last marked replaced. Kept beside the slot, so a newer run saving there later keeps it. */

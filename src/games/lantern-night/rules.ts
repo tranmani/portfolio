@@ -28,12 +28,22 @@ const GEN8_DAY = "2026-12-26";
  * rule sets, so the Weekly switches at a week boundary: 2026-W53 starts on 2026-12-28.
  */
 const GEN8_WEEK = "2026-W53";
+/** The first day the Daily plays with the longer base pickup reach (rules generation 9). */
+const GEN9_DAY = "2026-12-28";
+/** The first week the Weekly plays with the longer pickup reach: 2027-W01 starts on 2027-01-04. */
+const GEN9_WEEK = "2027-W01";
+
+/** The newest rules generation this page knows: what Survival, Endless and Long Shadow play by. */
+export const RULES_NOW = 9;
 
 /** The rules a new run plays by: the Daily by its date, so one day's board never mixes two rule sets. */
 export function rulesFor(id: string, date: string): number {
-  if (id === "weekly") return weekKey(dayOf(date)) < GEN8_WEEK ? 7 : 8;
-  if (id !== "daily") return 8;
-  return date < NEW_RULES_DAY ? 1 : date < GEN3_DAY ? 2 : date < GEN4_DAY ? 3 : date < GEN5_DAY ? 4 : date < GEN6_DAY ? 5 : date < GEN7_DAY ? 6 : date < GEN8_DAY ? 7 : 8;
+  if (id === "weekly") {
+    const week = weekKey(dayOf(date));
+    return week < GEN8_WEEK ? 7 : week < GEN9_WEEK ? 8 : 9;
+  }
+  if (id !== "daily") return RULES_NOW;
+  return date < NEW_RULES_DAY ? 1 : date < GEN3_DAY ? 2 : date < GEN4_DAY ? 3 : date < GEN5_DAY ? 4 : date < GEN6_DAY ? 5 : date < GEN7_DAY ? 6 : date < GEN8_DAY ? 7 : date < GEN9_DAY ? 8 : 9;
 }
 
 /** The Daily's keeper and, from generation 6, its Night: the same for everyone on a day. */
@@ -45,6 +55,8 @@ export function dailyDraw(gen: number): { keeper: KeeperId; night: number } {
 
 /** False for a saved race run that can no longer be finished for its board, or that plays by rules its board has left. */
 export function stillPlayable(w: { mode: string; gen?: number }, date: string, now = new Date()): boolean {
+  // A save from a newer page plays by rules this page does not have.
+  if ((w.gen ?? 1) > RULES_NOW) return false;
   if (w.mode === "daily" && !dailyStillOpen(date, now)) return false;
   // A Weekly run closes with its week (plus the Monday after, for a run dealt late on Sunday).
   if (w.mode === "weekly" && !weekStillOpen(date, now)) return false;
