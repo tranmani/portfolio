@@ -14,6 +14,7 @@ import { runSkillCd } from "./skills";
 import { featRewards, palNow, trinketRank, wornLine, wornNow } from "./loadout";
 import { palLine, palPanel } from "./companion-menu";
 import { trinketPanel } from "./trinket-menu";
+import { STAR_DMG, STAR_GEN } from "./constellations";
 import { EDICTS, WEEKLY_MOON, weekLabel, weeklyDraw, type Edict, type WeeklyDraw } from "./weekly";
 
 /**
@@ -249,7 +250,8 @@ export function buildPanel(sh: Shell, ww: World, back: () => void): void {
     ...CHARMS.filter((x) => lv(ww.charms, x.id)).map((x) => h("li", null, h("b", null, `${x.name} ${lv(ww.charms, x.id)}`), ` ${x.text}`)),
     ...BONDS.filter((b) => lv(ww.weapons, b.a) && lv(ww.weapons, b.b)).map((b) => {
       const p = bondPower(ww.weapons, ww.awake, b.id);
-      const state = p === 2 ? "double power" : p ? "active" : `needs both at level 4`;
+      if (ww.star === b.id) return h("li", { class: "ln-done" }, h("b", null, `Constellation: ${b.name}`), ` ${weaponById(b.a).awake} and ${weaponById(b.b).awake} fill one weapon slot and deal ${Math.round((STAR_DMG - 1) * 100)}% more DMG. ${b.text}`);
+      const state = p === 2 ? (ww.gen >= STAR_GEN && !ww.star ? "double power, a boss chest can fuse it" : "double power") : p ? "active" : `needs both at level 4`;
       return h("li", { class: p ? "ln-done" : "" }, h("b", null, `Bond: ${b.name} (${state})`), ` ${b.text}`);
     }),
     ...ww.relics.map((id) => h("li", { class: "ln-done" }, h("b", null, `Relic: ${relicById(id).name}`), ` ${relicById(id).text}`)),

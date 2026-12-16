@@ -1,6 +1,7 @@
 import { load, save } from "../core/store";
 import { KEEPERS, MAX_MOON, type KeeperId, type WorkId } from "./content";
 import type { World } from "./world";
+import { weaponSlots } from "./constellations";
 import { FORKS, type ForkId, type Path } from "./workshop";
 import { TRINKETS, TRINKET_MAX, type TrinketId } from "./trinkets";
 import { isPal, type PalId } from "./pals";
@@ -185,7 +186,9 @@ export function unlockFeats(meta: Meta, w: World): string[] {
   give("k5000", w.kills >= 5000);
   give("awake", w.awake.length >= 1);
   give("awake3", w.awake.length >= 3);
-  give("full", Object.keys(w.weapons).length >= 5 && Object.keys(w.charms).length >= 5);
+  give("star", !!w.star);
+  // A constellation fills one slot with two weapons, so slots are counted, not weapons.
+  give("full", weaponSlots(w) >= 5 && Object.keys(w.charms).length >= 5);
   give("endless30", w.mode === "endless" && w.t - w.t0 >= 1800);
   // The Candle Stub's save counts as a revive too.
   give("nowind", w.dawn && !w.windUsed && !w.lampUsed && !w.stubUsed);

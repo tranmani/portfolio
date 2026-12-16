@@ -227,6 +227,14 @@ Status:
   - Balance bot results (`tests/lantern-gear-balance.ts`, with a companion added on top of all gear), Night 3, moon 0, 4 seeds per keeper:
     - Night wins stay at 19 or 20 of 20 with every moth.
     - Long Shadow damage: all gear 45,200; with Hush 48,900 (+8%); with Cinder 51,300 (+13%); Gleaner and Crest add nothing there. The Cinder bite was lowered from 14 to 11. That barely moved the figure, because the Cinder's kills change the drops and so the rest of the run. The figure is mostly that change, not bite damage.
+- Phase 8c shipped: constellations (R9).
+  - When a bond's two weapons are both evolved, the next boss chest offers to fuse them. This covers Night bosses, Endless bosses and the big Long Shadow chests. A panel lists every eligible bond, with "Not now" as the last choice. A refusal is asked again at the next boss chest. A run fuses at most one pair.
+  - A fused pair fills one weapon slot, so a sixth weapon can be drafted. Both weapons keep firing, keep their bond and their limit breaks, and deal 25% more damage.
+  - The HUD shows the fused pair first, inside a gold frame with a star. The inventory and the build screen list it as "Constellation: <bond>". The synergies guide explains the rule. A new achievement, "Constellation", is earned by fusing a pair.
+  - The offer comes after the chest reveal and before the relic choice, and a reload asks again in the same order. From generation 8 a boss's relic choice comes when its chest is opened, after the constellation; a chest left on the ground keeps its relic, and later bosses' relics are not held up by it. The fusion offer itself uses no random numbers, so the run's seed is not shifted.
+  - A fused pair counts as one slot everywhere: in the draft's weapon count, in the Full Pack achievement, and in the HUD, which keeps its text clear of a sixth weapon icon.
+  - Rules generation 8. The Daily switches on 2026-12-26 and the Weekly at the start of ISO week 2026-W53 (2026-12-28), so no board mixes two rule sets. Survival, Endless and Long Shadow use generation 8 now. A Weekly run saved under the old rules cannot be continued after the switch, the same as the Daily.
+  - Balance bot results (`tests/lantern-star-balance.ts`, the same generation-8 seeds kept apart and fused), moon 4, 3 seeds per keeper: Night 1 wins are 13 of 15 both ways (4 runs fused). Endless lasts 1179 s both ways, with 19,049 kills kept apart and 19,067 fused (3 runs fused). Long Shadow stays at 27,329. A fusion is a late reward, not a power spike. The wins fell from 15 to 13 of 15 when the relic moved to the chest: the bot does not walk to chests on purpose, so it now takes some relics later than a player would.
 
 | Phase | Contents | Why this order |
 |---|---|---|

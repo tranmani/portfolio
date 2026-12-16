@@ -3,6 +3,10 @@ import { newWorld, statsOf, step, takeRelic, withRng, type World } from "../src/
 import { skillReady } from "../src/games/lantern-night/skills";
 import { newShadow } from "../src/games/lantern-night/shadow";
 import { RACE_VIEW, draftBanned, raceView } from "../src/games/lantern-night/world";
+import { starSlots, takeStar } from "../src/games/lantern-night/constellations";
+
+/** How the bot answers a constellation offer: fuse the first pair offered, or keep them apart. */
+export const BOT = { star: true };
 
 /**
  * A plain bot for Lantern Night, used by the tests and by the balance report.
@@ -13,6 +17,8 @@ import { RACE_VIEW, draftBanned, raceView } from "../src/games/lantern-night/wor
 
 export interface NightResult {
   t: number;
+  /** A constellation was fused (rules generation 8). */
+  star?: boolean;
   won: boolean;
   /** Still alive at the cutoff: not a win yet, not a loss either. */
   alive: boolean;
@@ -185,10 +191,12 @@ export function playNight(keeper: KeeperId, moon: number, seed: number, minutes 
     // Owed picks come first, as in the game, which opens them before the next step.
     // That covers Endless's opening picks too. A tick that ends the run hands out
     // nothing, since the loop stops on death or dawn before it gets back here.
-    // Same order as the game: boss relics first, then level-ups.
+    // Same order as the game: a constellation, boss relics, then level-ups. From
+    // generation 8 a boss's relic comes when the bot reaches its chest, as in the game.
+    if (w.starOffer?.length) takeStar(w, BOT.star ? w.starOffer[0]! : null);
     while (w.relicOffer.length) takeRelic(w, w.relicOffer[0]!);
     while (w.pending > 0) {
-      const list = withRng(w, (r) => offers(r, w.weapons, w.charms, statsOf(w).luck, w.awake, w.limit, draftBanned(w), w.gen));
+      const list = withRng(w, (r) => offers(r, w.weapons, w.charms, statsOf(w).luck, w.awake, w.limit, draftBanned(w), w.gen, starSlots(w)));
       takeOffer(w, pick(w, list));
       w.pending--;
     }
@@ -198,7 +206,7 @@ export function playNight(keeper: KeeperId, moon: number, seed: number, minutes 
     w.ev = [];
   }
   return { t: Math.round(w.t - w.t0), won: w.dawn && !w.dead,
-    alive: !w.dead && !w.dawn, level: w.level, kills: w.kills, bonds: w.bonds.length, relics: w.relics.length, awake: w.awake.length, casts: w.sk?.n ?? 0 };
+    alive: !w.dead && !w.dawn, level: w.level, kills: w.kills, bonds: w.bonds.length, relics: w.relics.length, awake: w.awake.length, casts: w.sk?.n ?? 0, star: !!w.star };
 }
 
 /** A Long Shadow played by the same bot: the damage it deals, and whether it lasted the three minutes. */
@@ -210,8 +218,9 @@ export function playShadow(keeper: KeeperId, seed: number, gen = 7, skillLv = 1,
   const dt = 1 / 60;
   while (!w.dead && !w.over) {
     w.ev = [];
+    if (w.starOffer?.length) takeStar(w, BOT.star ? w.starOffer[0]! : null);
     while (w.pending > 0) {
-      const list = withRng(w, (r) => offers(r, w.weapons, w.charms, statsOf(w).luck, w.awake, w.limit, draftBanned(w), w.gen));
+      const list = withRng(w, (r) => offers(r, w.weapons, w.charms, statsOf(w).luck, w.awake, w.limit, draftBanned(w), w.gen, starSlots(w)));
       takeOffer(w, pick(w, list));
       w.pending--;
     }

@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { games } from "../src/games/catalog";
 import { NIGHTS } from "../src/games/lantern-night/nights";
-import { MODES, WEEKLY, boardOk, cleanDetail, cleanName, originAllowed, weekKey as workerWeek } from "../workers/scores/index.js";
+import { MODES, RULES, WEEKLY, boardOk, cleanDetail, cleanName, originAllowed, rulesOk, weekKey as workerWeek } from "../workers/scores/index.js";
+import { rulesFor } from "../src/games/lantern-night/rules";
+import { BOARD_GEN } from "../src/games/core/board-rules";
+import { boardKey } from "../src/games/core/scores";
 import { weekKey } from "../src/games/core/rng";
 
 describe("scores worker", () => {
@@ -33,6 +36,33 @@ describe("scores worker", () => {
     expect(boardOk("deepwell", "weekly:2026-W51", wed)).toBe(false);
     expect(boardOk("lantern-night", "weekly:2026-51", wed)).toBe(false);
     expect(boardOk("lantern-night", "weekly", wed)).toBe(false);
+  });
+
+  it("refuses a Daily or Weekly post made by rules older than its board's", () => {
+    const days = ["2026-12-25", "2026-12-26", "2026-12-27", "2026-12-28", "2026-12-29", "2027-01-03", "2027-01-04", "2027-02-01"];
+    for (const d of days) {
+      const gen = rulesFor("daily", d);
+      expect(rulesOk("lantern-night", `daily:${d}`, gen)).toBe(true);
+      // The day before the first enforced switch takes any post; from it on, only the day's own generation.
+      expect(rulesOk("lantern-night", `daily:${d}`, gen - 1)).toBe(d < "2026-12-26");
+      const week = weekKey(new Date(`${d}T12:00:00Z`));
+      const wgen = rulesFor("weekly", d);
+      expect(rulesOk("lantern-night", `weekly:${week}`, wgen)).toBe(true);
+      expect(rulesOk("lantern-night", `weekly:${week}`, wgen - 1)).toBe(week < "2026-W53");
+    }
+    // The device keeps the same table, and files a switched board under its generation.
+    expect(RULES).toEqual(BOARD_GEN);
+    expect(boardKey("lantern-night", "daily", new Date("2026-12-25T12:00:00Z"))).toBe("board:lantern-night:daily:2026-12-25");
+    expect(boardKey("lantern-night", "daily", new Date("2026-12-26T12:00:00Z"))).toBe("board:lantern-night:daily:2026-12-26:g8");
+    expect(boardKey("lantern-night", "weekly", new Date("2026-12-27T12:00:00Z"))).toBe("board:lantern-night:weekly:2026-W52");
+    expect(boardKey("lantern-night", "weekly", new Date("2026-12-28T12:00:00Z"))).toBe("board:lantern-night:weekly:2026-W53:g8");
+    expect(boardKey("deepwell", "daily", new Date("2027-01-04T12:00:00Z"))).toBe("board:deepwell:daily:2027-01-04");
+    // An older build sends no generation at all.
+    expect(rulesOk("lantern-night", "daily:2026-12-27", undefined)).toBe(false);
+    expect(rulesOk("lantern-night", "daily:2026-12-20", undefined)).toBe(true);
+    // Boards without a switch, and other games, take any post.
+    expect(rulesOk("lantern-night", "dusk", undefined)).toBe(true);
+    expect(rulesOk("deepwell", "daily:2027-01-04", undefined)).toBe(true);
   });
 
   it("counts weeks the same as the game", () => {

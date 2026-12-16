@@ -1,4 +1,4 @@
-import { Rand, dailySeed, dailyStillOpen, weekStillOpen } from "../core/rng";
+import { Rand, dailySeed, dailyStillOpen, dayOf, weekKey, weekStillOpen } from "../core/rng";
 import { KEEPERS, type KeeperId } from "./content";
 import { NIGHTS } from "./nights";
 
@@ -21,11 +21,19 @@ const GEN5_DAY = "2026-12-20";
 const GEN6_DAY = "2026-12-22";
 /** The first day the Daily plays with the second arsenal, props and ember coins (rules generation 7). */
 const GEN7_DAY = "2026-12-24";
+/** The first day the Daily plays with constellations (rules generation 8). */
+const GEN8_DAY = "2026-12-26";
+/**
+ * The first week the Weekly plays with constellations. A week's board never mixes two
+ * rule sets, so the Weekly switches at a week boundary: 2026-W53 starts on 2026-12-28.
+ */
+const GEN8_WEEK = "2026-W53";
 
 /** The rules a new run plays by: the Daily by its date, so one day's board never mixes two rule sets. */
 export function rulesFor(id: string, date: string): number {
-  if (id !== "daily") return 7;
-  return date < NEW_RULES_DAY ? 1 : date < GEN3_DAY ? 2 : date < GEN4_DAY ? 3 : date < GEN5_DAY ? 4 : date < GEN6_DAY ? 5 : date < GEN7_DAY ? 6 : 7;
+  if (id === "weekly") return weekKey(dayOf(date)) < GEN8_WEEK ? 7 : 8;
+  if (id !== "daily") return 8;
+  return date < NEW_RULES_DAY ? 1 : date < GEN3_DAY ? 2 : date < GEN4_DAY ? 3 : date < GEN5_DAY ? 4 : date < GEN6_DAY ? 5 : date < GEN7_DAY ? 6 : date < GEN8_DAY ? 7 : 8;
 }
 
 /** The Daily's keeper and, from generation 6, its Night: the same for everyone on a day. */
@@ -40,6 +48,6 @@ export function stillPlayable(w: { mode: string; gen?: number }, date: string, n
   if (w.mode === "daily" && !dailyStillOpen(date, now)) return false;
   // A Weekly run closes with its week (plus the Monday after, for a run dealt late on Sunday).
   if (w.mode === "weekly" && !weekStillOpen(date, now)) return false;
-  // A Daily begun on an old page after the switch would put old-rules scores on the new board.
-  return w.mode !== "daily" || (w.gen ?? 1) >= rulesFor("daily", date);
+  // A Daily or Weekly begun on an old page after a switch would put old-rules scores on the new board.
+  return (w.mode !== "daily" && w.mode !== "weekly") || (w.gen ?? (w.mode === "weekly" ? 7 : 1)) >= rulesFor(w.mode, date);
 }

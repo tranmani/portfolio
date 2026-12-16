@@ -1,5 +1,6 @@
 import { load, save, keys, remove } from "./store";
 import { todayKey, weekKey } from "./rng";
+import { boardGen } from "./board-rules";
 import type { Posted } from "./online";
 
 /**
@@ -26,9 +27,12 @@ export interface Board {
 export const TOP = 10;
 const MAX_NAME = 14;
 
+/** A Daily or Weekly that switched rules gets a new key from the switch (see board-rules.ts); earlier boards keep theirs. */
 export function boardKey(game: string, mode: string, now = new Date()): string {
-  if (mode === "daily") return `board:${game}:daily:${todayKey(now)}`;
-  return mode === "weekly" ? `board:${game}:weekly:${weekKey(now)}` : `board:${game}:${mode}`;
+  if (mode !== "daily" && mode !== "weekly") return `board:${game}:${mode}`;
+  const key = mode === "daily" ? todayKey(now) : weekKey(now);
+  const gen = boardGen(game, mode, key);
+  return `board:${game}:${mode}:${key}${gen ? `:g${gen}` : ""}`;
 }
 
 export function getBoard(game: string, mode: string, now = new Date()): Board {

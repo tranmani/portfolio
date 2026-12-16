@@ -2,6 +2,7 @@ import { Rand } from "../core/rng";
 import { ARSENAL_GEN, BOSS_EVERY, WEAPONS, lv, stats, weaponFinal, type EnemyKind, type KeeperId, type Levels, type Stats, type WeaponId, type WStat } from "./content";
 import { edictMods, edictStats, type Edict } from "./weekly";
 import { bondPower, type BondId } from "./bonds";
+import { STAR_DMG, inStar } from "./constellations";
 import { useRand } from "./spawn";
 import { applyBoon, newOmens, useOmenRand, type Affix, type Boon, type OmenState } from "./omens";
 import type { PatternId } from "./bosses";
@@ -134,6 +135,8 @@ export interface Item {
   /** Generation 7 coins: how many, and whether the keeper's pull has caught them. */
   v?: number;
   pull?: boolean;
+  /** A chest a boss dropped: from generation 8 its relic choice comes when it is opened. */
+  boss?: boolean;
 }
 
 /** Generation 7: a paper lantern or shrine urn at the edge of the light, broken for what it holds. */
@@ -281,6 +284,9 @@ export interface World {
   pal?: PalState;
   /** Achievements earned during this run, for its results screen (a toast can be covered by the next panel). */
   feats?: string[];
+  /** Generation 8: the fused bond (constellations.ts), and the pairs a boss chest is offering to fuse. */
+  star?: string;
+  starOffer?: string[];
   /** Generation 6: the Night (nights.ts). Absent on Night 1, the meadow, as in every older save. */
   night?: number;
   om: OmenState;
@@ -505,6 +511,7 @@ export function statsOf(w: World): Stats {
 /** A weapon's numbers right now: level, charms, relics, evolution, limit break and Resonance. */
 export function weaponNow(w: World, id: WeaponId, st: Stats = statsOf(w)): WStat {
   const s = weaponFinal(id, lv(w.weapons, id), st, w.awake.includes(id), lv(w.limit, id));
+  if (inStar(w, id)) s.dmg *= STAR_DMG;
   if (id === "thorns" && w.reso > 0) {
     // Evolved Resonance (power 2) spins 3x and reaches 80% wider.
     const p = Math.max(1, bondPower(w.weapons, w.awake, "resonance"));

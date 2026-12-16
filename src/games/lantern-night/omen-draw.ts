@@ -141,9 +141,13 @@ export function omenHud(c: CanvasRenderingContext2D, w: World, S: Screen): void 
     c.font = "700 9px Nunito, system-ui, sans-serif";
     const w2 = c.measureText(effect).width;
     const tw = Math.max(w1, w2) + 16;
-    // Kept right of the charm slots, which run to x=127 on the left.
-    const x = Math.max(S.w / 2 - tw / 2, 136);
-    const y = 50;
+    // Kept right of the slot rows: five slots run to x=127, and a constellation can add a sixth weapon.
+    const slots = Math.max(5, Object.values(w.weapons).filter((l) => (l ?? 0) > 0).length);
+    const right = Math.max(S.w / 2 - tw / 2, 16 + 24 * slots);
+    // On a narrow screen with no room right of the slots, the pill drops below them (they end at y=80).
+    const fits = right + tw <= S.w - 8;
+    const x = fits ? right : Math.max(8, S.w / 2 - tw / 2);
+    const y = fits ? 50 : 86;
     c.fillStyle = "rgba(10,8,26,0.75)";
     roundRect(c, x, y, tw, 28, 9);
     c.fill();
@@ -163,7 +167,8 @@ export function omenHud(c: CanvasRenderingContext2D, w: World, S: Screen): void 
 
 /**
  * Where the boss countdown and name card sit: about a quarter down, but never over
- * the blessing pill (y 50 to 78) on a short landscape screen.
+ * the blessing pill (y 50 to 78, or 86 to 114 below the slots on a narrow screen)
+ * on a short landscape screen.
  */
 export function bannerY(S: Screen): number {
   return Math.max(Math.round(S.h * 0.27), 122);

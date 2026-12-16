@@ -493,10 +493,13 @@ export function weaponsFor(gen: number): Weapon[] {
   return WEAPONS.filter((w) => (w.gen ?? 0) <= gen);
 }
 
-/** Everything that could be offered at this level-up. gen is the night's rules generation. */
-export function offerPool(weapons: Levels, charms: Levels, awake: readonly string[] = [], limit: Levels = {}, banned: readonly string[] = [], gen = 1): Offer[] {
+/**
+ * Everything that could be offered at this level-up. gen is the night's rules generation;
+ * free is the weapon slots a constellation gave back (its fused pair fills one slot).
+ */
+export function offerPool(weapons: Levels, charms: Levels, awake: readonly string[] = [], limit: Levels = {}, banned: readonly string[] = [], gen = 1, free = 0): Offer[] {
   const pool: Offer[] = [];
-  const wCount = Object.keys(weapons).length;
+  const wCount = Object.keys(weapons).length - free;
   const cCount = Object.keys(charms).length;
   for (const w of weaponsFor(gen)) {
     const l = lv(weapons, w.id);
@@ -527,8 +530,8 @@ function weight(o: Offer): number {
 }
 
 /** Three choices, four with luck. Upgrades to what you own are more likely than new things. */
-export function offers(rng: Rand, weapons: Levels, charms: Levels, luck: number, awake: readonly string[] = [], limit: Levels = {}, banned: readonly string[] = [], gen = 1): Offer[] {
-  const pool = offerPool(weapons, charms, awake, limit, banned, gen);
+export function offers(rng: Rand, weapons: Levels, charms: Levels, luck: number, awake: readonly string[] = [], limit: Levels = {}, banned: readonly string[] = [], gen = 1, free = 0): Offer[] {
+  const pool = offerPool(weapons, charms, awake, limit, banned, gen, free);
   const n = rng.chance(Math.max(0, luck - 1) * 1.5) ? 4 : 3;
   const out: Offer[] = [];
   while (out.length < n && pool.length) {
@@ -545,9 +548,9 @@ export function offers(rng: Rand, weapons: Levels, charms: Levels, luck: number,
  * weights, never one already on screen. Heal, then gold, when the pool is dry;
  * null when both are already showing.
  */
-export function offerFor(rng: Rand, shown: readonly Offer[], weapons: Levels, charms: Levels, awake: readonly string[], limit: Levels, banned: readonly string[], gen = 1): Offer | null {
+export function offerFor(rng: Rand, shown: readonly Offer[], weapons: Levels, charms: Levels, awake: readonly string[], limit: Levels, banned: readonly string[], gen = 1, free = 0): Offer | null {
   const keys = shown.map(offerKey);
-  const pool = offerPool(weapons, charms, awake, limit, banned, gen).filter((o) => !keys.includes(offerKey(o)));
+  const pool = offerPool(weapons, charms, awake, limit, banned, gen, free).filter((o) => !keys.includes(offerKey(o)));
   if (pool.length) return rng.weighted(pool.map((o): [Offer, number] => [o, weight(o)]));
   if (!keys.includes("heal")) return { t: "heal" };
   return keys.includes("gold") ? null : { t: "gold" };
@@ -583,6 +586,7 @@ export const FEATS: Feat[] = [
   { id: "chests", name: "Treasure keeper", text: "Open 8 chests in one run." },
   { id: "shrines", name: "Pilgrim", text: "Light 3 lantern shrines in one run." },
   { id: "moth", name: "Gilded wings", text: "Catch a treasure moth." },
+  { id: "star", name: "Constellation", text: "Fuse two evolved weapons into a Constellation." },
 ];
 
 export function moonScore(base: number, moon: number): number {

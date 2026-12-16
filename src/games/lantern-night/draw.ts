@@ -1,8 +1,9 @@
 import { sprite, roundRect, shortNum, compact } from "../core/canvas";
-import { ENEMIES, WEAPONS, CHARMS, DAWN, xpNeed, lv, type EnemyKind } from "./content";
+import { ENEMIES, WEAPONS, CHARMS, DAWN, xpNeed, lv, weaponById, type EnemyKind } from "./content";
 import { lightRadius, statsOf, bossAlive, watch, weaponNow, type World } from "./sim";
 import { art, glow, rgb, darkness, keeperArt, enemyArt, weaponIcon, awakeIcon, charmIcon, url } from "./art";
 import { drawPal } from "./companion-draw";
+import { starOf } from "./constellations";
 import { drawOmens, markAura, markLabel, omenHud } from "./omen-draw";
 import { airLift, arenaLamps, bossBarMark, bossHud, drawArena, drawWarns, rageAura } from "./boss-draw";
 import { bossTitle } from "./bosses";
@@ -615,34 +616,40 @@ function hud(c: CanvasRenderingContext2D, w: World, S: Screen, stick: Stick): vo
   // Long Shadow counts down its three minutes.
   const t = shadow ? Math.ceil(SHADOW_TIME - w.t) : Math.floor(w.t);
   c.fillText(`${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`, S.w / 2, 24);
+  // A line under the clock sits there when it clears the weapon row (six icons with a
+  // constellation); on a narrow screen it moves above the boss bar instead.
+  const packEnd = 10 + 24 * WEAPONS.filter((x) => lv(w.weapons, x.id) > 0).length;
+  const under = (label: string, y: number): void => {
+    const clear = S.w / 2 - c.measureText(label).width / 2 > packEnd + 6;
+    c.fillText(label, S.w / 2, clear ? y : S.h - 52);
+  };
   if (shadow) {
     c.font = "800 11px Nunito, system-ui, sans-serif";
     c.fillStyle = "#ffd77a";
-    // Under the clock when it clears the weapon row; on a narrow screen it sits above the boss bar instead.
-    const label = `${Math.floor(w.dmg ?? 0).toLocaleString("en")} damage`;
-    const packEnd = 10 + 24 * WEAPONS.filter((x) => lv(w.weapons, x.id) > 0).length;
-    const clear = S.w / 2 - c.measureText(label).width / 2 > packEnd + 6;
-    c.fillText(label, S.w / 2, clear ? 41 : S.h - 52);
+    under(`${Math.floor(w.dmg ?? 0).toLocaleString("en")} damage`, 41);
   } else if (w.mode !== "endless" && !w.dawn) {
     c.font = "700 10px Nunito, system-ui, sans-serif";
     c.fillStyle = "rgba(255,244,224,0.7)";
-    c.fillText(t < DAWN ? `final boss in ${Math.ceil((DAWN - t) / 60)} min` : `kill the ${ENEMIES[finalBoss(w.night)].name.replace(/^The /, "")}`, S.w / 2, 40);
+    under(t < DAWN ? `final boss in ${Math.ceil((DAWN - t) / 60)} min` : `kill the ${ENEMIES[finalBoss(w.night)].name.replace(/^The /, "")}`, 40);
   } else if (w.dawn) {
     c.font = "700 10px Nunito, system-ui, sans-serif";
     c.fillStyle = "#ffd77a";
-    c.fillText("overtime", S.w / 2, 40);
+    under("overtime", 40);
   }
 
-  // Slots: weapons then charms
+  // Slots: weapons then charms. A constellation's fused pair comes first, framed as one slot.
   let x = 10;
   const y = 34;
-  for (const wp of WEAPONS) {
+  const star = starOf(w);
+  const pair = star ? [star.a, star.b] : [];
+  for (const wp of [...pair.map(weaponById), ...WEAPONS.filter((x) => !pair.includes(x.id))]) {
     const l = lv(w.weapons, wp.id);
     if (!l) continue;
     const up = w.awake.includes(wp.id);
     slot(c, x, y, up ? awakeIcon(wp.id) : weaponIcon(wp.id), lv(w.limit, wp.id) ? `+${lv(w.limit, wp.id)}` : l, up, S.dpr, weaponIcon(wp.id));
     x += 24;
   }
+  if (star) starFrame(c, 10, y);
   x = 10;
   for (const ch of CHARMS) {
     const l = lv(w.charms, ch.id);
@@ -687,6 +694,25 @@ function hud(c: CanvasRenderingContext2D, w: World, S: Screen, stick: Stick): vo
 }
 
 /** One pack slot. fallback is drawn until icon has loaded (an evolved painting arrives on first use). */
+/** The constellation's frame: one outline around its two slots, with a star where they meet. */
+function starFrame(c: CanvasRenderingContext2D, x: number, y: number): void {
+  c.strokeStyle = "#fff1b8";
+  c.lineWidth = 1.5;
+  roundRect(c, x - 2, y - 2, 49, 25, 7);
+  c.stroke();
+  const sx = x + 22.5;
+  const sy = y - 2;
+  c.fillStyle = "#fff1b8";
+  c.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const r = i % 2 ? 1.6 : 4.5;
+    const a = (i / 8) * Math.PI * 2 - Math.PI / 2;
+    c.lineTo(sx + Math.cos(a) * r, sy + Math.sin(a) * r);
+  }
+  c.closePath();
+  c.fill();
+}
+
 function slot(c: CanvasRenderingContext2D, x: number, y: number, icon: string, l: number | string, awake: boolean, dpr: number, fallback = icon): void {
   c.fillStyle = awake ? "rgba(255,211,107,0.9)" : "rgba(10,8,26,0.72)";
   roundRect(c, x, y, 21, 21, 5);

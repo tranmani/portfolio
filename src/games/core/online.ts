@@ -123,8 +123,8 @@ export interface Posted {
 /** The last post per board: posts to one board go one after another, so an old post never lands after a rename. */
 const lastPost = new Map<string, Promise<unknown>>();
 
-/** Posts a score. The server keeps the best one and always takes the new name. */
-export function postWorld(game: string, board: string, score: number, name: string, detail?: string): Promise<Posted | null> {
+/** Posts a score. The server keeps the best one and always takes the new name. rules is the run's rules generation, where a game has them. */
+export function postWorld(game: string, board: string, score: number, name: string, detail?: string, rules?: number): Promise<Posted | null> {
   if (!online() || !(score > 0)) return Promise.resolve(null);
   const key = `${game}|${board}`;
   const send = (): Promise<Posted | null> => {
@@ -134,7 +134,7 @@ export function postWorld(game: string, board: string, score: number, name: stri
     return fetch(`${SCORES_API}/score`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ game, board, pid: playerId(), name, score: Math.floor(score), detail }),
+      body: JSON.stringify({ game, board, pid: playerId(), name, score: Math.floor(score), detail, rules }),
       // A score posted as the tab closes still arrives.
       keepalive: true,
       signal: stop.signal,

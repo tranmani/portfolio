@@ -4,7 +4,8 @@ import { limitDmg } from "./bonds";
 import { spawn } from "./spawn";
 import { omenKill, type OmenHooks } from "./omens";
 import { K, R, fx, type Enemy, type World } from "./world";
-import { dropGem, rollRelics } from "./pickups";
+import { STAR_DMG, STAR_GEN, inStar } from "./constellations";
+import { dropGem, queueRelics } from "./pickups";
 import { bossGone } from "./bosses";
 import { finalBoss } from "./nights";
 import { onGround } from "./shape";
@@ -73,12 +74,13 @@ export function kill(w: World, e: Enemy): void {
   if (e.boss) {
     w.bosses++;
     if (w.gen >= 3) bossGone(w, e);
-    w.items.push({ x: gx, y: gy, k: "chest", big: true });
+    w.items.push({ x: gx, y: gy, k: "chest", big: true, boss: true });
     for (let i = 0; i < 12; i++) dropGem(w, gx + (R.next() - 0.5) * 60, gy + (R.next() - 0.5) * 60, Math.ceil(d.xp / 6));
     w.ev.push({ t: "bossdown", k: e.k });
-    // Every boss offers a choice of three relics the run does not have yet.
-    if (w.relicOffer.length) w.relicDue++;
-    else rollRelics(w);
+    // Every boss offers a choice of three relics the run does not have yet. From
+    // generation 8 the choice comes with the boss's chest (openChest), after any
+    // constellation that chest offers.
+    if (w.gen < STAR_GEN) queueRelics(w);
     if (e.k === finalBoss(w.night) && !w.dawn && w.mode !== "endless") {
       w.dawn = true;
       w.ev.push({ t: "dawn" });
@@ -112,7 +114,7 @@ export function hurt(w: World, amount: number, src: Enemy | null): void {
   if (src?.ax === "leech") src.hp = Math.min(src.max, src.hp + src.max * 0.2);
   if (src && w.awake.includes("thorns")) {
     if (K.bp.briar) src.mark = 3;
-    hit(w, src, 30 * st.might * limitDmg(lv(w.limit, "thorns")), 30);
+    hit(w, src, 30 * st.might * limitDmg(lv(w.limit, "thorns")) * (inStar(w, "thorns") ? STAR_DMG : 1), 30);
   }
   if (w.hp <= 0) {
     const wind = !w.windUsed && moonMods(w.moon).secondWind;

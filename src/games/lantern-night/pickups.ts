@@ -10,6 +10,7 @@ import { flashPowder } from "./combat";
 import { stepCoins } from "./props";
 import { BEAD, CHART, LODESTONE, MAP, tv } from "./trinkets";
 import { forkXp } from "./workshop";
+import { STAR_GEN, offerStars } from "./constellations";
 
 /** What the night drops and the keeper picks up: XP, hearts, magnets, chests, coins and boss relics. */
 
@@ -52,7 +53,7 @@ function chestSize(big: boolean, luck: number): number {
  * random ranks for what the keeper already carries. Everything is decided here,
  * with the run's own random numbers, so the reveal on screen only shows it.
  */
-export function openChest(w: World, big: boolean): void {
+export function openChest(w: World, big: boolean, boss = false): void {
   w.chests++;
   const g4 = w.gen >= 4;
   const luck = K.st.luck;
@@ -69,6 +70,8 @@ export function openChest(w: World, big: boolean): void {
       return;
     }
   }
+  // Generation 8: a boss chest offers to fuse a pair of evolved weapons (after this chest's own evolution).
+  if (big) offerStars(w);
   // Star Chart: a chance of one more prize (generation 4 on, where chests hold several).
   const extra = g4 && tv(w.shop, "chart", CHART) > 0 && R.chance(tv(w.shop, "chart", CHART)) ? 1 : 0;
   const n = g4 ? chestSize(big, luck) - prizes.length + extra : big ? 3 : R.chance(0.15 * luck) ? 3 : 1;
@@ -123,6 +126,14 @@ export function openChest(w: World, big: boolean): void {
   }
   w.ev.push({ t: "chest", text, big, prizes });
   K.st = statsOf(w);
+  // Generation 8: a boss's relic choice comes with its chest, after the constellation.
+  if (boss && w.gen >= STAR_GEN) queueRelics(w);
+}
+
+/** A boss's relic choice: offered now, or after the one already on offer. */
+export function queueRelics(w: World): void {
+  if (w.relicOffer.length) w.relicDue++;
+  else rollRelics(w);
 }
 
 /** Offers three relics the run does not have yet. */
@@ -196,7 +207,7 @@ export function stepPickups(w: World, dt: number): void {
       }
       w.ev.push({ t: "event", text: "Magnet: all XP collected" });
     } else if (it.k === "bomb") flashPowder(w);
-    else openChest(w, it.big);
+    else openChest(w, it.big, !!it.boss);
     it.x = Number.NaN;
   }
   if (w.items.some((it) => Number.isNaN(it.x))) w.items = w.items.filter((it) => !Number.isNaN(it.x));

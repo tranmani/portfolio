@@ -680,6 +680,8 @@ function watchDay(): void {
 
 export interface EndOpts {
   mode: Mode;
+  /** The rules generation the run played by, for a game whose race boards switch rules (Lantern Night). The server refuses an older one. */
+  rules?: number;
   modes: readonly Mode[];
   score: number;
   detail?: string;
@@ -704,13 +706,13 @@ export interface EndOpts {
  * Saves the score and play time without showing anything. Games call it the
  * moment a run ends, so closing the tab during a death animation keeps the score.
  */
-export function recordRun(sh: Shell, o: Pick<EndOpts, "mode" | "score" | "detail" | "seconds" | "started">, replace?: string, play = true): Result {
+export function recordRun(sh: Shell, o: Pick<EndOpts, "mode" | "score" | "detail" | "seconds" | "started" | "rules">, replace?: string, play = true): Result {
   const when = o.started ?? new Date();
   const res = submit(sh.game, o.mode.id, o.score, o.detail, when, replace, play);
   addStats(sh.game, o.seconds, play);
   // Only a player who picked a public nickname and asked for it posts on their own; see endRun().
   const alias = worldName();
-  if (alias && autoPost() && boardOpen(o.mode.id, when)) res.posted = postWorld(sh.game, worldBoard(o.mode.id, when), o.score, alias, o.detail);
+  if (alias && autoPost() && boardOpen(o.mode.id, when)) res.posted = postWorld(sh.game, worldBoard(o.mode.id, when), o.score, alias, o.detail, o.rules);
   return res;
 }
 
@@ -767,7 +769,7 @@ export function endRun(sh: Shell, o: EndOpts): Result {
  * types a public nickname and presses Post; the device board name above never
  * leaves the browser. Automatic posting of later runs is its own checkbox.
  */
-export function worldBox(sh: Shell, o: Pick<EndOpts, "mode" | "modes" | "score" | "detail">, res: Result, when: Date): HTMLElement {
+export function worldBox(sh: Shell, o: Pick<EndOpts, "mode" | "modes" | "score" | "detail" | "rules">, res: Result, when: Date): HTMLElement {
   const board = worldBoard(o.mode.id, when);
   const status = h("p", { class: "gx-world-rank", "aria-live": "polite" });
   const pick = h("input", { type: "text", maxlength: "14", autocomplete: "off", value: worldName(), placeholder: "Public nickname", "aria-label": "Nickname for the world board" });
@@ -829,7 +831,7 @@ export function worldBox(sh: Shell, o: Pick<EndOpts, "mode" | "modes" | "score" 
     go.disabled = true;
     status.textContent = "Posting...";
     // postWorld queues posts per board, so this never lands before an earlier post for the same board.
-    void postWorld(sh.game, board, o.score, name, o.detail).then(shown);
+    void postWorld(sh.game, board, o.score, name, o.detail, o.rules).then(shown);
   };
   go.addEventListener("click", post);
   pick.addEventListener("keydown", (e) => {

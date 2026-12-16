@@ -75,7 +75,7 @@ export function synergyPanel(sh: Shell, back: () => void): void {
   const bondCard = (b: Bond): Node[] => [
     head(pair(b), "Bond", b.name),
     h("p", null, b.text),
-    h("p", { class: "ln-rule" }, "Wakes when both weapons reach level 4. Double power when both are evolved."),
+    h("p", { class: "ln-rule" }, "Wakes when both weapons reach level 4. Double power when both are evolved; then a boss chest offers to fuse the pair into a Constellation, which fills one weapon slot and hits harder (one per run)."),
     h("h4", null, "Needs"),
     h("div", { class: "ln-chips" }, ...[b.a, b.b].map((id) => chip(weaponIcon(id), weaponById(id).name, "weapons", WEAPONS.findIndex((x) => x.id === id)))),
   ];

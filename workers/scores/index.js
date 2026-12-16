@@ -2,7 +2,7 @@
  * Online leaderboards for the games on tranmani.com.
  *
  * GET  /top?game=&board=&pid=   top 20 of a board, plus the caller's own rank
- * POST /score {game, board, pid, name, score, detail}
+ * POST /score {game, board, pid, name, score, detail, rules}
  *
  * There are no accounts. A player is a random id kept in their browser, and each
  * player keeps one row per board: their best score. Scores come from the browser,
@@ -27,6 +27,28 @@ export const MODES = {
 /** Games that also have a weekly board, one per ISO week (src/games/catalog.ts, mode "weekly"). */
 export const WEEKLY = ["lantern-night"];
 const GAMES = new Set(Object.keys(MODES));
+/**
+ * The rules generation a Daily or Weekly board needs, from the day or week the game
+ * switched (src/games/lantern-night/rules.ts). A tab left open on an older build posts
+ * a lower generation, or none, and is refused, so one board never mixes two rule sets.
+ */
+export const RULES = {
+  "lantern-night": {
+    daily: [["2026-12-26", 8]],
+    weekly: [["2026-W53", 8]],
+  },
+};
+
+/** True when a post's rules generation is new enough for its board. Boards without a switch take any post. */
+export function rulesOk(game, board, rules) {
+  const r = RULES[game];
+  const kind = board.startsWith("daily:") ? "daily" : board.startsWith("weekly:") ? "weekly" : "";
+  if (!r || !kind) return true;
+  const key = board.slice(kind.length + 1);
+  let need = 0;
+  for (const [from, gen] of r[kind]) if (key >= from) need = gen;
+  return (Number.isInteger(rules) ? rules : 0) >= need;
+}
 const ORIGINS = [/^https:\/\/(www\.)?tranmani\.com$/, /^http:\/\/localhost:\d+$/, /^http:\/\/127\.0\.0\.1:\d+$/];
 
 /** Site origins plus any exact preview origins listed, comma separated, in the EXTRA_ORIGINS variable. */
@@ -184,6 +206,7 @@ async function post(env, req, cors) {
   if (!GAMES.has(game) || !boardOk(game, board) || !PID.test(pid) || !Number.isInteger(score) || score <= 0 || score > MAX_SCORE) {
     return json({ error: "invalid" }, cors, 400);
   }
+  if (!rulesOk(game, board, b?.rules)) return json({ error: "rules" }, cors, 409);
   const name = cleanName(b?.name);
   const detail = cleanDetail(b?.detail);
   const now = Date.now();

@@ -9,12 +9,14 @@ import { pointer, Keys } from "../core/input";
 import { shell, boot, menu, showPanel, hidePanel, panelOpen, bindPause, hapticsAction, endRun, renderPageBoards, toast, focusStage, h, runStart, track, type Action, type Mode } from "../core/ui";
 import { boardOpen, closedText } from "../core/online";
 import { KEEPERS, WEAPONS, CHARMS, ENEMIES, FEATS, MAX_MOON, lv, offers, offerFor, offerKey, offerName, offerText, type KeeperId, type Offer } from "./content";
-import { applyEdicts, newWorld, step, takeRelic, withRng, snapshot, statsOf, type World, type RunMode } from "./sim";
+import { applyEdicts, newWorld, step, withRng, snapshot, statsOf, type World, type RunMode } from "./sim";
 import { draw, kick, burst, clearFx, type Screen, type Stick } from "./draw";
 import { loadArt, loadNightArt, weaponIcon, awakeIcon, charmIcon, relicIcon, gearIcon, url as artUrl } from "./art";
 import { chestReveal, prizeText, reduced } from "./chest-reveal";
 import { RACE_VIEW, draftBanned, raceView, type Ev } from "./world";
-import { BONDS, RELICS, LIMIT_MAX, relicById } from "./bonds";
+import { BONDS, LIMIT_MAX } from "./bonds";
+import { bossChoice } from "./boss-choice";
+import { bossOwed, starSlots, weaponSlots } from "./constellations";
 import { BOONS, BOON_TIME, boonText } from "./omens";
 import { bossTitle } from "./bosses";
 import { synergyPanel } from "./synergies";
@@ -227,14 +229,14 @@ function resume(s: Saved): void {
   runStart(mode.id, { resumed: true });
   runDate = s.date;
   const chests = Array.isArray(s.reveals) ? s.reveals.filter((e) => e && e.t === "chest" && Array.isArray(e.prizes)) : [];
-  // Same order as live play: unopened chests, the boss relic, then any level-ups.
+  // Same order as live play: unopened chests, the boss choices, then any level-ups.
   if (chests.length) {
     setLive(true);
     reveals = chests;
     proceed();
-  } else if (w.relicOffer.length) {
+  } else if (bossOwed(w)) {
     setLive(true);
-    relicPanel();
+    bossPick();
   } else if (w.pending > 0) {
     setLive(true);
     offered = Array.isArray(s.offered) ? s.offered : [];
@@ -279,7 +281,7 @@ function levelPanel(fresh = true, swapped = -1): void {
   const ww = w;
   live = false;
   keys.enabled = false;
-  if (fresh || !offered.length) offered = withRng(ww, (r) => offers(r, ww.weapons, ww.charms, statsOf(ww).luck, ww.awake, ww.limit, draftBanned(ww), ww.gen)).filter((o) => paysHere(ww, o));
+  if (fresh || !offered.length) offered = withRng(ww, (r) => offers(r, ww.weapons, ww.charms, statsOf(ww).luck, ww.awake, ww.limit, draftBanned(ww), ww.gen, starSlots(ww))).filter((o) => paysHere(ww, o));
   offerShown = true;
   persist();
   if (fresh) chime(660, 3, 0.06);
@@ -296,7 +298,7 @@ function levelPanel(fresh = true, swapped = -1): void {
     if (left > 0 && offered.some(banishable)) actions.push({ label: `Banish (${left} left)`, sub: "Remove a choice for the rest of the run", onClick: () => { banishing = true; levelPanel(false); } });
     actions.push({ label: "Skip", sub: "Restore 15 HP instead", onClick: () => { ww.hp = Math.min(statsOf(ww).maxHp, ww.hp + 15); after(); } });
   }
-  const owned = WEAPONS.filter((x) => lv(ww.weapons, x.id)).length;
+  const owned = weaponSlots(ww);
   const charms = CHARMS.filter((x) => lv(ww.charms, x.id)).length;
   showPanel(sh, {
     kicker: banishing
@@ -327,7 +329,7 @@ function banish(i: number): void {
   ww.banned.push(offerKey(o));
   ww.banish = (ww.banish ?? 0) - 1;
   const rest = offered.filter((_, j) => j !== i);
-  const drawn = withRng(ww, (r) => offerFor(r, rest, ww.weapons, ww.charms, ww.awake, ww.limit, draftBanned(ww), ww.gen));
+  const drawn = withRng(ww, (r) => offerFor(r, rest, ww.weapons, ww.charms, ww.awake, ww.limit, draftBanned(ww), ww.gen, starSlots(ww)));
   const next = drawn && paysHere(ww, drawn) ? drawn : null;
   if (next) offered[i] = next;
   else offered.splice(i, 1);
@@ -364,11 +366,11 @@ function after(): void {
   proceed();
 }
 
-/** After a panel closes: unopened chests first, then a waiting relic choice, then level-ups, then back to the night. */
+/** After a panel closes: unopened chests first, then a waiting boss choice, then level-ups, then back to the night. */
 function proceed(): void {
   if (!w) return;
   if (reveals.length) revealChest(reveals.shift()!);
-  else if (w.relicOffer.length) relicPanel();
+  else if (bossOwed(w)) bossPick();
   else if (w.pending > 0) levelPanel(true);
   else start();
 }
@@ -392,32 +394,15 @@ function revealChest(e: ChestEv): void {
   }, (id) => awakeNote(ww, id));
 }
 
-function relicPanel(): void {
+/** A boss's choice: a constellation to fuse, then its relic (boss-choice.ts). */
+function bossPick(): void {
   if (!w) return;
-  const ww = w;
   live = false;
   keys.enabled = false;
   persist();
-  chime(587, 4, 0.07);
-  showPanel(sh, {
-    kicker: `Relic ${ww.relics.length + 1} of ${RELICS.length}`,
-    title: "Boss Relic",
-    body: [h("p", { class: "gx-blurb" }, "Pick one. Relics last the whole run.")],
-    actions: ww.relicOffer.map((id, i) => {
-      const r = relicById(id);
-      return {
-        label: r.name,
-        sub: r.text,
-        icon: relicIcon(id),
-        primary: i === 0,
-        onClick: () => {
-          takeRelic(ww, id);
-          tone(988, 0.14, { type: "triangle", vol: 0.08 });
-          checkFeats();
-          proceed();
-        },
-      };
-    }),
+  bossChoice(sh, w, () => {
+    checkFeats();
+    proceed();
   });
 }
 
@@ -674,6 +659,7 @@ function finish(): void {
     score,
     seconds: t,
     started: dayOf(runDate),
+    rules: ww.gen,
     detail: shadow ? `${keeper.name}${ww.over ? "" : ` · ${ww.dead ? "fell" : "left"} at ${clock}`}` : `${keeper.name} · ${clock}${ww.dawn ? " · win" : ""}`,
     // Long Shadow is a damage race: lasting the three minutes is its win.
     outcome: (shadow ? ww.over : ww.dawn) ? "win" : "loss",
@@ -930,7 +916,7 @@ function update(dt: number): void {
   }
   // Picks owed before the first step (the Long Shadow and Endless openings) come first,
   // so the opening volley already fires the chosen build.
-  if (!w.dead && (reveals.length || w.pending > 0 || w.relicOffer.length)) {
+  if (!w.dead && (reveals.length || w.pending > 0 || bossOwed(w))) {
     proceed();
     return;
   }
@@ -948,7 +934,7 @@ function update(dt: number): void {
   if (pressed.includes("Space")) trySkill();
   step(w, dt, mx, my);
   handle();
-  if (live && w && !w.dead && hold <= 0 && (reveals.length || w.pending > 0 || w.relicOffer.length)) proceed();
+  if (live && w && !w.dead && hold <= 0 && (reveals.length || w.pending > 0 || bossOwed(w))) proceed();
 }
 
 function render(): boolean {
