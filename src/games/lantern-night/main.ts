@@ -20,7 +20,8 @@ import { bossOwed, starSlots, weaponSlots } from "./constellations";
 import { BOONS, BOON_TIME, boonText } from "./omens";
 import { bossTitle } from "./bosses";
 import { followOtherTabs, freshTasks, lanternText, lightLanterns, loadMeta, storeMeta, syncMeta, unlockFeats, type Meta } from "./meta";
-import { keeperPanel, buildPanel, nightPanel, otherTabPanel, weeklyPanel } from "./menus";
+import { keeperPanel, nightPanel, otherTabPanel, weeklyPanel } from "./menus";
+import { buildPanel } from "./inventory";
 import { dailyDraw, rulesFor, stillPlayable } from "./rules";
 import { EDICTS, WEEKLY_MOON, awakeNote, cleanEdicts, edictNames, weekLabel, weeklyDraw } from "./weekly";
 import { NIGHTS, nightArt, nightDef, nightMode, nightOfMode, nightsOpen } from "./nights";
@@ -302,7 +303,7 @@ function levelPanel(fresh = true, swapped = -1): void {
   const actions: Action[] = offered.map((o, i) =>
     banishing
       ? { label: offerName(o), sub: banishable(o) ? "Banish this" : "Cannot be banished", icon: offerIcon(o), disabled: !banishable(o), onClick: () => banish(i) }
-      : { label: offerName(o), sub: offerText(o, ww.weapons), icon: offerIcon(o), primary: i === 0, onClick: () => take(o) },
+      : { label: offerName(o), sub: offerText(o, ww.weapons), icon: offerIcon(o), onClick: () => take(o) },
   );
   if (banishing) actions.push({ label: "Cancel", sub: "Keep every choice", primary: true, onClick: () => { banishing = false; levelPanel(false); } });
   else {

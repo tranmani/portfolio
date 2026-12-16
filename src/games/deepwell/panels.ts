@@ -89,13 +89,12 @@ export function checkFeats(meta: Meta, r: Run, ev: Ev[], before: Phase): string[
 // ---- Run setup ----
 
 export function heroPanel(sh: Shell, meta: Meta, onPick: (id: HeroId) => void, onBack: () => void): void {
-  const actions: Action[] = HEROES.map((x, i) => {
+  const actions: Action[] = HEROES.map((x) => {
     const open = heroOpen(meta, x.id);
     const need = FEATS.find((f) => f.id === x.unlock)?.name;
     return {
       label: open ? `${x.name}${meta.wins[x.id] ? ` · ${meta.wins[x.id]} ${meta.wins[x.id] === 1 ? "win" : "wins"}` : ""}` : `${x.name} · locked`,
       sub: open ? `${x.text} ${x.hp} HP, ${x.atk} ATK. ${x.ability}: ${x.abilityText}` : `Earn the feat "${need ?? x.unlock}" to unlock. ${x.text}`,
-      primary: i === 0,
       disabled: !open,
       onClick: () => {
         if (open) onPick(x.id);
@@ -131,9 +130,9 @@ const roman = ["", "I", "II", "III", "IV", "V", "VI"];
 
 export function perkPanel(sh: Shell, r: Run, onChoose: (id: string | null) => void): void {
   const offers = offeredPerks(r);
-  const actions: Action[] = offers.map((x, i) => {
+  const actions: Action[] = offers.map((x) => {
     const lv = (r.p.perks[x.id] ?? 0) + 1;
-    return { label: `${x.name}${x.max > 1 ? ` ${roman[lv] ?? lv}` : ""}`, sub: x.text, primary: i === 0, onClick: () => onChoose(x.id) };
+    return { label: `${x.name}${x.max > 1 ? ` ${roman[lv] ?? lv}` : ""}`, sub: x.text, onClick: () => onChoose(x.id) };
   });
   if (!actions.length) actions.push({ label: "Continue", primary: true, onClick: () => onChoose(null) });
   showPanel(sh, {
@@ -146,7 +145,7 @@ export function perkPanel(sh: Shell, r: Run, onChoose: (id: string | null) => vo
 
 export function relicPanel(sh: Shell, r: Run, onChoose: (id: string | null) => void): void {
   const offers = offeredRelics(r);
-  const actions: Action[] = offers.map((x, i) => ({ label: x.name, sub: x.text, primary: i === 0, onClick: () => onChoose(x.id) }));
+  const actions: Action[] = offers.map((x) => ({ label: x.name, sub: x.text, onClick: () => onChoose(x.id) }));
   if (!actions.length) actions.push({ label: "Continue", primary: true, onClick: () => onChoose(null) });
   showPanel(sh, {
     kicker: r.abyss && r.depth === 25 ? "Into the Abyss" : "Boss defeated",

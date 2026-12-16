@@ -1,16 +1,11 @@
-import { artImg, shortNum } from "../core/canvas";
+import { artImg } from "../core/canvas";
 import { showPanel, h, toast, type Action, type Mode, type Shell } from "../core/ui";
-import { KEEPERS, WEAPONS, CHARMS, ENEMIES, FEATS, MOONS, moonMods, MAX_MOON, lv, weaponById, type KeeperId, type EnemyKind } from "./content";
-import { BONDS, bondPower, relicById } from "./bonds";
+import { KEEPERS, ENEMIES, FEATS, MOONS, moonMods, MAX_MOON, type KeeperId, type EnemyKind } from "./content";
 import { gearIcon, loadNightArt, url as artUrl } from "./art";
 import { NIGHTS, bossWhen, toughText, finalBoss, mileKey, mileList, nightArt, nightDef, nightMode, nightOfMode, nightsOpen } from "./nights";
-import { runScore } from "./score";
 import { BOSSES, PATTERNS, type PatternId } from "./bosses";
-import type { World } from "./world";
 import { syncMeta, type Meta } from "./meta";
 import { SHADOW_MOON } from "./shadow";
-import { skillOf } from "./skill-data";
-import { runSkillCd } from "./skills";
 import { featRewards, palNow, trinketRank, wornLine, wornNow } from "./loadout";
 import { palLine, palPanel } from "./companion-menu";
 import { trinketPanel } from "./trinket-menu";
@@ -19,12 +14,11 @@ import { lastKeeper } from "./last-keeper";
 import { mapLine, stageMapPanel, type PlayStage } from "./stage-map";
 import { nightStars, readyChests } from "./stages";
 import { TRINKET_MAX } from "./trinkets";
-import { STAR_DMG, STAR_GEN } from "./constellations";
 import { EDICTS, WEEKLY_MOON, weekLabel, weeklyDraw, type Edict, type WeeklyDraw } from "./weekly";
 
 /**
  * The panels around a run: choosing a hero and difficulty, the workshop, the
- * bestiary, achievements and the in-run inventory. Each one takes what it
+ * bestiary and achievements. Each one takes what it
  * shows and where Back leads, so none of them reaches into the game's state.
  */
 
@@ -267,31 +261,6 @@ export function featsPanel(sh: Shell, meta: Meta, back: () => void): void {
       ),
       h("ul", { class: "ln-list" }, ...items),
     ],
-    actions: [{ label: "Back", primary: true, onClick: back }],
-  });
-}
-
-/** The build so far: weapons, charms, bonds and relics, from the pause menu. */
-export function buildPanel(sh: Shell, ww: World, back: () => void): void {
-  const sk = ww.sk ? skillOf(ww.keeper) : null;
-  const items = [
-    ...(sk && ww.sk ? [h("li", { class: "ln-done" }, h("b", null, `Skill: ${sk.name} ${ww.sk.lv}`), ` ${sk.text(ww.sk.lv)} Ready every ${Math.round(runSkillCd(ww, sk))}s; press Space or the round button.`)] : []),
-    ...WEAPONS.filter((x) => lv(ww.weapons, x.id)).map((x) =>
-      h("li", null, h("b", null, `${ww.awake.includes(x.id) ? x.awake : x.name} ${lv(ww.weapons, x.id)}`), ` ${x.text} Evolves with ${CHARMS.find((c) => c.id === x.charm)?.name}.${lv(ww.limit, x.id) ? ` Limit +${lv(ww.limit, x.id)}.` : ""}`),
-    ),
-    ...CHARMS.filter((x) => lv(ww.charms, x.id)).map((x) => h("li", null, h("b", null, `${x.name} ${lv(ww.charms, x.id)}`), ` ${x.text}`)),
-    ...BONDS.filter((b) => lv(ww.weapons, b.a) && lv(ww.weapons, b.b)).map((b) => {
-      const p = bondPower(ww.weapons, ww.awake, b.id);
-      if (ww.star === b.id) return h("li", { class: "ln-done" }, h("b", null, `Constellation: ${b.name}`), ` ${weaponById(b.a).awake} and ${weaponById(b.b).awake} fill one weapon slot and deal ${Math.round((STAR_DMG - 1) * 100)}% more DMG. ${b.text}`);
-      const state = p === 2 ? (ww.gen >= STAR_GEN && !ww.star ? "double power, a boss chest can fuse it" : "double power") : p ? "active" : `needs both at level 4`;
-      return h("li", { class: p ? "ln-done" : "" }, h("b", null, `Bond: ${b.name} (${state})`), ` ${b.text}`);
-    }),
-    ...ww.relics.map((id) => h("li", { class: "ln-done" }, h("b", null, `Relic: ${relicById(id).name}`), ` ${relicById(id).text}`)),
-  ];
-  showPanel(sh, {
-    kicker: `Level ${ww.level} · ${shortNum(runScore(ww))} ${ww.mode === "shadow" ? "damage" : "points"}`,
-    title: "Inventory",
-    body: [h("ul", { class: "ln-list" }, ...items)],
     actions: [{ label: "Back", primary: true, onClick: back }],
   });
 }

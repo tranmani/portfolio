@@ -1,0 +1,301 @@
+/* The in-run inventory (inventory.ts): slot tiles like the HUD's, bonds, relics and stats. */
+.ln-inv {
+  display: grid;
+  gap: 0.5rem;
+  text-align: left;
+}
+.ln-inv-head {
+  display: grid;
+  grid-template-columns: 3.6rem minmax(0, 1fr);
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid rgb(255 215 122 / 0.35);
+  border-radius: 12px;
+  background:
+    radial-gradient(
+      ellipse 45% 90% at 12% 60%,
+      color-mix(in srgb, var(--glow) 40%, transparent) 0,
+      transparent 70%
+    ),
+    linear-gradient(#17122e, #0c0a1a);
+}
+.ln-inv .ln-inv-face {
+  width: 3.6rem;
+  height: auto;
+  aspect-ratio: 92 / 128;
+  object-fit: contain;
+  filter: drop-shadow(
+    0 0 10px color-mix(in srgb, var(--glow) 70%, transparent)
+  );
+}
+.ln-inv-who {
+  display: grid;
+  gap: 0.15rem;
+  min-width: 0;
+}
+.ln-inv-who b {
+  font: var(--sk-h-font, 800 1.2rem/1.1 serif);
+  font-size: 1.25rem;
+  color: var(--sk-h, #fff4e0);
+}
+.ln-inv-who span,
+.ln-inv-who small {
+  font-size: 0.8rem;
+  font-weight: 700;
+  opacity: 0.8;
+}
+.ln-inv-hp {
+  width: 100%;
+  height: 0.55rem;
+}
+.ln-inv-skill,
+.ln-inv-detail {
+  display: grid;
+  grid-template-columns: 2.6rem minmax(0, 1fr);
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.45rem 0.6rem;
+  border-radius: 10px;
+  background: rgb(255 200 87 / 0.1);
+  border: 1px solid rgb(255 200 87 / 0.35);
+}
+.ln-inv .ln-inv-skill img,
+.ln-inv .ln-inv-detail img {
+  width: 2.6rem;
+  height: 2.6rem;
+  object-fit: contain;
+}
+.ln-inv-skill p,
+.ln-inv-detail p,
+.ln-inv-bond p {
+  margin: 0.1rem 0 0;
+  font-size: 0.82rem;
+  line-height: 1.35;
+}
+.ln-inv-h {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 0.35rem 0 0;
+  font-size: 0.75rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--sk-soft, var(--soft));
+}
+.ln-inv-h small {
+  font-size: 0.75rem;
+  letter-spacing: 0;
+}
+.ln-inv-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ln-inv-grid li {
+  display: grid;
+  min-width: 0;
+}
+/* A fused constellation pair: one slot two columns wide, framed like the shared frame in the HUD. */
+.ln-inv-grid .ln-inv-fused {
+  grid-column: span 2;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.15rem;
+  /* An outline takes no room from the two tiles, so their names fit as in any other cell. */
+  outline: 1px dashed #fff1b8;
+  outline-offset: 2px;
+  border-radius: 12px;
+}
+.ln-inv-tile {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  align-content: start;
+  gap: 0.2rem;
+  min-width: 0;
+  padding: 0.35rem 0.05rem 0.3rem;
+  border: 1px solid rgb(255 244 224 / 0.14);
+  border-radius: 10px;
+  background: rgb(10 8 26 / 0.7);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  /* Scrolled into view clear of the sticky detail card at the bottom of the panel. */
+  scroll-margin: 0.5rem 0 10rem;
+}
+.ln-inv-tile:hover {
+  border-color: rgb(255 244 224 / 0.4);
+}
+.ln-inv-tile[aria-pressed="true"] {
+  border-color: #ffd36b;
+  box-shadow:
+    0 0 0 1px #ffd36b,
+    0 0 12px -2px rgb(255 211 107 / 0.7);
+}
+.ln-inv-tile:focus-visible {
+  outline: 2px solid #ffd36b;
+  outline-offset: 2px;
+}
+.ln-inv-awake {
+  background: linear-gradient(rgb(255 211 107 / 0.35), rgb(10 8 26 / 0.75));
+  border-color: rgb(255 211 107 / 0.6);
+}
+.ln-inv-star {
+  border-color: #fff1b8;
+  border-style: double;
+  border-width: 3px;
+}
+.ln-inv-relic {
+  background: rgb(196 77 255 / 0.14);
+}
+.ln-inv-pic {
+  position: relative;
+  display: grid;
+  place-items: center;
+  /* Fits a narrow tile: five columns on a 320 px phone leave under 40 px each. */
+  width: 100%;
+  max-width: 2.5rem;
+}
+.ln-inv .ln-inv-pic img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1;
+  max-width: none;
+  object-fit: contain;
+}
+.ln-inv-badge {
+  position: absolute;
+  right: -0.15rem;
+  bottom: -0.2rem;
+  min-width: 1.05rem;
+  padding: 0 0.2rem;
+  border-radius: 999px;
+  background: #1a1430;
+  border: 1px solid rgb(255 244 224 / 0.5);
+  font-size: 0.68rem;
+  font-weight: 900;
+  line-height: 1.05rem;
+  text-align: center;
+  color: #fff4e0;
+}
+.ln-inv-name {
+  max-width: 100%;
+  /* The rem floor keeps names growing with browser zoom and text size on the narrowest phones. */
+  font-size: clamp(0.56rem, 2.9vw, 0.64rem);
+  font-weight: 700;
+  line-height: 1.15;
+  text-align: center;
+  /* Whole words where they fit, so "Sunrise" never splits; a word wider than the tile still breaks. */
+  overflow-wrap: break-word;
+  hyphens: auto;
+}
+.ln-inv-pips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 2px;
+  max-width: 100%;
+}
+.ln-inv-pips i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: rgb(255 244 224 / 0.22);
+}
+.ln-inv-pips i.on {
+  background: #ffd36b;
+}
+.ln-inv-empty {
+  place-items: center;
+  min-height: 4.6rem;
+  border: 1px dashed rgb(255 244 224 / 0.2);
+  border-radius: 10px;
+  font-size: 0.62rem;
+  font-weight: 700;
+  opacity: 0.55;
+}
+.ln-inv-bonds {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ln-inv-bond {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.55rem;
+  padding: 0.4rem 0.55rem;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 0.05);
+  opacity: 0.7;
+}
+.ln-inv-bond.on {
+  opacity: 1;
+  background: rgb(120 200 255 / 0.1);
+}
+.ln-inv-bond.star {
+  background: rgb(255 241 184 / 0.14);
+  box-shadow: inset 0 0 0 1px #fff1b8;
+}
+.ln-inv-pair {
+  display: flex;
+  align-items: center;
+  gap: 0.1rem;
+}
+.ln-inv .ln-inv-pair img {
+  width: 1.75rem;
+  height: 1.75rem;
+  object-fit: contain;
+}
+.ln-inv-pair i {
+  font-style: normal;
+  font-weight: 900;
+  opacity: 0.6;
+}
+.ln-inv-chip {
+  margin-left: 0.4rem;
+  padding: 0 0.35rem;
+  border-radius: 999px;
+  background: rgb(255 244 224 / 0.12);
+  font-size: 0.65rem;
+  font-weight: 800;
+  vertical-align: 0.1em;
+}
+.ln-inv-stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr) auto);
+  gap: 0.2rem 0.6rem;
+  margin: 0;
+  font-size: 0.82rem;
+}
+.ln-inv-stats dt {
+  opacity: 0.75;
+}
+.ln-inv-stats dd {
+  margin: 0;
+  font-weight: 800;
+  text-align: right;
+}
+.ln-inv-detail {
+  position: sticky;
+  bottom: 0;
+  margin: 0.3rem -0.4rem -0.4rem;
+  background: #1d1735;
+  box-shadow: 0 -8px 16px -8px rgb(0 0 0 / 0.6);
+}
+.ln-inv-detail b {
+  font-size: 0.9rem;
+}
+.ln-inv-hint {
+  grid-column: 1 / -1;
+  margin: 0;
+  text-align: center;
+  opacity: 0.75;
+}

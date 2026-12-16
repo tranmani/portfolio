@@ -21,11 +21,10 @@ function starPanel(sh: Shell, w: World, done: () => void): void {
   chime(523, 5, 0.06);
   const more = Math.round((STAR_DMG - 1) * 100);
   const bonds = BONDS.filter((b) => w.starOffer?.includes(b.id));
-  const fuse = bonds.map((b, i): Action => ({
+  const fuse = bonds.map((b): Action => ({
     label: `Fuse ${b.name}`,
     sub: `${weaponById(b.a).awake} and ${weaponById(b.b).awake} become one weapon: a slot opens, and both deal ${more}% more DMG.`,
     icon: awakeIcon(b.a),
-    primary: i === 0,
     onClick: () => {
       takeStar(w, b.id);
       tone(784, 0.5, { type: "triangle", vol: 0.08, to: 1568 });
@@ -57,13 +56,12 @@ function relicPanel(sh: Shell, w: World, done: () => void): void {
     kicker: `Relic ${w.relics.length + 1} of ${RELICS.length}`,
     title: "Boss Relic",
     body: [h("p", { class: "gx-blurb" }, "Pick one. Relics last the whole run.")],
-    actions: w.relicOffer.map((id, i) => {
+    actions: w.relicOffer.map((id) => {
       const r = relicById(id);
       return {
         label: r.name,
         sub: r.text,
         icon: relicIcon(id),
-        primary: i === 0,
         onClick: () => {
           takeRelic(w, id);
           tone(988, 0.14, { type: "triangle", vol: 0.08 });
