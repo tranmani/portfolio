@@ -96,7 +96,7 @@ export function stageMapPanel(sh: Shell, meta: Meta, play: PlayStage, back: () =
     kicker: "Survival",
     title: "Stage map",
     body: [
-      h("p", { class: "gx-blurb" }, "Every Night at every difficulty is a stage. Its stars are its three lanterns. The first win of a stage readies its chest: gold, and shards from difficulty 3 up. Shards are kept for starred trinkets."),
+      h("p", { class: "gx-blurb" }, "Every Night at every difficulty is a stage. Its stars are its three lanterns. The first win of a stage readies its chest: gold, and shards from difficulty 3 up. Shards buy trinket ranks 4 and 5."),
       h("p", { class: "ln-stage-sum" }, `Stars ${t.stars}/${STAGE_COUNT * 3} · Chests ${t.opened}/${STAGE_COUNT} · Shards ${meta.depth.shards}`),
       ...nights,
     ],
@@ -135,7 +135,7 @@ function chestPanel(sh: Shell, meta: Meta, night: number, moon: number, loot: Lo
     body: [
       h("img", { class: "ln-chest-pop", src: url("chest"), alt: "", width: "96", height: "96" }),
       h("p", { class: "ln-loot", role: "status" }, `+${loot.gold} gold${loot.shards ? ` · +${loot.shards} shards` : ""}`),
-      h("p", { class: "gx-blurb" }, `You have ${meta.embers} gold and ${meta.depth.shards} shards.${loot.shards ? " Shards are kept for starred trinkets." : moon < SHARD_MOON && count === 1 ? " Chests from difficulty 3 up hold shards too." : ""}`),
+      h("p", { class: "gx-blurb" }, `You have ${meta.embers} gold and ${meta.depth.shards} shards.${loot.shards ? " Shards buy trinket ranks 4 and 5." : moon < SHARD_MOON && count === 1 ? " Chests from difficulty 3 up hold shards too." : ""}`),
     ],
     actions: [{ label: "Stage map", primary: true, onClick: map }],
   });

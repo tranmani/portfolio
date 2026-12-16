@@ -1,4 +1,4 @@
-import type { Levels } from "./content";
+import type { Levels, Stats } from "./content";
 
 /**
  * Trinkets (phase 7): small keepsakes worn into a run, up to three at once.
@@ -8,6 +8,10 @@ import type { Levels } from "./content";
  *
  * A run carries its worn trinkets in its Levels map as "t:<id>" = rank
  * (loadout.ts), so a saved run keeps the trinkets it began with.
+ *
+ * Ranks 4 and 5 are starred (gap plan L3): they cost shards as well as gold,
+ * keep the rank 3 number, and add a second, small part to the rule (STARS).
+ * A run below rank 4 plays exactly as it did before stars existed.
  */
 
 export type TrinketId = "thimble" | "lodestone" | "bead" | "purse" | "ink" | "locket" | "bell" | "chart" | "stub" | "hook" | "sunpin" | "map";
@@ -23,7 +27,10 @@ export interface Trinket {
   unlock: Unlock;
 }
 
+/** The top gold rank. */
 export const TRINKET_MAX = 3;
+/** The top rank once both stars are bought. */
+export const TRINKET_TOP = 5;
 /** Trinkets worn at once, once every slot is open. */
 export const SLOTS_MAX = 3;
 
@@ -89,7 +96,62 @@ export const trinketKey = (id: TrinketId) => `t:${id}`;
 /** A worn trinket's rank in a run (0 when not worn). */
 export function tl(l: Levels, id: TrinketId): number {
   const v = l[trinketKey(id)];
-  return typeof v === "number" && v > 0 ? Math.min(TRINKET_MAX, Math.floor(v)) : 0;
+  return typeof v === "number" && v > 0 ? Math.min(TRINKET_TOP, Math.floor(v)) : 0;
+}
+
+/**
+ * The second part a starred rank adds: its number at rank 4 and at rank 5,
+ * and how it changes the run. Each is about one workshop rank, so stars stay
+ * small next to the trinket's own rule. Most are a stat (trinketStats); the
+ * Ember Purse's is rerolls (starRerolls).
+ */
+export interface Star {
+  v: readonly [number, number];
+  text: (v: number) => string;
+  stat?: (s: Stats, v: number) => void;
+}
+
+export const STARS: Record<TrinketId, Star> = {
+  thimble: { v: [0.03, 0.06], text: (v) => `+${pct(v)} Might.`, stat: (s, v) => void (s.might += v) },
+  bead: { v: [10, 20], text: (v) => `+${v} Max HP.`, stat: (s, v) => void (s.maxHp += v) },
+  map: { v: [0.04, 0.08], text: (v) => `+${pct(v)} Luck.`, stat: (s, v) => void (s.luck += v) },
+  stub: { v: [0.2, 0.4], text: (v) => `+${v} HP/s Regen.`, stat: (s, v) => void (s.regen += v) },
+  lodestone: { v: [0.1, 0.2], text: (v) => `+${pct(v)} Magnet.`, stat: (s, v) => void (s.magnet += v) },
+  bell: { v: [0.02, 0.04], text: (v) => `+${pct(v)} Crit Chance.`, stat: (s, v) => void (s.crit += v) },
+  purse: { v: [1, 2], text: (v) => `+${v} ${v === 1 ? "Reroll" : "Rerolls"} per run.` },
+  ink: { v: [0.05, 0.1], text: (v) => `+${pct(v)} Duration.`, stat: (s, v) => void (s.dur += v) },
+  locket: { v: [1, 2], text: (v) => `+${v} Armor.`, stat: (s, v) => void (s.armor += v) },
+  chart: { v: [0.03, 0.06], text: (v) => `+${pct(v)} Area.`, stat: (s, v) => void (s.area += v) },
+  hook: { v: [0.1, 0.2], text: (v) => `+${pct(v)} Crit DMG.`, stat: (s, v) => void (s.critDmg += v) },
+  sunpin: { v: [0.03, 0.06], text: (v) => `Weapons fire ${pct(v)} faster.`, stat: (s, v) => void (s.haste *= 1 - v) },
+};
+
+/** A starred trinket's second number in a run (0 below rank 4). */
+export function sv(l: Levels, id: TrinketId): number {
+  const r = tl(l, id);
+  return r > TRINKET_MAX ? STARS[id].v[r - TRINKET_MAX - 1] : 0;
+}
+
+/** Adds the stats of every starred trinket a run wears. */
+export function trinketStats(l: Levels, s: Stats): void {
+  for (const t of TRINKETS) {
+    const v = sv(l, t.id);
+    if (v) STARS[t.id].stat?.(s, v);
+  }
+}
+
+/** Rerolls a starred Ember Purse adds. */
+export const starRerolls = (l: Levels) => sv(l, "purse");
+
+/** The second part a starred rank (4 or 5) adds, as text. */
+export function starText(id: TrinketId, r: number): string {
+  const star = STARS[id];
+  return star.text(star.v[Math.max(TRINKET_MAX + 1, Math.min(TRINKET_TOP, r)) - TRINKET_MAX - 1]);
+}
+
+/** A trinket's whole rule at a rank: its own part, and from rank 4 its starred part. */
+export function trinketText(t: Trinket, r: number): string {
+  return r <= TRINKET_MAX ? t.text(r) : `${t.text(r)} Starred: ${starText(t.id, r)}`;
 }
 
 /** A trinket's number at the rank worn in a run. */

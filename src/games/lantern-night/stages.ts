@@ -128,3 +128,22 @@ export function chestFact(meta: Progress, ww: World): [string, string] | null {
 
 /** Nights a player can open on the map: the same as the Night list. */
 export const mapNights = (meta: Pick<Meta, "miles" | "night1">): number => nightsOpen(meta.miles, meta.night1);
+
+/** Bosses a run pays shards for: the three before dawn and the first two of overtime. */
+export const SHARD_BOSSES = 5;
+
+/** Shards one Survival boss pays at a difficulty: 1 from difficulty 3, 2 from 6, 3 from 9. */
+export const bossShard = (moon: number): number => Math.floor(Math.max(0, moon) / SHARD_MOON);
+
+/**
+ * Pays a finished Survival run's boss shards into the profile and returns the
+ * run's end line, or null when it pays none. Races, Endless and Long Shadow pay none.
+ */
+export function payBossShards(meta: Pick<Meta, "depth">, ww: World): [string, string] | null {
+  const each = ww.mode === "dusk" ? bossShard(ww.moon) : 0;
+  const felled = Math.min(SHARD_BOSSES, ww.bosses);
+  if (!each || !felled) return null;
+  const n = each * felled;
+  meta.depth.shards += n;
+  return ["Shards", `+${n} from ${felled} ${felled === 1 ? "boss" : "bosses"} (${meta.depth.shards} held). They buy starred trinket ranks.`];
+}

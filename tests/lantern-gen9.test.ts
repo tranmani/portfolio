@@ -50,6 +50,11 @@ describe("Lantern Night rules generation 9", () => {
     expect(of("dusk", 1, 10)).toBe("save-g10:lantern-night");
     expect(of("dusk", 5, 10)).toBe("save-g10-late:lantern-night");
     expect(of("endless", 1, 10)).toBe("save-g10:lantern-night");
+    // Generation 11 runs can carry starred trinkets, so generation 10 pages must not see them either.
+    expect(of("dusk", 1, 11)).toBe("save-g11:lantern-night");
+    expect(of("dusk", 4, 11)).toBe("save-g11-late:lantern-night");
+    expect(of("endless", 1, 11)).toBe("save-g11:lantern-night");
+    expect(all).toContain("save-g10:lantern-night");
     expect(of("shadow", 1, 9)).toBe("save:lantern-night");
   });
 

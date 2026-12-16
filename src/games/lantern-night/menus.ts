@@ -18,6 +18,7 @@ import { progressOf } from "./mastery";
 import { frameRef } from "./mastery-menu";
 import { mapLine, stageMapPanel, type PlayStage } from "./stage-map";
 import { nightStars, readyChests } from "./stages";
+import { TRINKET_MAX } from "./trinkets";
 import { STAR_DMG, STAR_GEN } from "./constellations";
 import { EDICTS, WEEKLY_MOON, weekLabel, weeklyDraw, type Edict, type WeeklyDraw } from "./weekly";
 
@@ -109,7 +110,7 @@ export function keeperPanel(sh: Shell, meta: Meta, m: Mode, begin: Begin, back: 
   // Trinkets and the companion can be changed on the way into a run; the Daily and the Weekly leave them at home.
   if (!race(m)) {
     const here = () => keeperPanel(sh, meta, m, begin, back, edicts, moon);
-    actions.push({ label: "Trinkets", sub: wornLine(meta), icon: gearIcon("t-thimble"), onClick: () => trinketPanel(sh, meta, here, undefined, m.id === "shadow") });
+    actions.push({ label: "Trinkets", sub: wornLine(meta, m.id === "shadow" ? TRINKET_MAX : undefined), icon: gearIcon("t-thimble"), onClick: () => trinketPanel(sh, meta, here, undefined, m.id === "shadow") });
     actions.push({ label: "Companion", sub: palLine(meta), icon: gearIcon(`p-${palNow(meta) ?? "gleaner"}`), onClick: () => palPanel(sh, meta, here, undefined, m.id === "shadow") });
   }
   actions.push({ label: "Back", onClick: back });

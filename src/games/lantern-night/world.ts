@@ -10,7 +10,7 @@ import { newSkill, skillStats, type SkillId, type SkillState } from "./skill-dat
 import type { Formation } from "./formations";
 import type { PalState } from "./companions";
 import { forkBanish, forkPicks, forkRerolls } from "./workshop";
-import { INK, SUNPIN, THIMBLE, tv } from "./trinkets";
+import { INK, SUNPIN, THIMBLE, starRerolls, tv } from "./trinkets";
 
 /**
  * The night's data: the keeper, the shadows, every weapon and pickup. A World
@@ -437,7 +437,7 @@ export function newWorld(mode: RunMode, keeper: KeeperId, moon: number, seed: nu
     level: (mode === "endless" ? 4 : 1) + head,
     xp: 0,
     pending: (mode === "endless" ? 3 : 0) + head,
-    rerolls: 3 + lv(shop, "candles") + forkRerolls(shop),
+    rerolls: 3 + lv(shop, "candles") + forkRerolls(shop) + starRerolls(shop),
     shop: { ...shop },
     x: 0,
     y: 0,

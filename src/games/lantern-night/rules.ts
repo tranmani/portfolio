@@ -37,11 +37,12 @@ const GEN9_WEEK = "2027-W01";
  * The newest rules generation this page knows: what Survival, Endless and Long
  * Shadow play by. Generation 10 brings keeper mastery stats to Survival and
  * Endless; a page from before them would resume such a run without the stat,
- * so it refuses a save from a generation it does not know. The races and Long
- * Shadow stay on 9, since they leave the mastery stat at home.
+ * so it refuses a save from a generation it does not know. Generation 11 brings
+ * starred trinkets (ranks 4 and 5) the same way. The races and Long Shadow stay
+ * on 9, since they leave the mastery stat and stars at home.
  */
-export const RULES_NOW = 10;
-/** Long Shadow's rules: generation 10 changed nothing in it, so pages on 9 still share its runs. */
+export const RULES_NOW = 11;
+/** Long Shadow's rules: generations 10 and 11 changed nothing in it, so pages on 9 still share its runs. */
 const SHADOW_GEN = 9;
 
 /** The rules a new run plays by: the Daily by its date, so one day's board never mixes two rule sets. */

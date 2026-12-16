@@ -32,7 +32,8 @@ import { SHADOW_BOSS, SHADOW_EVERY, SHADOW_PICKS, newShadow } from "./shadow";
 import { goldParts, runScore, scoreGold } from "./score";
 import { gainMastery, runXp } from "./mastery";
 import { heroesLine, heroesPanel, masteryFact } from "./mastery-menu";
-import { chestFact } from "./stages";
+import { chestFact, payBossShards } from "./stages";
+import { TRINKET_MAX } from "./trinkets";
 import { endFacts } from "./end-facts";
 import { runFacts, settle } from "./tasks";
 import { featToast, loadout } from "./loadout";
@@ -146,8 +147,8 @@ function begin(m: Mode, keeper: KeeperId, moon: number): void {
   const run: RunMode = nightOfMode(m.id) ? "dusk" : (m.id as RunMode);
   const skill = race ? 1 : skillLevel(meta.dawns[keeper] ?? 0);
   // Workshop ranks, fork paths and worn trinkets travel as one table (loadout.ts).
-  // Long Shadow is ranked, so it leaves the mastery stat home (its gear still comes).
-  const gear = loadout(meta, run === "shadow" ? undefined : keeper);
+  // Long Shadow is ranked, so it leaves the mastery stat home and plays starred trinkets at rank 3.
+  const gear = run === "shadow" ? loadout(meta, undefined, TRINKET_MAX) : loadout(meta, keeper);
   w = run === "shadow" ? newShadow(keeper, seed, gear, gen, skill) : newWorld(run, keeper, moon, seed, race ? {} : gear, gen, skill, night);
   if (week) applyEdicts(w, week.edicts);
   if (night > 1) void loadNightArt(nightArt(night));
@@ -658,9 +659,16 @@ function finish(): void {
   // The hero's mastery XP comes from the score's gold, coins and the Ledger left out (mastery.ts).
   const mastery = gainMastery(meta.mxp, ww.keeper, runXp(scoreGold(ww), played));
   meta.embers += mastery.gold;
+  const held = meta.depth.shards;
+  let shards = payBossShards(meta, ww);
   const lit = lightLanterns(meta, ww);
   checkFeats(true);
-  storeMeta(meta);
+  // If the shards' own record cannot be stored, the run's gold, tasks and XP still are, and the results say so.
+  if (!storeMeta(meta) && shards) {
+    shards = ["Shards", `${meta.depth.shards - held} earned but not saved: your browser storage is full. Free some space so the next run's shards are kept.`];
+    meta.depth.shards = held;
+    storeMeta(meta);
+  }
   const keeper = KEEPERS.find((k) => k.id === ww.keeper)!;
   const t = Math.floor(played);
   const clock = `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
@@ -669,7 +677,7 @@ function finish(): void {
   const list = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}` : parts.join("");
   const gold: [string, string] = ["Gold earned", `${embers + tasks.gold + mastery.gold}${list ? `, of which ${list}` : ""} (total ${meta.embers})`];
   const done: [string, string][] = tasks.done.length ? [["Tasks done", tasks.done.map((d) => `${d.text} (+${d.gold})`).join(", ")]] : [];
-  const extra = [masteryFact(mastery), chestFact(meta, ww)].filter((f): f is [string, string] => !!f);
+  const extra = [masteryFact(mastery), shards, chestFact(meta, ww)].filter((f): f is [string, string] => !!f);
   endRun(sh, {
     mode,
     modes: BOARD_MODES,

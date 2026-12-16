@@ -4,7 +4,7 @@ import type { Meta } from "./meta";
 import { MILE_WIN, NIGHTS } from "./nights";
 import { FORKS, pathKey } from "./workshop";
 import { PALS, palById, palKey, type Pal, type PalId } from "./pals";
-import { SLOTS_MAX, TRINKETS, TRINKET_MAX, trinketById, trinketKey, type Trinket, type TrinketId } from "./trinkets";
+import { SLOTS_MAX, TRINKETS, TRINKET_MAX, TRINKET_TOP, trinketById, trinketKey, type Trinket, type TrinketId } from "./trinkets";
 
 /**
  * What a player carries into a run from between runs: the workshop ranks, the
@@ -43,7 +43,46 @@ export function unlockText(t: Trinket, featName: (id: string) => string): string
 export function trinketRank(meta: Meta, id: TrinketId): number {
   const t = trinketById(id);
   if (!t || !isUnlocked(meta, t)) return 0;
-  return Math.max(1, Math.min(TRINKET_MAX, Math.floor(meta.trk[id] ?? 1)));
+  const gold = Math.max(1, Math.min(TRINKET_MAX, Math.floor(meta.trk[id] ?? 1)));
+  // Stars count only on top of the last gold rank.
+  return gold < TRINKET_MAX ? gold : gold + Math.min(TRINKET_TOP - TRINKET_MAX, meta.depth.stars[id] ?? 0);
+}
+
+/** Shards and gold for the star that lifts a trinket from rank `rank` (3 or 4) to the next. */
+export function starCost(rank: number): { shards: number; gold: number } {
+  const star = rank - TRINKET_MAX + 1;
+  return { shards: 30 * star, gold: 600 * star };
+}
+
+/** True when a won trinket can take its next star with what the player holds now. */
+export function starReady(meta: Meta, id: TrinketId): boolean {
+  const r = trinketRank(meta, id);
+  if (r < TRINKET_MAX || r >= TRINKET_TOP) return false;
+  const c = starCost(r);
+  return meta.depth.shards >= c.shards && meta.embers >= c.gold;
+}
+
+/**
+ * Buys a trinket's next star in memory and returns its cost, or null when it
+ * is not due or not affordable. The caller saves, and calls undoStar if the save fails.
+ */
+export function buyStar(meta: Meta, id: TrinketId): { shards: number; gold: number } | null {
+  if (!starReady(meta, id)) return null;
+  const r = trinketRank(meta, id);
+  const c = starCost(r);
+  meta.depth.shards -= c.shards;
+  meta.embers -= c.gold;
+  meta.depth.stars[id] = r - TRINKET_MAX + 1;
+  return c;
+}
+
+/** Takes back a star whose save failed, so memory matches what is stored. */
+export function undoStar(meta: Meta, id: TrinketId, c: { shards: number; gold: number }): void {
+  meta.depth.shards += c.shards;
+  meta.embers += c.gold;
+  const left = (meta.depth.stars[id] ?? 1) - 1;
+  if (left > 0) meta.depth.stars[id] = left;
+  else delete meta.depth.stars[id];
 }
 
 /** Slots open: one at the start, a second after the first dawn, a third after winning Night 2. */
@@ -57,12 +96,12 @@ export function wornNow(meta: Meta): TrinketId[] {
 }
 
 /** The Levels map a non-Daily run starts with; a keeper's mastery tier comes along when the keeper is named. */
-export function loadout(meta: Meta, keeper?: KeeperId): Levels {
+export function loadout(meta: Meta, keeper?: KeeperId, cap = TRINKET_TOP): Levels {
   const l: Levels = { ...meta.shop };
   const tier = keeper ? tierOf(progressOf(meta.mxp[keeper] ?? 0).level) : 0;
   if (tier) l[MASTERY_KEY] = tier;
   for (const f of FORKS) if (meta.forks[f.id] === "b") l[pathKey(f.id)] = 1;
-  for (const id of wornNow(meta)) l[trinketKey(id)] = trinketRank(meta, id);
+  for (const id of wornNow(meta)) l[trinketKey(id)] = Math.min(cap, trinketRank(meta, id));
   const pal = palNow(meta);
   if (pal) l[palKey(pal)] = 1;
   return l;
@@ -81,12 +120,17 @@ export function newPals(meta: Meta): PalId[] {
   return PALS.filter((p) => palUnlocked(meta, p) && !meta.seenP.includes(p.id)).map((p) => p.id);
 }
 
-/** One line naming the worn trinkets and their ranks, for the hero list. */
-export function wornLine(meta: Meta): string {
+/** One line naming the worn trinkets and their ranks, for the hero list; `cap` is the top rank the run plays. */
+export function wornLine(meta: Meta, cap = TRINKET_TOP): string {
   const worn = wornNow(meta);
   const open = slotsOpen(meta);
   if (!worn.length) return `None worn, ${open} ${open === 1 ? "slot" : "slots"} open.`;
-  const names = worn.map((id) => `${trinketById(id)!.name} ${trinketRank(meta, id)}/${TRINKET_MAX}`).join(", ");
+  const names = worn
+    .map((id) => {
+      const r = trinketRank(meta, id);
+      return `${trinketById(id)!.name} ${r}/${TRINKET_TOP}${r > cap ? ` (plays at ${cap})` : ""}`;
+    })
+    .join(", ");
   return `${names}${worn.length < open ? `, ${open - worn.length} ${open - worn.length === 1 ? "slot" : "slots"} free` : ""}.`;
 }
 

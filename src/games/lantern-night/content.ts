@@ -3,6 +3,7 @@ import { BONDS, LIMIT_MAX, limitCd, limitDmg } from "./bonds";
 import { moonMods } from "./enemies";
 import { forkStats } from "./workshop";
 import { masteryStats } from "./mastery";
+import { trinketStats } from "./trinkets";
 
 export * from "./enemies";
 
@@ -320,6 +321,8 @@ export function stats(keeper: KeeperId, charms: Levels, shop: Levels = {}, relic
   // The forked workshop rows (workshop.ts).
   forkStats(shop, s);
   masteryStats(keeper, shop, s);
+  // Starred trinkets' second parts (trinkets.ts); nothing below rank 4.
+  trinketStats(shop, s);
   if (keeper === "wren") s.area += 0.2;
   if (keeper === "oren") {
     s.dur += 0.2;

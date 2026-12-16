@@ -94,7 +94,7 @@ describe("Lantern Night stage map", () => {
   it("keeps shards and chests beside the profile, and keeps fields from newer pages", () => {
     save("lantern-night:depth", { shards: 4, chests: ["1:0"], later: { x: 1 } });
     const meta = loadMeta();
-    expect(meta.depth).toEqual({ shards: 4, chests: ["1:0"], old: [] });
+    expect(meta.depth).toEqual({ shards: 4, stars: {}, chests: ["1:0"], old: [] });
     // An empty migration answer is not a change on its own.
     expect(storeMeta(meta)).toBe(true);
     expect(load<Record<string, unknown>>("lantern-night:depth", {}).old).toBeUndefined();
@@ -102,7 +102,7 @@ describe("Lantern Night stage map", () => {
     openChest(meta, 1, 1);
     storeMeta(meta);
     expect(load<Record<string, unknown>>("lantern-night:meta", {}).depth).toBeUndefined();
-    expect(load<Record<string, unknown>>("lantern-night:depth", {})).toEqual({ shards: 4, chests: ["1:0", "1:1"], old: [], later: { x: 1 } });
+    expect(load<Record<string, unknown>>("lantern-night:depth", {})).toEqual({ shards: 4, stars: {}, chests: ["1:0", "1:1"], old: [], later: { x: 1 } });
     // Stored once something else in the record changed: harmless, the same list a reload works out.
     expect(syncMeta(meta)).toBe(false);
     // A page from before the map rewrites the profile; the chests stay.
@@ -129,8 +129,8 @@ describe("Lantern Night stage map", () => {
   });
 
   it("drops malformed stored values", () => {
-    expect(cleanDepth({ shards: -3, chests: ["1:0", "x", 4, "1:0"], old: ["1:2", "no"] })).toEqual({ shards: 0, chests: ["1:0"], old: ["1:2"] });
-    expect(cleanDepth("junk")).toEqual({ shards: 0, chests: [], old: null });
-    expect(cleanDepth({ shards: 7.8 })).toEqual({ shards: 7, chests: [], old: null });
+    expect(cleanDepth({ shards: -3, stars: { bead: 2, map: 3, nope: 1, ink: 1.5, hook: 1 }, chests: ["1:0", "x", 4, "1:0"], old: ["1:2", "no"] })).toEqual({ shards: 0, stars: { bead: 2, nope: 1, hook: 1 }, chests: ["1:0"], old: ["1:2"] });
+    expect(cleanDepth("junk")).toEqual({ shards: 0, stars: {}, chests: [], old: null });
+    expect(cleanDepth({ shards: 7.8 })).toEqual({ shards: 7, stars: {}, chests: [], old: null });
   });
 });
