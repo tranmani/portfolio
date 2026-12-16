@@ -45,7 +45,7 @@ export function gameFacts(game: GameInfo): Fact[] {
   return [
     { term: "Genre", detail: game.genre },
     { term: "Run length", detail: game.session },
-    { term: "Price", detail: "Free. No ads, no account, no in-app purchases." },
+    { term: "Price", detail: "Free. No account, no in-app purchases." },
     { term: "Plays on", detail: `Phone, tablet and desktop, in Safari, Chrome, Firefox or Edge. Nothing to install.${game.needs ? ` ${game.needs}` : ""}` },
     { term: "Modes", detail: game.modes.map((m) => m.label).join(", ") },
     { term: "Saves", detail: `Automatic, in this browser on this device, unless the browser blocks site storage. ${game.saves}` },
@@ -63,7 +63,7 @@ export function gameFaq(game: GameInfo, online: boolean): Faq[] {
   const faq: Faq[] = [
     {
       q: `Is ${t} free?`,
-      a: `Yes. ${t} is free to play in your browser, with no ads, no account and no in-app purchases. ${game.free.join(". ")}.`,
+      a: `Yes. ${t} is free to play in your browser, with no account and no in-app purchases. ${game.free.join(". ")}.`,
     },
     {
       q: `Can I play ${t} on my phone?`,
@@ -100,7 +100,7 @@ function leaderboardAnswer(game: GameInfo, online: boolean): string {
 export const libraryFaq = (online: boolean): Faq[] => [
   {
     q: "Are these games really free?",
-    a: "Yes. Every game is free to play in the browser, with no ads, no account and no in-app purchases. The things mobile games usually sell, such as revives, rerolls, undo, characters and skins, are earned by playing.",
+    a: "Yes. Every game is free to play in the browser, with no account and no in-app purchases. The things mobile games usually sell, such as revives, rerolls, undo, characters and skins, are earned by playing.",
   },
   {
     q: "Do they work on iPhone and Android?",
@@ -172,7 +172,7 @@ export function gameGraph(game: GameInfo, home: string, online: boolean) {
         offers: { "@type": "Offer", price: "0", priceCurrency: "EUR", availability: "https://schema.org/InStock", url },
         author: { "@id": `${home}#person` },
         publisher: { "@id": `${home}#person` },
-        keywords: [game.genre, "free game", "browser game", "mobile game", "no ads", ...game.modes.map((m) => m.label)].join(", "),
+        keywords: [game.genre, "free game", "browser game", "mobile game", ...game.modes.map((m) => m.label)].join(", "),
       },
       { "@context": "https://schema.org", ...faqNode(gameFaq(game, online), `${url}#faq`) },
     ],

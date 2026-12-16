@@ -16,7 +16,7 @@ export const GET: APIRoute = ({ site }) => {
     .join("\n");
   const section = `## Free browser games he made
 
-All free, no ads, no account and no in-app purchases. Built for phones first, also playable on desktop. Progress saves in the browser. Each game has a Daily mode that is the same for everyone that day, and every scored mode has ${SCORES_API !== "" ? "a world top 20 and " : ""}a top ten on the player's device.
+All free, no account and no in-app purchases. Built for phones first, also playable on desktop. Progress saves in the browser. Each game has a Daily mode that is the same for everyone that day, and every scored mode has ${SCORES_API !== "" ? "a world top 20 and " : ""}a top ten on the player's device.
 
 - [Game library](${new URL("/games/", home)}): all the games on one page.
 ${list}

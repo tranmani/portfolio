@@ -914,7 +914,7 @@ export function worldBox(sh: Shell, o: Pick<EndOpts, "mode" | "modes" | "score" 
 
 async function shareScore(sh: Shell, score: number, mode: string): Promise<void> {
   const url = `${location.origin}${location.pathname}`;
-  const text = `I scored ${Math.floor(score).toLocaleString("en")} in ${sh.title} (${mode}). Free to play, no ads:`;
+  const text = `I scored ${Math.floor(score).toLocaleString("en")} in ${sh.title} (${mode}). Free to play:`;
   try {
     if (navigator.share) {
       await navigator.share({ title: sh.title, text, url });
@@ -970,7 +970,7 @@ export function menu(sh: Shell, o: MenuOpts): void {
       onClick: () => boardsPanel(sh, rankedOf(sh.game, o.modes), again),
     });
   }
-  showPanel(sh, { hero: sh.cover, kicker: "Free, no ads, nothing to buy", title: sh.title, body: [h("p", { class: "gx-blurb" }, o.blurb)], actions: [...actions, ...(o.extra ?? [])] });
+  showPanel(sh, { hero: sh.cover, kicker: "Free, nothing to buy", title: sh.title, body: [h("p", { class: "gx-blurb" }, o.blurb)], actions: [...actions, ...(o.extra ?? [])] });
 }
 
 function savedChoice(sh: Shell, o: MenuOpts, m: Mode, summary: string): void {

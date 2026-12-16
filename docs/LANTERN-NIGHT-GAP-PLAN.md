@@ -6,7 +6,7 @@ Written 2026-12-15. This is a plan only. No code from it has been written yet.
 
 - **Goal:** list what Survivor.io (Habby, 2022 to now) has that Lantern Night lacks. For each gap, decide whether to adopt it, adapt it, or skip it. Then give a build order.
 - **Originality rule:** Lantern Night stays its own game. Borrow genre mechanics only: boss arenas, chest roulettes, chapters and so on. Never copy Survivor.io's names, characters, weapons, art, maps or text. Every new item keeps the lantern-and-night theme.
-- **Platform limits:** Lantern Night is a free browser game on a static Astro site. It has no accounts, no ads, no energy and no purchases, and that stays true. Anything that needs a game server, real money or forced daily logins is out of scope.
+- **Platform limits:** Lantern Night is a free browser game on a static Astro site. It has no accounts, no energy and no purchases. Anything that needs a game server, real money or forced daily logins is out of scope.
 - **How sure the Survivor.io facts are:** most of them come from fan guides, the fan wiki and store pages (listed in section 7). Many guides date from 2022 to 2023, and the game changes often. Facts marked *(genre knowledge)* come from general familiarity with the game, not from a source. Check them in the game before you copy any exact number.
 
 ## 1. Lantern Night today (from the code)
@@ -55,7 +55,7 @@ Written 2026-12-15. This is a plan only. No code from it has been written yet.
 Verdicts:
 - **Adopt:** worth doing as it is.
 - **Adapt:** worth doing, changed to fit this game.
-- **Skip:** wrong for a free, ad-free browser game.
+- **Skip:** wrong for a free browser game.
 
 Priorities: P1 adds the most to feel and play, P3 adds the least.
 
@@ -96,7 +96,7 @@ Priorities: P1 adds the most to feel and play, P3 adds the least.
 | P4 | Talent tree | About 200 nodes | 8 workshop upgrades, 31 ranks in total | **Adapt:** add 6 to 8 workshop rows, each a choice of two at rank 3 (a small fork), so the gold sink lasts longer. | P3 |
 | P5 | Missions | Daily and weekly missions with point chests | 16 one-time achievements | **Adapt:** 3 daily tasks plus 1 weekly task, stored only on this device, that pay gold. Missing a day costs nothing and nothing nags you. | P3 |
 | P6 | Collectibles, tech parts | Set bonuses, skill-specific parts | Codex only | **Skip:** they would add system weight on top of trinkets for little play value. A codex completion bonus (for example +1 reroll) is enough. | P3 |
-| P7 | Energy, patrol, pass, gacha, ads, piggy bank | The main way Survivor.io makes money | None, and promised none on the page | **Skip:** they break the "No energy, no timers, no ads" promise in `catalog.ts`. | n/a |
+| P7 | Energy, patrol, pass, gacha, ads, piggy bank | The main way Survivor.io makes money | None, and promised none on the page | **Skip:** they break the "No energy, no timers" promise in `catalog.ts`. | n/a |
 
 ### 3d. Feel and presentation
 
@@ -109,7 +109,7 @@ Priorities: P1 adds the most to feel and play, P3 adds the least.
 
 ## 4. What not to borrow, and why
 
-- Energy, idle patrol, gacha gear, a paid pass and ad revives. The game page promises "No energy, no timers, no ads", and the portfolio relies on that promise.
+- Energy, idle patrol, gacha gear, a paid pass and ad revives. The game page promises "No energy, no timers", and the portfolio relies on that promise.
 - A "power wall" where gear decides success. The workshop, trinkets and companions must stay small enough that skill and the build matter more. Target: a maxed meta adds no more than about +40% effective power.
 - Hundreds of chapters. Six hand-made Nights beat sixty reskins.
 - Real-time PvP and clans: no server, no accounts.
@@ -352,7 +352,7 @@ Measured on the code on 2026-12-16:
 - After that the only long goal left is the moon ladder: 6 Nights by 10 moons, 60 steps. It shows only as a difficulty number in a picker. Nothing marks the ladder as progress, and climbing it pays nothing new.
 - The things that bring a player back today are 3 daily tasks, 1 weekly task, the Daily, the Weekly and the boards. All of them pay plain gold, which stops mattering once the sinks are full.
 
-Survivor.io keeps players for months with five things: a long gear grind (rarities, merging), hero levels and awakening, a chapter map where each step is a visible reward, daily sign-in gifts, and seasons with a reward track. The paid parts (energy, gacha, paid pass) stay out, as section 4 says. The shapes can come in, as long as the page promise holds: no energy, no timers that block play, no ads, and missing a day never costs anything.
+Survivor.io keeps players for months with five things: a long gear grind (rarities, merging), hero levels and awakening, a chapter map where each step is a visible reward, daily sign-in gifts, and seasons with a reward track. The paid parts (energy, gacha, paid pass) stay out, as section 4 says. The shapes can come in, as long as the page promise holds: no energy, no timers that block play, and missing a day never costs anything.
 
 ### 8b. Rules for every layer
 

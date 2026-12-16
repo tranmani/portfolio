@@ -16,7 +16,7 @@ import "../../styles/games.css";
 const count = numberWord(games.length);
 const Count = count.charAt(0).toUpperCase() + count.slice(1);
 const title = `Free games to play in your browser | ${site.name}`;
-const description = `${Count} free games for your phone or desktop: survival, roguelikes, merge and block puzzles, a brick breaker and a 3D shooter. No ads, no account.`;
+const description = `${Count} free games for your phone or desktop: survival, roguelikes, merge and block puzzles, a brick breaker and a 3D shooter. No account needed.`;
 const online = SCORES_API !== "";
 const graph = libraryGraph(games, Astro.site!.toString(), title, description, online);
 const faq = libraryFaq(online);
@@ -29,7 +29,7 @@ const share = { src: versioned(OG_LIBRARY), alt: `${Count} free browser games by
       <p class="gl-kicker">The game library</p>
       <h1>Free games to play on the train</h1>
       <p class="gl-intro">
-        {Count} games I made for phones first, and they play just as well with a keyboard. They cost nothing, show no ads
+        {Count} games I made for phones first, and they play just as well with a keyboard. They cost nothing
         and need no account: everything other games make you pay for, from revives to skins to undo, is part of the game.
         Each one has a Daily mode, the same for everyone that day, and {online ? "world leaderboards" : "a leaderboard on your device"}.
       </p>

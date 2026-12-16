@@ -45,7 +45,7 @@ export const games: readonly GameInfo[] = [
     session: "5 to 15 minutes",
     description:
       "Lantern Night is a free arena survival game for phone and desktop. Move, and your weapons auto-attack; pick an upgrade every level and survive fifteen minutes against the horde.",
-    meta: "Free arena survival game in your browser. Auto-attack weapons, evolve upgrades, beat the bosses and survive 15 minutes. Made for phones, no ads.",
+    meta: "Free arena survival game in your browser. Auto-attack weapons, evolve upgrades, beat the bosses and survive 15 minutes. Made for phones.",
     canvasLabel: "Lantern Night play field. Move with a finger or the arrow keys; your weapons fire on their own. Space or the round button fires your hero's skill.",
     how: [
       "Move. Your weapons aim and fire on their own.",
@@ -57,7 +57,7 @@ export const games: readonly GameInfo[] = [
     ],
     touch: "Put a finger down anywhere and drag: the stick appears under your thumb. Tap the round button for your hero's skill.",
     keys: "WASD or the arrow keys to move. Space for your hero's skill. P or Escape to pause.",
-    free: ["All five heroes unlocked from the start", "A free Revive every run, except on Difficulty 10", "Three free rerolls per run", "No energy, no timers, no ads"],
+    free: ["All five heroes unlocked from the start", "A free Revive every run, except on Difficulty 10", "Three free rerolls per run", "No energy, no timers"],
     saves: "Your night is saved from time to time as you play and whenever you switch away from the tab.",
     modes: [{ id: "dusk", label: "Survival", blurb: "Survive 15 minutes" }, daily("run"), { id: "weekly", label: "Weekly", blurb: "Three rules, the same for everyone this week" }, { id: "endless", label: "Endless", blurb: "Head start, harder night, no end" }, { id: "shadow", label: "Long Shadow", blurb: "3 minutes, one boss that cannot fall, score the damage" }],
     hue: "#3b3561",
@@ -70,7 +70,7 @@ export const games: readonly GameInfo[] = [
     session: "20 minutes to a whole evening",
     description:
       "Deepwell is a free turn-based roguelike for phone and desktop. Each floor fits on one screen; read what every monster is about to do, build your hero with perks and relics, beat five bosses, then see how deep the endless Abyss goes.",
-    meta: "Free turn-based roguelike in your browser. Read every monster's next move, build your hero with perks and relics, beat five bosses. No ads, no account.",
+    meta: "Free turn-based roguelike in your browser. Read every monster's next move, build your hero with perks and relics, beat five bosses. No account needed.",
     canvasLabel: "Deepwell dungeon floor. Swipe or use the arrow keys to move one tile; bump a monster to attack it.",
     how: [
       "Everything moves when you move. Bump into a monster to hit it.",
@@ -94,7 +94,7 @@ export const games: readonly GameInfo[] = [
     session: "10 minutes to forever",
     description:
       "Bloom Drop is a free merge puzzle for phone and desktop. Drop numbered seeds into five columns, merge matching neighbours into bigger blooms and set off long chains.",
-    meta: "Free merge puzzle in your browser. Drop numbered seeds into five columns, merge matches and set off chains. Classic, Zen and Hard modes. No ads.",
+    meta: "Free merge puzzle in your browser. Drop numbered seeds into five columns, merge matches and set off chains. Classic, Zen and Hard modes.",
     canvasLabel: "Bloom Drop board with five columns. Tap a column or press 1 to 5 to drop the next seed.",
     how: [
       "Tap a column to drop the next seed into it.",
@@ -124,7 +124,7 @@ export const games: readonly GameInfo[] = [
     session: "5 to 20 minutes",
     description:
       "Petal Grid is a free block puzzle for phone and desktop. Drag blocks onto an eight by eight board, fill rows and columns to clear them, and build combo streaks.",
-    meta: "Free block puzzle in your browser. Fit shapes on an 8x8 board, clear rows and columns, build combos, and solve 60 puzzle levels. No ads, no account.",
+    meta: "Free block puzzle in your browser. Fit shapes on an 8x8 board, clear rows and columns, build combos, and solve 60 puzzle levels. No account needed.",
     canvasLabel: "Petal Grid board, eight by eight. Drag a block from the tray onto the board.",
     how: [
       "Drag a block from the tray onto the board.",
@@ -153,7 +153,7 @@ export const games: readonly GameInfo[] = [
     session: "15 to 40 minutes",
     description:
       "Rollbound is a free dice roguelite for phone and desktop. Roll five dice, lock and reroll for poker hands, and attack enemies that telegraph their next move. Enchant faces, stack relics and level up your hands across three acts, three bosses, the Endless, ten Ascension levels, eight classes and a daily run.",
-    meta: "Free dice roguelite in your browser. Roll poker hands, lock and reroll, stack relics and crits across three acts and eight classes. No ads, no account.",
+    meta: "Free dice roguelite in your browser. Roll poker hands, lock and reroll, stack relics and crits across three acts and eight classes. No account needed.",
     canvasLabel: "Rollbound battle. Your hero faces the enemy at the top, with the enemy's next move above it; your five dice are in the tray below, with Reroll and Attack buttons.",
     how: [
       "Each turn you roll five dice. Tap a die to lock it, then Reroll the rest. Attack when you like the hand.",
@@ -182,7 +182,7 @@ export const games: readonly GameInfo[] = [
     session: "10 to 25 minutes",
     description:
       "Brickwild is a free brick breaker roguelite for phone and desktop. Clear a stage, pick an upgrade, and build a run of split balls, lasers and explosions against tougher walls and bosses.",
-    meta: "Free brick breaker roguelite in your browser. Pick upgrades between stages, split balls, fire lasers and beat bosses as the walls grow. No ads.",
+    meta: "Free brick breaker roguelite in your browser. Pick upgrades between stages, split balls, fire lasers and beat bosses as the walls grow.",
     canvasLabel: "Brickwild play field. Drag or use the arrow keys to move the paddle; tap or press Space to launch.",
     how: [
       "Move the paddle to keep the ball in play. Where the ball hits the paddle sets its angle.",
@@ -193,7 +193,7 @@ export const games: readonly GameInfo[] = [
     ],
     touch: "Drag anywhere below the bricks to move the paddle. Tap to launch.",
     keys: "Arrow keys or A and D to move, Space to launch, or use the mouse.",
-    free: ["Every upgrade can drop in any run", "Ten difficulty levels, all unlocked by playing", "1UP after every boss", "No paid continues, no ads"],
+    free: ["Every upgrade can drop in any run", "Ten difficulty levels, all unlocked by playing", "1UP after every boss", "No paid continues"],
     saves: "Your run is saved at the start of each stage, so leaving partway through a stage starts that stage again.",
     modes: [{ id: "run", label: "Run", blurb: "Stages, upgrades, bosses" }, daily("stages")],
     hue: "#a35b2a",
@@ -206,7 +206,7 @@ export const games: readonly GameInfo[] = [
     session: "2 minutes or 2 hours",
     description:
       "Merge Isle is a free, cosy 3D merge-and-idle island builder for phone and desktop. Drag two matching buildings together and they become the next one up: two Tents make a Hut, two Huts a Cabin, then Cottages, Windmills, Inns, Clock Towers, Manors, Lighthouses, Castles and Palaces, and past the Palace come endless Wonders. Every building earns coins every second, even while you are away. Spend coins on new buildings and on island upgrades: Better Tools, a Builder, a Harbor for faster crates, More Land and a Merge Crew that merges for you. Reach each island's goal building and sail on for Pearls, which buy perks that last forever, so the next island goes faster and the far islands come within reach. Every island has its own twist. For the long game, ships dock with orders for your buildings, every building earns mastery stars that raise all income for good, and each week brings a festival with a reward track that ends in a Tide Relic. Every day there is a tide shell to collect and three small tasks that pay Pearls, and a boat you send out for half an hour, four hours or overnight brings home curios: thirty collectibles in six sets, each set unlocking a bonus that lasts for good. Nothing is ever for sale. Island Rush is a five-minute daily on the same island for everyone.",
-    meta: "Free cosy 3D merge and idle game in your browser. Merge Tents into Palaces and endless Wonders, sail between islands, earn while away. No ads.",
+    meta: "Free cosy 3D merge and idle game in your browser. Merge Tents into Palaces and endless Wonders, sail between islands, earn while away.",
     canvasLabel: "Merge Isle island. A small 3D island with a grid of plots and little buildings sits in the sea. Coins, income and the island goal are at the top, the Build and Shop buttons at the bottom.",
     how: [
       "Drag a building onto the same building to merge them into the next one up. Two Tents make a Hut, two Huts make a Cabin, and so on up to the Palace and on into Wonders. You can also tap one building and then the other.",
