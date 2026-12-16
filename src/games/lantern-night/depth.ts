@@ -1,5 +1,6 @@
 import type { TrinketId } from "./trinkets";
 import type { Cal } from "./calendar";
+import type { Season } from "./season";
 
 /**
  * What the long-term layers keep (gap plan section 8). It is stored beside the
@@ -25,12 +26,24 @@ export interface Depth {
   old: string[] | null;
   /** The lantern calendar: the last UTC day that lit a lamp, and the lamps lit in all (calendar.ts). */
   cal: Cal;
+  /** This season's month and points (season.ts); an older month reads as a fresh season. */
+  season: Season;
+  /**
+   * Flames opened by a season's fifteenth tier, for every keeper. An id this page
+   * does not know (from a newer page) is kept, like the stars.
+   */
+  sflames: string[];
+  /** Months whose season reached its last tier, as "YYYY-MM": each is a title. */
+  titles: string[];
 }
 
 const STAGE_KEY = /^\d{1,2}:\d{1,2}$/;
 const STAR_ID = /^[a-z][a-z0-9]{0,23}$/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_LAMPS = 100_000;
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+/** A month's points past any real play: a broken save, not progress. */
+const MAX_SEASON_PTS = 1_000_000;
 
 /** Only well-formed values survive a load; a missing record is a fresh one. */
 export function cleanDepth(v: unknown): Depth {
@@ -46,11 +59,18 @@ export function cleanDepth(v: unknown): Depth {
   // Only a real date gates the next lamp: a malformed one such as 2026-99-99 would read as a future day and hold it back.
   const real = (d: unknown): d is string => typeof d === "string" && DAY.test(d) && !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) && new Date(`${d}T00:00:00Z`).toISOString().slice(0, 10) === d;
   const day = real(c.day) && lamps > 0 ? c.day : "";
+  const se = o.season && typeof o.season === "object" ? (o.season as Record<string, unknown>) : {};
+  const key = typeof se.key === "string" && MONTH.test(se.key) ? se.key : "";
+  const pts = key && typeof se.pts === "number" && se.pts >= 0 && se.pts <= MAX_SEASON_PTS ? Math.floor(se.pts) : 0;
+  const list = (v: unknown, ok: RegExp) => (Array.isArray(v) ? [...new Set(v.filter((k): k is string => typeof k === "string" && ok.test(k)))] : []);
   return {
     shards: typeof n === "number" && Number.isFinite(n) && n >= 0 ? Math.floor(n) : 0,
     stars,
     chests: keys(o.chests),
     old: Array.isArray(o.old) ? keys(o.old) : null,
     cal: { day, lamps },
+    season: se.fl === true && key ? { key, pts, fl: true } : { key, pts },
+    sflames: list(o.sflames, STAR_ID),
+    titles: list(o.titles, MONTH),
   };
 }

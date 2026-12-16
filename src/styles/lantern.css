@@ -534,3 +534,22 @@
     animation: none;
   }
 }
+
+/* Season track (gap plan L5): thirty tiers in the calendar's lamp grid, the next one outlined. */
+.ln-tiers {
+  grid-template-columns: repeat(auto-fill, minmax(2.6rem, 1fr));
+}
+.ln-tier {
+  min-height: 2.6rem;
+  justify-content: center;
+}
+.ln-next {
+  border-color: #ffd36b;
+  border-style: dashed;
+}
+.ln-season-bar {
+  width: 100%;
+  height: 0.6rem;
+  accent-color: #ffd36b;
+  margin: 0.25rem 0 0.5rem;
+}

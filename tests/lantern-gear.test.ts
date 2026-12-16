@@ -27,7 +27,7 @@ function fresh(over: Partial<Meta> = {}): Meta {
     dawns: {},
     miles: {},
     night1: false,
-    depth: { shards: 0, stars: {}, chests: [], old: [], cal: { day: "", lamps: 0 } },
+    depth: { shards: 0, stars: {}, chests: [], old: [], cal: { day: "", lamps: 0 }, season: { key: "", pts: 0 }, sflames: [], titles: [] },
     ...over,
   } as Meta;
 }
