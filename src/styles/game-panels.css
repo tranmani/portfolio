@@ -157,9 +157,11 @@
   width: 1.9rem;
   height: 1.9rem;
 }
-.ln-chip:hover,
-.ln-tile:hover {
-  border-color: var(--sk-accent, var(--sea));
+@media (hover: hover) {
+  .ln-chip:hover,
+  .ln-tile:hover {
+    border-color: var(--sk-accent, var(--sea));
+  }
 }
 .ln-chip:active,
 .ln-tile:active {

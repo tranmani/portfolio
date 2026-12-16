@@ -7,6 +7,7 @@ import { autoPostToggle, h, showPanel, type Mode, type Shell } from "../core/ui"
 import { keeperArt, url as artUrl } from "./art";
 import { KEEPERS, type KeeperId } from "./content";
 import type { Meta } from "./meta";
+import { nameLine } from "./name-edit";
 import { NIGHTS, nightMode } from "./nights";
 import { PER, RENOWN_BOARD, rankOf, readLine, renownDetail, renownOf, type RunLine } from "./renown";
 
@@ -218,7 +219,7 @@ function deviceRows(game: string, mode: string, when = new Date()): HTMLElement 
 }
 
 /** The player's card: their keeper, their Renown title and what it is made of. */
-function meCard(meta: Meta, keeper: KeeperId): HTMLElement {
+function meCard(meta: Meta, keeper: KeeperId, renamed: () => void): HTMLElement {
   const r = renownOf(meta);
   const rank = rankOf(r.score);
   const part = (n: number, what: string, per: number) => h("li", null, h("b", null, String(n)), ` ${what}`, h("small", null, ` ×${per}`));
@@ -229,7 +230,7 @@ function meCard(meta: Meta, keeper: KeeperId): HTMLElement {
     h(
       "div",
       { class: "ln-me-text" },
-      h("p", { class: "ln-me-name" }, worldName() || "You"),
+      nameLine(renamed),
       h("p", { class: "ln-me-rank" }, rank.name, h("span", null, ` · ${r.score.toLocaleString("en")} renown`)),
       h("p", { class: "ln-me-next" }, rank.next ? `${rank.next.need.toLocaleString("en")} more to ${rank.next.name}` : "The highest title there is."),
     ),
@@ -255,7 +256,7 @@ function boardBody(game: string, tab: string, fresh: boolean, post: () => Promis
   if (tab === "renown") {
     out.push(h("p", { class: "gx-empty" }, "Lifetime renown: stars, mastery levels, feats and lamps. It only grows, so it ranks the keepers who keep coming back."));
     out.push(online() ? worldHost(game, RENOWN_BOARD, fresh) : h("p", { class: "gx-empty" }, "The Renown board lives online. Your card above shows where you stand."));
-    if (online()) out.push(worldName() ? joinToggle(post) : h("p", { class: "gx-empty" }, "Pick a nickname after a run to join this board."));
+    if (online()) out.push(worldName() ? joinToggle(post) : h("p", { class: "gx-empty" }, "Set a nickname on your card above to join this board."));
     return out;
   }
   const mode: Mode = tab === "nights" ? nightMode(nightAt) : { id: tab, label: tab, blurb: "" };
@@ -296,7 +297,8 @@ export function hallPanel(sh: Shell, meta: Meta, keeper: KeeperId, back: () => v
   showPanel(sh, {
     kicker: sh.title,
     title: "Hall of Keepers",
-    body: [h("div", { class: "ln-hall" }, meCard(meta, keeper), tabsHost, host), online() ? autoPostToggle() : h("span", null)],
+    // A new nickname redraws the board, so the join box names it.
+    body: [h("div", { class: "ln-hall" }, meCard(meta, keeper, () => draw()), tabsHost, host), online() ? autoPostToggle() : h("span", null)],
     actions: [{ label: "Back", primary: true, onClick: back }],
   });
   // A score that lands while the Hall is open (a run's, or this card's renown) redraws the board it belongs to.

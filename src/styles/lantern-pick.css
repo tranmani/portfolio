@@ -1,0 +1,200 @@
+/* Choosing a hero (gap plan 7b): one large keeper card and a row of portraits under it. */
+.ln-pick {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0.5rem 0 0.25rem;
+  text-align: left;
+}
+.ln-pick-card {
+  display: grid;
+  grid-template-columns: clamp(4.5rem, 30%, 7rem) minmax(0, 1fr);
+  gap: 0.5rem 0.75rem;
+  padding: 0.75rem;
+  border: 1px solid rgb(255 215 122 / 0.45);
+  border-radius: 14px;
+  background:
+    radial-gradient(ellipse 55% 75% at 18% 72%, color-mix(in srgb, var(--glow) 38%, transparent) 0, transparent 70%),
+    linear-gradient(#17122e, #0c0a1a);
+  animation: ln-pick-in 0.2s ease-out;
+}
+@keyframes ln-pick-in {
+  from {
+    opacity: 0.4;
+    transform: translateY(4px);
+  }
+}
+.ln-pick-stage {
+  display: grid;
+  align-items: center;
+  justify-items: center;
+}
+.ln-pick-face {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 184 / 256;
+  object-fit: contain;
+  filter: drop-shadow(0 0 14px color-mix(in srgb, var(--glow) 70%, transparent));
+}
+.ln-pick-face.ln-master {
+  border: 2px solid #ffd36b;
+  border-radius: 12px;
+  box-shadow: 0 0 16px -2px rgb(255 211 107 / 0.7);
+}
+.ln-pick-info {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.2rem;
+  min-width: 0;
+}
+.ln-pick-info p,
+.ln-pick-name {
+  margin: 0;
+}
+.ln-pick-name {
+  font: var(--sk-h-font, 800 1.5rem/1.1 serif);
+  font-size: 1.6rem;
+  color: var(--sk-h, #fff4e0);
+  overflow-wrap: anywhere;
+}
+.ln-pick-title {
+  font-style: italic;
+  opacity: 0.8;
+}
+.ln-pick-lv {
+  margin-top: 0.2rem;
+  font-weight: 800;
+  font-size: 0.875rem;
+  color: #ffd36b;
+}
+.ln-pick-lv span {
+  font-weight: 600;
+  color: var(--sk-ink, #fff4e0);
+}
+.ln-pick-bar {
+  width: 100%;
+  height: 0.45rem;
+  accent-color: #ffd36b;
+}
+.ln-pick-kit {
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr));
+  gap: 0.35rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.ln-pick-kit li {
+  display: grid;
+  grid-template-columns: 2.25rem minmax(0, 1fr);
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.25rem 0.4rem;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 0.06);
+  font-weight: 700;
+  font-size: 0.9rem;
+}
+.ln-pick-kit img {
+  width: 2.25rem;
+  height: 2.25rem;
+  object-fit: contain;
+}
+.ln-pick-kit span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.ln-pick-kit small {
+  display: block;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  opacity: 0.7;
+}
+.ln-pick-perk {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: #ffd36b;
+  font-weight: 700;
+}
+.ln-pick-more {
+  grid-column: 1 / -1;
+  font-size: 0.875rem;
+}
+.ln-pick-more summary {
+  display: flex;
+  align-items: center;
+  min-height: 2.25rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+.ln-pick-more summary::before {
+  content: "▸";
+  display: inline-block;
+  width: 1rem;
+  transition: transform 0.15s ease;
+}
+.ln-pick-more[open] summary::before {
+  transform: rotate(90deg);
+}
+.ln-pick-more summary::-webkit-details-marker {
+  display: none;
+}
+.ln-pick-more p {
+  margin: 0 0 0.4rem;
+  line-height: 1.4;
+}
+.ln-pick-chips {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 0.35rem;
+}
+.ln-pick-chip {
+  display: grid;
+  justify-items: center;
+  gap: 0.1rem;
+  min-width: 0;
+  padding: 0.3rem 0.1rem 0.35rem;
+  border: 2px solid rgb(255 215 122 / 0.22);
+  border-radius: 12px;
+  background: rgb(255 255 255 / 0.04);
+  color: inherit;
+  font: 700 0.75rem/1.15 var(--round, system-ui);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.ln-pick-chip-face {
+  width: 100%;
+  max-width: 2.75rem;
+  height: auto;
+  aspect-ratio: 184 / 256;
+  object-fit: contain;
+}
+.ln-pick-chip span {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.ln-pick-chip small {
+  font-size: 0.65rem;
+  opacity: 0.75;
+}
+.ln-pick-chip[aria-pressed="true"] {
+  border-color: #ffd36b;
+  background: rgb(255 211 107 / 0.16);
+  box-shadow: 0 0 12px -2px rgb(255 211 107 / 0.6);
+}
+.ln-pick-chip:active {
+  transform: scale(0.96);
+}
+@media (forced-colors: active) {
+  .ln-pick-chip[aria-pressed="true"] {
+    border: 3px solid Highlight;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ln-pick-card {
+    animation: none;
+  }
+}

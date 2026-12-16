@@ -675,8 +675,8 @@ const MOVES: Record<string, [number, number]> = {
 window.addEventListener("keydown", (e) => {
   if (!run || !live || e.metaKey || e.ctrlKey || e.altKey) return;
   if (panelOpen(sh)) {
-    // The inventory closes with the key that opened it, or Escape, even while its Back button has focus.
-    const back = sh.panel.querySelector(".dw-inv") ? sh.panel.querySelector<HTMLButtonElement>(".gx-acts button") : null;
+    // The inventory closes with the key that opened it, or Escape, even while its close button has focus.
+    const back = sh.panel.querySelector(".dw-inv") ? sh.panel.querySelector<HTMLButtonElement>(".gx-x, .gx-acts button") : null;
     if (back && !e.repeat && (e.code === "KeyI" || e.code === "KeyB" || e.code === "Escape")) {
       e.preventDefault();
       back.click();

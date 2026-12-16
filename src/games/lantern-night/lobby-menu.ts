@@ -1,9 +1,8 @@
 import { showPanel, type Action, type Mode, type Shell } from "../core/ui";
 import { online } from "../core/online";
-import { load, save } from "../core/store";
 import { keeperArt, loadNightArt, relicIcon, gearIcon, url as artUrl } from "./art";
 import { calendarLine, calendarPanel } from "./calendar-menu";
-import { FEATS, KEEPERS, type KeeperId } from "./content";
+import { FEATS } from "./content";
 import { hallPanel, postRenown } from "./hall";
 import { lobby, type Place } from "./lobby";
 import { placeBadges } from "./lobby-badges";
@@ -17,18 +16,9 @@ import { synergyPanel } from "./synergies";
 import { tasksLine, tasksPanel } from "./tasks-menu";
 import { trinketPanel, trinketsLine } from "./trinket-menu";
 import { workshopPanel } from "./workshop-menu";
+import { lastKeeper } from "./last-keeper";
 
-/** The keeper last sent into a run, so the lobby's stage shows them. Only a look: nothing else reads it. */
-const LAST_KEY = "lantern-night-last-keeper";
-
-export function noteKeeper(k: KeeperId): void {
-  save(LAST_KEY, k);
-}
-
-export function lastKeeper(): KeeperId {
-  const k = load<unknown>(LAST_KEY, "wren");
-  return KEEPERS.some((x) => x.id === k) ? (k as KeeperId) : "wren";
-}
+export { lastKeeper, noteKeeper } from "./last-keeper";
 
 export interface LobbyDeps {
   sh: Shell;

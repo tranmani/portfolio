@@ -58,7 +58,7 @@ function view(meta: Meta, day: string): { top: Child[]; status: string; foot: Ch
   return {
     top: [
       h("p", { class: "ln-stage-sum" }, `Days played ${c.lamps} · Loop ${loop} · Shards ${meta.depth.shards}`),
-      h("ol", { class: "ln-lamps", "aria-label": `Loop ${loop}: ${lit} of ${LAMPS} lamps lit` }, ...lamps),
+      h("ol", { class: "ln-lamps ln-cal", "aria-label": `Loop ${loop}: ${lit} of ${LAMPS} lamps lit` }, ...lamps),
     ],
     status,
     foot: [

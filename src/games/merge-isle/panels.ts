@@ -131,10 +131,11 @@ export function perksPanel(sh: Shell, g: Game, onBuy: (id: PerkId) => void, back
   });
   // Only the action row: a world-board Post button is a .gx-act too. It goes below the perks.
   const btns = [...sh.panel.querySelectorAll<HTMLButtonElement>(".gx-acts > .gx-act")];
-  // The world-board offer goes after the perks but before Back, so nobody leaves without seeing it.
+  // The world-board offer goes above the perks: Back is the close button at the top, so an offer
+  // below a long list could be closed without ever being seen.
   if (extra) {
     extra.style.minWidth = "0";
-    btns[btns.length - 1]?.before(extra);
+    sh.panel.querySelector(".gx-acts")?.before(extra);
   }
   // Keyboard focus scrolls a perk clear of the sticky balance, however tall it wraps.
   new ResizeObserver(() => {

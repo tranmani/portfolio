@@ -278,9 +278,11 @@
 .ln-mode small {
   display: none;
 }
-.ln-mode:hover,
-.ln-place:hover {
-  background: linear-gradient(rgb(255 215 122 / 0.16), rgb(8 6 20 / 0.5));
+@media (hover: hover) {
+  .ln-mode:hover,
+  .ln-place:hover {
+    background: linear-gradient(rgb(255 215 122 / 0.16), rgb(8 6 20 / 0.5));
+  }
 }
 .ln-mode:focus-visible,
 .ln-place:focus-visible {

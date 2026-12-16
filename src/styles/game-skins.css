@@ -69,9 +69,11 @@
 .gx[data-game] .gx-icon {
   color: inherit;
 }
-.gx[data-game] .gx-icon:hover,
-.gx[data-game] .gx-back:hover {
-  background: var(--sk-hover);
+@media (hover: hover) {
+  .gx[data-game] .gx-icon:hover,
+  .gx[data-game] .gx-back:hover {
+    background: var(--sk-hover);
+  }
 }
 .gx[data-game] .gx-overlay {
   background: var(--sk-scrim);
@@ -82,6 +84,12 @@
   border: var(--sk-panel-border);
   border-radius: var(--sk-r);
   box-shadow: var(--sk-panel-shadow);
+}
+.gx[data-game] .gx-x {
+  background: var(--sk-btn);
+  color: var(--sk-btn-ink);
+  border: var(--sk-btn-border);
+  box-shadow: 0 4px 10px -4px rgb(0 0 0 / 0.45);
 }
 .gx[data-game] .gx-kicker {
   color: var(--sk-kicker);
@@ -150,8 +158,10 @@
   letter-spacing: normal;
   font-family: var(--round);
 }
-.gx[data-game] .gx-act:hover {
-  border-color: var(--sk-accent);
+@media (hover: hover) {
+  .gx[data-game] .gx-act:hover {
+    border-color: var(--sk-accent);
+  }
 }
 .gx[data-game] .gx-act:active {
   transform: var(--sk-press);
@@ -165,9 +175,11 @@
 .gx[data-game] .gx-act.gx-primary small {
   color: var(--sk-pri-soft);
 }
-.gx[data-game] .gx-act.gx-primary:hover {
-  background: var(--sk-pri);
-  filter: brightness(1.08);
+@media (hover: hover) {
+  .gx[data-game] .gx-act.gx-primary:hover {
+    background: var(--sk-pri);
+    filter: brightness(1.08);
+  }
 }
 .gx[data-game] .gx-act:focus-visible,
 .gx[data-game] .gx-name input:focus-visible {
@@ -812,4 +824,10 @@ img.rb-face {
   background: #ffd25a;
   color: #231b2e;
   font: 900 0.65rem/1 var(--round);
+}
+
+/* After a tap or a click, a button that a panel focused for itself shows no ring: on a phone the
+   ring read as a choice already made. Keyboard players still see it (core/input-mode.ts). */
+:root[data-input="pointer"] .gx :focus-visible:not(input, textarea, select) {
+  outline: none;
 }

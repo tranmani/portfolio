@@ -1,11 +1,12 @@
 import { getBoard, findEntry, rename, submit, playerName, cleanName, addStats, type Result } from "./scores";
-import { autoPost, boardOpen, closedText, fetchWorld, online, postWorld, setAutoPost, setWorldName, worldBoard, worldName, type Posted, type WorldBoard } from "./online";
+import { autoPost, boardOpen, closedText, fetchWorld, NAME_EVENT, online, postWorld, setAutoPost, setWorldName, worldBoard, worldName, type Posted, type WorldBoard } from "./online";
 import { settings, setSettings, onSettings, load, save, remove, buzz } from "./store";
 import { unlock, chime } from "./audio";
 import { artImg, preloadEach, shortNum } from "./canvas";
 import { todayKey, weekKey } from "./rng";
 import { startTelemetry, track } from "./telemetry";
 import { bindHelp } from "./help";
+import "./input-mode";
 export { track, runStart } from "./telemetry";
 
 /**
@@ -429,29 +430,52 @@ export interface PanelOpts {
   hero?: string;
 }
 
+/** The way out of a panel: its last Back action, drawn as a close button in the corner instead of at the end of a long list. */
+const isBack = (a: Action) => !a.disabled && (a.label === "Back" || a.label.startsWith("Back to "));
+
 export function showPanel(sh: Shell, o: PanelOpts): void {
   const id = `gx-p-${Math.random().toString(36).slice(2, 7)}`;
+  const back = [...o.actions].reverse().find(isBack);
+  let x: HTMLButtonElement | null = null;
+  if (back) {
+    x = h("button", { type: "button", class: "gx-x", "aria-label": back.label, title: back.label }, "×");
+    x.addEventListener("click", () => {
+      unlock();
+      back.onClick();
+    });
+  }
   const kids: Child[] = [
+    x,
     o.hero ? artImg(h("img", { class: "gx-hero", alt: "", width: "600", height: "400", decoding: "async" }), o.hero) : null,
     o.kicker ? h("p", { class: "gx-kicker" }, o.kicker) : null,
     h("h2", { id, class: "gx-h" }, o.title),
     ...(o.body ?? []),
-    h("div", { class: o.grid ? "gx-acts gx-grid" : "gx-acts" }, ...o.actions.map(button)),
+    h("div", { class: o.grid ? "gx-acts gx-grid" : "gx-acts" }, ...o.actions.filter((a) => a !== back).map(button)),
   ];
   sh.panel.classList.remove("gx-loading");
   sh.panel.replaceChildren(...kids.filter((k): k is Node | string => !!k));
+  sh.panel.tabIndex = -1; // a click on panel text focuses the panel, not the stage, so Escape still closes it
   sh.panel.setAttribute("aria-labelledby", id);
   sh.overlay.hidden = false;
   sh.panel.scrollTop = 0;
   // A held key repeats native clicks: a rebuilt panel must not take a second buy or drink from one press.
   sh.panel.onkeydown = (e) => {
     if (e.repeat && (e.key === "Enter" || e.key === " ") && e.target instanceof HTMLButtonElement) e.preventDefault();
+    // Escape goes back, and stops here so the game's own Escape (Pause) does not also fire.
+    // An input method's Escape only closes its candidate list.
+    else if (e.key === "Escape" && !e.repeat && !e.isComposing && x) {
+      e.preventDefault();
+      e.stopPropagation();
+      x.click();
+    }
   };
   if (quiet) return;
   const first = sh.panel.querySelector<HTMLButtonElement>(".gx-primary:not(:disabled, [data-nofocus]), .gx-act:not(:disabled, [data-nofocus])");
   const box = sh.panel.getBoundingClientRect();
   const r = first?.getBoundingClientRect();
   if (first && r && r.bottom <= box.bottom) first.focus({ preventScroll: true });
+  // Close is the only button (an inventory, a bestiary): start on it, since it sits before the heading.
+  else if (!first && x) x.focus({ preventScroll: true });
   else {
     // A long panel: start at the heading so focus never sits on a button out of sight.
     const head = sh.panel.querySelector<HTMLElement>(".gx-h")!;
@@ -700,8 +724,11 @@ export function autoPostToggle(): HTMLElement {
   const box = h("input", { type: "checkbox", "data-autopost": "" });
   box.checked = autoPost();
   box.addEventListener("change", () => setAutoPost(box.checked));
-  return h("label", { class: "gx-check gx-auto-post" }, box, h("span", null, worldName() ? `Post my scores to the world boards as ${worldName()}` : "Post my scores to the world boards (pick a nickname after a run)"));
+  return h("label", { class: "gx-check gx-auto-post" }, box, h("span", { "data-autopost-text": "" }, autoPostText()));
 }
+const autoPostText = () => (worldName() ? `Post my scores to the world boards as ${worldName()}` : "Post my scores to the world boards (pick a nickname after a run)");
+// A nickname saved anywhere (the Hall card, a result card) renames every auto-post line on the page.
+if (typeof window !== "undefined") addEventListener(NAME_EVENT, () => document.querySelectorAll("[data-autopost-text]").forEach((s) => (s.textContent = autoPostText())));
 
 let shownBoards: { game: string; modes: readonly Mode[]; day: string } | null = null;
 /** The leaderboard panel inside the game, while it is open, so a new UTC day redraws it too. */

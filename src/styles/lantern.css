@@ -535,6 +535,33 @@
   }
 }
 
+/* The calendar's seven lamps as a week card: four across, lamp 7 (the one that pays the most) as wide as two. */
+.ln-cal {
+  /* Four columns while a quarter of the row holds a lamp; fewer at large text sizes. */
+  grid-template-columns: repeat(auto-fill, minmax(max(3.4rem, calc((100% - 1.2rem) / 4)), 1fr));
+  gap: 0.4rem;
+}
+.ln-cal .ln-lamp {
+  justify-content: center;
+  padding: 0.45rem 0.2rem;
+  font-size: 0.8rem;
+}
+.ln-cal .ln-lamp > span {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.ln-cal .ln-lamp img {
+  width: 2.2rem;
+  height: 2.2rem;
+}
+.ln-cal .ln-lamp:last-child {
+  grid-column: span 2;
+}
+.ln-cal .ln-lamp:last-child img {
+  width: 2.8rem;
+  height: 2.8rem;
+}
+
 /* Season track (gap plan L5): thirty tiers in the calendar's lamp grid, the next one outlined. */
 .ln-tiers {
   grid-template-columns: repeat(auto-fill, minmax(2.6rem, 1fr));

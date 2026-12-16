@@ -296,3 +296,49 @@
 .gx-auto-post span {
   overflow-wrap: anywhere;
 }
+
+/* The nickname on the player's card, and the field that changes it. */
+.ln-me-name-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.5rem;
+}
+.ln-me-name-row .ln-me-name {
+  min-width: 0;
+}
+.ln-me-edit {
+  min-height: 2rem;
+  padding: 0.15rem 0.6rem;
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: 700 0.8rem/1.2 var(--round, system-ui);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+.ln-me-save {
+  border-color: var(--sk-accent, #ffd36b);
+  background: var(--sk-pri, #ffd36b);
+  color: var(--sk-pri-ink, #1a1206);
+}
+.ln-me-form {
+  flex: 1 1 100%;
+  min-width: 0;
+  flex-wrap: wrap;
+  margin: 0.1rem 0;
+}
+/* The card text column is narrow on a phone: input on its own row, buttons under it. */
+.ln-me-form.gx-name input {
+  flex: 1 1 100%;
+  width: 0;
+}
+/* Kept in the accessibility tree while empty, so a screen reader hears the first message. */
+.ln-me-name-note:empty {
+  margin: 0;
+}
+.ln-me-name-note {
+  font-size: 0.8rem;
+  opacity: 0.85;
+}

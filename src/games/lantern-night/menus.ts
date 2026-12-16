@@ -1,21 +1,21 @@
 import { artImg, shortNum } from "../core/canvas";
 import { showPanel, h, toast, type Action, type Mode, type Shell } from "../core/ui";
-import { KEEPERS, WEAPONS, CHARMS, ENEMIES, FEATS, MOONS, moonMods, MAX_MOON, lv, stats, weaponById, type KeeperId, type EnemyKind } from "./content";
+import { KEEPERS, WEAPONS, CHARMS, ENEMIES, FEATS, MOONS, moonMods, MAX_MOON, lv, weaponById, type KeeperId, type EnemyKind } from "./content";
 import { BONDS, bondPower, relicById } from "./bonds";
-import { gearIcon, keeperArt, loadNightArt, url as artUrl } from "./art";
+import { gearIcon, loadNightArt, url as artUrl } from "./art";
 import { NIGHTS, bossWhen, toughText, finalBoss, mileKey, mileList, nightArt, nightDef, nightMode, nightOfMode, nightsOpen } from "./nights";
 import { runScore } from "./score";
 import { BOSSES, PATTERNS, type PatternId } from "./bosses";
 import type { World } from "./world";
 import { syncMeta, type Meta } from "./meta";
 import { SHADOW_MOON } from "./shadow";
-import { SKILL_MAX, skillLevel, skillOf, winsToNext } from "./skill-data";
+import { skillOf } from "./skill-data";
 import { runSkillCd } from "./skills";
 import { featRewards, palNow, trinketRank, wornLine, wornNow } from "./loadout";
 import { palLine, palPanel } from "./companion-menu";
 import { trinketPanel } from "./trinket-menu";
-import { progressOf } from "./mastery";
-import { frameRef } from "./mastery-menu";
+import { heroPicker } from "./hero-pick";
+import { lastKeeper } from "./last-keeper";
 import { mapLine, stageMapPanel, type PlayStage } from "./stage-map";
 import { nightStars, readyChests } from "./stages";
 import { TRINKET_MAX } from "./trinkets";
@@ -78,7 +78,7 @@ export function nightPanel(sh: Shell, meta: Meta, begin: Begin, back: () => void
 }
 
 /** moon: a difficulty already chosen on the stage map, so the difficulty list is skipped. */
-export function keeperPanel(sh: Shell, meta: Meta, m: Mode, begin: Begin, back: () => void, edicts: readonly Edict[] = [], moon?: number): void {
+export function keeperPanel(sh: Shell, meta: Meta, m: Mode, begin: Begin, back: () => void, edicts: readonly Edict[] = [], moon?: number, pick?: KeeperId): void {
   // The trinkets (with their ranks) and companion shown here are the ones the run takes. If
   // another tab changed them while this list or the difficulty list was open, the run does not
   // start: the hero list comes back with the new ones.
@@ -87,29 +87,43 @@ export function keeperPanel(sh: Shell, meta: Meta, m: Mode, begin: Begin, back: 
   const same = () => {
     syncMeta(meta);
     if (gear() === shown) return true;
-    keeperPanel(sh, meta, m, begin, back, edicts, moon);
+    keeperPanel(sh, meta, m, begin, back, edicts, moon, chosen);
     toast(sh, "Your trinkets or companion changed in another tab. Here they are now.", 2600);
     return false;
   };
   const go: Begin = (mm, kk, moon) => void (same() && begin(mm, kk, moon));
-  const actions: Action[] = KEEPERS.map((k, i) => {
-    const d = meta.dawns[k.id] ?? 0;
+  // The list opens on the keeper last played, or on the one picked before a trip to Trinkets,
+  // Companion or the difficulty list; a portrait only changes the card, Play starts the run.
+  let chosen = pick ?? lastKeeper();
+  let playBtn: HTMLButtonElement | null = null;
+  const playLabel = (k: KeeperId) => `Play as ${KEEPERS.find((x) => x.id === k)!.name}`;
+  const picker = heroPicker(meta, {
+    shared: race(m),
     // Drought stops every kind of healing over time, a keeper's own Regen too.
-    const perk = edicts.includes("drought") && stats(k.id, {}).regen > 0 ? `${k.perk} (off this week: Drought)` : k.perk;
-    return {
-      label: `${k.name} · Level ${progressOf(meta.mxp[k.id] ?? 0).level}`,
-      sub: `Starts with ${weaponById(k.start).name}. ${perk} ${skillLine(k.id, d, race(m))}`,
-      icon: keeperArt(k.id),
-      ref: frameRef(meta, k),
-      primary: i === 0,
+    drought: edicts.includes("drought"),
+    chosen,
+    onPick: (k) => {
+      chosen = k;
+      const label = playBtn?.querySelector("span");
+      if (label) label.textContent = playLabel(k);
+    },
+  });
+  const actions: Action[] = [
+    {
+      label: playLabel(chosen),
+      primary: true,
+      ref: (b) => (playBtn = b),
       // Long Shadow plays at one fixed difficulty, so its board holds comparable runs.
       // The Weekly is a shared race at one fixed difficulty too.
-      onClick: () => void (same() && (m.id === "shadow" ? begin(m, k.id, SHADOW_MOON) : m.id === "weekly" ? begin(m, k.id, WEEKLY_MOON) : moon !== undefined ? go(m, k.id, Math.min(moon, meta.moon)) : meta.moon > 0 ? moonPanel(sh, meta, m, k.id, go, back) : begin(m, k.id, 0))),
-    };
-  });
+      onClick: () => {
+        const k = chosen;
+        void (same() && (m.id === "shadow" ? begin(m, k, SHADOW_MOON) : m.id === "weekly" ? begin(m, k, WEEKLY_MOON) : moon !== undefined ? go(m, k, Math.min(moon, meta.moon)) : meta.moon > 0 ? moonPanel(sh, meta, m, k, go, () => keeperPanel(sh, meta, m, begin, back, edicts, moon, k)) : begin(m, k, 0)));
+      },
+    },
+  ];
   // Trinkets and the companion can be changed on the way into a run; the Daily and the Weekly leave them at home.
   if (!race(m)) {
-    const here = () => keeperPanel(sh, meta, m, begin, back, edicts, moon);
+    const here = () => keeperPanel(sh, meta, m, begin, back, edicts, moon, chosen);
     actions.push({ label: "Trinkets", sub: wornLine(meta, m.id === "shadow" ? TRINKET_MAX : undefined), icon: gearIcon("t-thimble"), onClick: () => trinketPanel(sh, meta, here, undefined, m.id === "shadow") });
     actions.push({ label: "Companion", sub: palLine(meta), icon: gearIcon(`p-${palNow(meta) ?? "gleaner"}`), onClick: () => palPanel(sh, meta, here, undefined, m.id === "shadow") });
   }
@@ -117,7 +131,13 @@ export function keeperPanel(sh: Shell, meta: Meta, m: Mode, begin: Begin, back: 
   // The Weekly's card before this list names its edicts from the live draw; a lobby tile's line may be a week old.
   const night = nightOfMode(m.id);
   const about = m.id === "weekly" ? "" : [m.blurb, night ? nightDef(night).rule : "", toughText(night || 1)].filter(Boolean).join(" ");
-  showPanel(sh, { kicker: m.label, title: "Choose your hero", body: about ? [h("p", { class: "gx-blurb" }, about)] : [], actions });
+  showPanel(sh, { kicker: m.label, title: "Choose your hero", body: [...(about ? [h("p", { class: "gx-blurb" }, about)] : []), picker], actions });
+  // Start on the picked portrait, so Tab and the arrows meet the heroes before Play
+  // (unless the panel left focus where it was, on a page that loaded in the background).
+  // On a short screen (a phone held sideways) the row can sit below the fold: focus stays on the heading then.
+  const chip = picker.querySelector<HTMLElement>(".ln-pick-chip[aria-pressed='true']");
+  const r = chip?.getBoundingClientRect();
+  if (chip && r && sh.panel.contains(document.activeElement) && r.bottom <= sh.panel.getBoundingClientRect().bottom) chip.focus({ preventScroll: true });
 }
 
 /** The shared races: everyone starts equal, with no workshop, no trinkets, no companion and level 1 skills. */
@@ -164,16 +184,10 @@ export function weeklyPanel(sh: Shell, meta: Meta, m: Mode, d: WeeklyDraw, begin
   });
 }
 
-/** The hero list's line on a keeper's skill: what it does and how dawns raise it. */
-function skillLine(k: KeeperId, wins: number, shared: boolean): string {
-  const sk = skillOf(k);
-  if (shared) return `Skill: ${sk.name}, ${sk.short} (level 1 in this race).`;
-  const l = skillLevel(wins);
-  const next = winsToNext(wins);
-  const more = l >= SKILL_MAX ? "max level" : `${next} more ${next === 1 ? "dawn" : "dawns"} for level ${l + 1}`;
-  return `Skill: ${sk.name} level ${l}, ${sk.short} (${more}).`;
-}
-
+/**
+ * The difficulty list after the hero is picked. back reopens the hero list on that hero, built
+ * from the original start callback: a new list checks the loadout against its own copy.
+ */
 function moonPanel(sh: Shell, meta: Meta, m: Mode, keeper: KeeperId, begin: Begin, back: () => void): void {
   const actions: Action[] = [];
   const night = nightOfMode(m.id);
@@ -186,7 +200,7 @@ function moonPanel(sh: Shell, meta: Meta, m: Mode, keeper: KeeperId, begin: Begi
       onClick: () => begin(m, keeper, n),
     });
   }
-  actions.push({ label: "Back", onClick: () => keeperPanel(sh, meta, m, begin, back) });
+  actions.push({ label: "Back", onClick: back });
   showPanel(sh, {
     kicker: "Difficulty",
     title: "Select difficulty",

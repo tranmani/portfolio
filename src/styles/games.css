@@ -192,8 +192,10 @@
   cursor: pointer;
   touch-action: manipulation;
 }
-.gx-icon:hover {
-  background: #f3e6d8;
+@media (hover: hover) {
+  .gx-icon:hover {
+    background: #f3e6d8;
+  }
 }
 .gx-icon[hidden] {
   display: none;
@@ -372,6 +374,31 @@ html.gx-immersive .gx-stage {
   box-shadow: 0 20px 40px -16px rgb(0 0 0 / 0.6);
   animation: gx-pop 0.22s ease-out;
 }
+/* The close button stays in the top right corner while a long panel scrolls. */
+.gx-x {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  float: right;
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  height: 2.5rem;
+  margin: -0.75rem -0.6rem 0 0.25rem;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, currentColor 28%, transparent);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--card) 88%, transparent);
+  color: inherit;
+  font: 600 1.5rem/1 system-ui, sans-serif;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+@media (hover: hover) {
+  .gx-x:hover {
+    border-color: currentColor;
+  }
+}
 @keyframes gx-pop {
   from {
     transform: translateY(10px) scale(0.97);
@@ -490,8 +517,10 @@ html.gx-immersive .gx-stage {
   font-size: 0.8rem;
   color: var(--soft);
 }
-.gx-act:hover {
-  border-color: var(--sea);
+@media (hover: hover) {
+  .gx-act:hover {
+    border-color: var(--sea);
+  }
 }
 .gx-act:active {
   transform: scale(0.97);
@@ -504,8 +533,10 @@ html.gx-immersive .gx-stage {
 .gx-act.gx-primary small {
   color: #e6f2f3;
 }
-.gx-act.gx-primary:hover {
-  background: #255a63;
+@media (hover: hover) {
+  .gx-act.gx-primary:hover {
+    background: #255a63;
+  }
 }
 .gx-choice {
   text-align: left;
