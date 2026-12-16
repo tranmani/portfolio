@@ -339,7 +339,48 @@ Played on the OnePlus 7 Pro, installed from Chrome as a home screen app (Install
 - **XP is left on the ground.** Many gems stayed behind while kiting. Survivor.io pulls them in with its magnet drop and a larger base pickup radius. Try a small base pickup increase, or a magnet drop on elites.
 - **Chest reveal.** On the phone screenshots the chest card looked static. Check that the phase 2 reveal plays at the phone's frame rate before calling this done.
 
-## 8. Sources
+## 8. Long-term depth and reasons to come back (from 2026-12-16)
+
+Owner, 2026-12-16: "the game should be deep take months to be done with it, and not be tired after 1 play, it should have element to keep user to comeback like survivor.io".
+
+### 8a. Where it stands
+
+Measured on the code on 2026-12-16:
+
+- The whole gold sink is 12,045 gold: the workshop 3,045, the forks 3,600, trinket ranks 5,400.
+- A won Night pays about 500 gold from score (one per 200 points), plus coins, lanterns and tasks. So a player who wins maxes every gold sink in about 20 good runs.
+- After that the only long goal left is the moon ladder: 6 Nights by 10 moons, 60 steps. It shows only as a difficulty number in a picker. Nothing marks the ladder as progress, and climbing it pays nothing new.
+- The things that bring a player back today are 3 daily tasks, 1 weekly task, the Daily, the Weekly and the boards. All of them pay plain gold, which stops mattering once the sinks are full.
+
+Survivor.io keeps players for months with five things: a long gear grind (rarities, merging), hero levels and awakening, a chapter map where each step is a visible reward, daily sign-in gifts, and seasons with a reward track. The paid parts (energy, gacha, paid pass) stay out, as section 4 says. The shapes can come in, as long as the page promise holds: no energy, no timers that block play, no ads, and missing a day never costs anything.
+
+### 8b. Rules for every layer
+
+- **Power budget.** All meta power together stays within about +40% effective power over a fresh keeper (section 4). New layers mostly unlock choices and looks, not raw numbers. Every stat a layer adds is small and listed in its phase.
+- **Race boards stay fair.** The Daily, the Weekly and Long Shadow ignore every new stat, as they already ignore the workshop.
+- **No punishment for absence.** Nothing resets because a day was missed. Nothing counts down to a loss. A season that ends keeps everything already earned, and its track is free.
+- **Everything on this device,** in the meta save, with the same versioned loader and the same tests as the workshop.
+
+### 8c. The layers, in order
+
+| Phase | Layer | What it is | Why it keeps people |
+|---|---|---|---|
+| L0 | Early pacing (rules generation 9) | Base pickup reach up from 42. Humans leave XP behind while kiting: the bot reaches level 10 at 3:00, a human on a phone reached level 6. Measure with the pacing probe first. | The first minutes decide whether a new player stays. |
+| L1 | Keeper mastery | Each keeper levels from 1 to 30 with mastery XP from every run (score based). Each level pays gold; levels 10, 20 and 30 give a small keeper-only stat; levels 5, 15 and 25 unlock a lantern flame colour; level 30 a gold portrait frame. About 50 to 80 runs to master one keeper, so the five take months. | A long, visible track per hero, as Survivor.io hero levels. Gives each keeper a reason to be played. |
+| L2 | The ladder as a campaign | The 60 Night-and-moon steps become a stage map in the Night panel. The first win of each stage opens a stage chest: gold scaled by the stage, plus shards from moon 3 up. Stars are the three lanterns already kept. | Turns the moon number into the chapter map, where every step is a reward you can see. |
+| L3 | Shards and starred trinkets | Shards come from stage chests, bosses on moon 3 and up, and the season track. Trinkets get ranks 4 and 5 ("starred"), which cost shards and gold and add a second, small part to each trinket's rule. | A gear grind that lasts, without drops you can buy or gacha. |
+| L4 | Lantern calendar | Every day with at least one finished run lights the next lamp of a 7-lamp calendar. It counts days played, never a streak, so a missed day costs nothing. Lamp 7 gives shards and a flame colour every fourth loop. | A small gift on each return, the sign-in shape without the guilt. |
+| L5 | Seasons | A free 30-tier track per calendar month (UTC). Season points come from runs, tasks and the Weekly. Tiers pay gold, shards, flame colours and a season title. All 30 tiers are reachable in about 12 to 15 evenings of play. | A fresh goal every month, the main reason Survivor.io players return. |
+| L6 | Looks | Flame colours tint the keeper's light and lantern. Chosen in the keeper panel. Purely visual. | Rewards that never touch the power budget, so tracks can keep paying. |
+| L7 | Lobby | The menu becomes a lobby: the current stage's art, one Play button for the next stage, and a short row for Keepers, Workshop, Trinkets, Season and More. | Shows all of the above in one screen, as Survivor.io's lobby does, instead of a long list. |
+
+Each phase ships on its own and gets its own gates and Codex review (at most 5 rounds).
+
+### 8d. Status
+
+- Nothing shipped yet.
+
+## 9. Sources
 
 - Google Play listing: https://play.google.com/store/apps/details?id=com.dxx.firenow
 - App Store listing: https://apps.apple.com/us/app/survivor-io/id1528941310
