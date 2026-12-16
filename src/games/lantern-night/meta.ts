@@ -3,6 +3,7 @@ import { KEEPERS, MAX_MOON, type KeeperId, type WorkId } from "./content";
 import type { World } from "./world";
 import { FORKS, type ForkId, type Path } from "./workshop";
 import { TRINKETS, TRINKET_MAX, type TrinketId } from "./trinkets";
+import { isPal, type PalId } from "./pals";
 import { cleanSet, rollDaily, rollWeekly, taskKeys, type TaskSet } from "./tasks";
 import { mileKey, milestones, type MileGain } from "./nights";
 
@@ -26,6 +27,10 @@ export interface Meta {
   worn: TrinketId[];
   /** Won trinkets the player has already seen in the Trinkets panel. */
   seenT: TrinketId[];
+  /** The companion taken into runs (companions.ts), or null for none. */
+  pal: PalId | null;
+  /** Won companions the player has already seen in the Companion panel. */
+  seenP: PalId[];
   /** Today's tasks and this week's task (tasks.ts). */
   tasks: TaskSet;
   week: TaskSet;
@@ -57,6 +62,8 @@ export function loadMeta(now = new Date()): Meta {
     trk: cleanRanks(m.trk),
     worn: trinketIds(m.worn),
     seenT: trinketIds(m.seenT),
+    pal: isPal(m.pal) ? m.pal : null,
+    seenP: Array.isArray(m.seenP) ? [...new Set(m.seenP.filter(isPal))] : [],
     tasks: cleanSet(m.tasks, keys.day, rollDaily),
     week: cleanSet(m.week, keys.week, rollWeekly),
     miles: cleanMiles(m.miles),

@@ -10,6 +10,7 @@ import { finalBoss } from "./nights";
 import { onGround } from "./shape";
 import { killCoins } from "./props";
 import { BELL, HOOK, LOCKET, LOCKET_AT, STUB, tv } from "./trinkets";
+import { palGuard } from "./companions";
 
 /** Damage both ways: hits on shadows, kills and their drops, and hits on the keeper. */
 
@@ -96,6 +97,8 @@ export const HOOKS: OmenHooks = {
 export function hurt(w: World, amount: number, src: Enemy | null): void {
   // Generation 5: the Vault leap and the Bell Ward take no damage at all.
   if (w.inv > 0 || w.dead || (w.sk && w.sk.safe > 0)) return;
+  // The Crest Moth takes the hit instead, when its shield is ready.
+  if (palGuard(w)) return;
   const st = K.st;
   // Armor blocks at most 70% of a hit, so a stacked build still feels the late night.
   let dmg = Math.max(1, amount * 0.3, amount - st.armor) * edictMods(w).hurt;

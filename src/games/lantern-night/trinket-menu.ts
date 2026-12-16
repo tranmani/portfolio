@@ -42,9 +42,10 @@ export function trinketsLine(meta: Meta): string {
 /** `shadow` is set when the panel opens on the way into Long Shadow, to flag what does nothing there. */
 export function trinketPanel(sh: Shell, meta: Meta, back: () => void, keep?: Keep, shadow = false): void {
   // Opening the panel shows every newly won trinket, so the menu stops calling them new.
+  // The profile is read again first, so a trinket just won in another tab counts too.
+  syncMeta(meta);
   const fresh = newTrinkets(meta);
   if (fresh.length) {
-    syncMeta(meta);
     meta.seenT.push(...fresh);
     storeMeta(meta);
   }

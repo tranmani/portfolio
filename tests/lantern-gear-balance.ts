@@ -1,11 +1,13 @@
 import { KEEPERS, WORKS, type Levels } from "../src/games/lantern-night/content";
 import { FORKS, FORK_MAX, pathKey } from "../src/games/lantern-night/workshop";
 import { trinketKey, type TrinketId } from "../src/games/lantern-night/trinkets";
+import { isPal, palKey } from "../src/games/lantern-night/pals";
 import { playNight, playShadow } from "./lantern-bot";
 
 // How much the between-run gear adds (phase 7). Plays the same seeds with no gear, the old
-// workshop maxed, and everything maxed: forks on path A or B and three rank-3 trinkets.
-// npx vite-node tests/lantern-gear-balance.ts [moon] [seeds] [night] [path a|b] [trinkets,comma,separated]
+// workshop maxed, and everything maxed: forks on path A or B and three rank-3 trinkets. With a
+// companion named (phase 8), a last row adds it on top of everything.
+// npx vite-node tests/lantern-gear-balance.ts [moon] [seeds] [night] [path a|b] [trinkets,comma,separated] [companion]
 const moon = Number(process.argv[2] ?? 4);
 const seeds = Number(process.argv[3] ?? 4);
 const night = Number(process.argv[4] ?? 1);
@@ -19,8 +21,11 @@ for (const f of FORKS) {
   if (path === "b") full[pathKey(f.id)] = 1;
 }
 for (const t of worn) full[trinketKey(t)] = 3;
+const pal = process.argv[7];
+const rows: [string, Levels][] = [["none", {}], ["workshop", old], ["all gear", full]];
+if (isPal(pal)) rows.push([`+ ${pal}`, { ...full, [palKey(pal)]: 1 }]);
 
-for (const [name, shop] of [["none", {}], ["workshop", old], ["all gear", full]] as [string, Levels][]) {
+for (const [name, shop] of rows) {
   let wins = 0;
   let alive = 0;
   let runs = 0;

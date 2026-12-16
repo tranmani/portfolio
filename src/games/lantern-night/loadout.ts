@@ -1,12 +1,13 @@
-import type { Levels } from "./content";
+import { FEATS, type Levels } from "./content";
 import type { Meta } from "./meta";
 import { MILE_WIN, NIGHTS } from "./nights";
 import { FORKS, pathKey } from "./workshop";
+import { PALS, palById, palKey, type Pal, type PalId } from "./pals";
 import { SLOTS_MAX, TRINKETS, TRINKET_MAX, trinketById, trinketKey, type Trinket, type TrinketId } from "./trinkets";
 
 /**
  * What a player carries into a run from between runs: the workshop ranks, the
- * forked rows' chosen paths and the worn trinkets, all in one Levels map. The
+ * forked rows' chosen paths, the worn trinkets and the companion, all in one Levels map. The
  * World keeps that map as w.shop, so a saved run plays on with what it began
  * with, and the Daily passes {} to leave all of it at home.
  */
@@ -59,7 +60,22 @@ export function loadout(meta: Meta): Levels {
   const l: Levels = { ...meta.shop };
   for (const f of FORKS) if (meta.forks[f.id] === "b") l[pathKey(f.id)] = 1;
   for (const id of wornNow(meta)) l[trinketKey(id)] = trinketRank(meta, id);
+  const pal = palNow(meta);
+  if (pal) l[palKey(pal)] = 1;
   return l;
+}
+
+export const palUnlocked = (meta: Meta, p: Pal) => meta.feats.includes(p.feat);
+
+/** The companion taken into runs now: the chosen one, while it stays won. */
+export function palNow(meta: Meta): PalId | null {
+  const p = meta.pal ? palById(meta.pal) : undefined;
+  return p && palUnlocked(meta, p) ? p.id : null;
+}
+
+/** Companions won but not yet seen in the Companion panel. */
+export function newPals(meta: Meta): PalId[] {
+  return PALS.filter((p) => palUnlocked(meta, p) && !meta.seenP.includes(p.id)).map((p) => p.id);
 }
 
 /** One line naming the worn trinkets and their ranks, for the hero list. */
@@ -74,4 +90,23 @@ export function wornLine(meta: Meta): string {
 /** Trinkets won but not yet seen in the Trinkets panel, so the menu can say so once. */
 export function newTrinkets(meta: Meta): TrinketId[] {
   return TRINKETS.filter((t) => t.unlock && isUnlocked(meta, t) && !meta.seenT.includes(t.id)).map((t) => t.id);
+}
+
+/** What an achievement wins: its trinkets and companions, by name, for the toast and the Achievements panel. */
+export function featRewards(id: string): string[] {
+  const t = TRINKETS.filter((x) => x.unlock && "feat" in x.unlock && x.unlock.feat === id).map((x) => `${x.name} (trinket)`);
+  const p = PALS.filter((x) => x.feat === id).map((x) => `${x.name} (companion)`);
+  return [...t, ...p];
+}
+
+/** The results row for the achievements a run earned, and what they won. A toast can be covered by the next panel or the results. */
+export function featFacts(ids: string[]): [string, string][] {
+  return ids.length ? [["Achievements", featToast(ids).replace(/^Achievement: /, "")]] : [];
+}
+
+/** "Achievement: Lamplight. Won: Lodestone (trinket), Cinder Moth (companion)" */
+export function featToast(ids: string[]): string {
+  const names = ids.map((id) => FEATS.find((f) => f.id === id)?.name ?? id).join(", ");
+  const won = ids.flatMap(featRewards);
+  return `Achievement: ${names}${won.length ? `. Won: ${won.join(", ")}` : ""}`;
 }

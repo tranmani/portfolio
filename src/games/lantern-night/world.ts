@@ -7,6 +7,7 @@ import { applyBoon, newOmens, useOmenRand, type Affix, type Boon, type OmenState
 import type { PatternId } from "./bosses";
 import { newSkill, skillStats, type SkillId, type SkillState } from "./skill-data";
 import type { Formation } from "./formations";
+import type { PalState } from "./companions";
 import { forkBanish, forkPicks, forkRerolls } from "./workshop";
 import { INK, SUNPIN, THIMBLE, tv } from "./trinkets";
 
@@ -241,6 +242,7 @@ export type Ev =
   | { t: "timeup" }
   | { t: "wind" }
   | { t: "heart" }
+  | { t: "guard" }
   | { t: "chest"; text: string; big: boolean; prizes: Prize[] }
   | { t: "awake"; id: WeaponId }
   | { t: "elite" }
@@ -275,6 +277,10 @@ export interface World {
   gen: number;
   /** The Weekly's edicts (weekly.ts), kept with the run so it ends by the rules it was dealt. */
   edicts?: Edict[];
+  /** The companion moth's flight (companions.ts), in a run that took one. */
+  pal?: PalState;
+  /** Achievements earned during this run, for its results screen (a toast can be covered by the next panel). */
+  feats?: string[];
   /** Generation 6: the Night (nights.ts). Absent on Night 1, the meadow, as in every older save. */
   night?: number;
   om: OmenState;

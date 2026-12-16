@@ -2,6 +2,7 @@ import { sprite, roundRect, shortNum, compact } from "../core/canvas";
 import { ENEMIES, WEAPONS, CHARMS, DAWN, xpNeed, lv, type EnemyKind } from "./content";
 import { lightRadius, statsOf, bossAlive, watch, weaponNow, type World } from "./sim";
 import { art, glow, rgb, darkness, keeperArt, enemyArt, weaponIcon, awakeIcon, charmIcon, url } from "./art";
+import { drawPal } from "./companion-draw";
 import { drawOmens, markAura, markLabel, omenHud } from "./omen-draw";
 import { airLift, arenaLamps, bossBarMark, bossHud, drawArena, drawWarns, rageAura } from "./boss-draw";
 import { bossTitle } from "./bosses";
@@ -206,7 +207,7 @@ const GOLD = rgb("#ffd36b");
 const GEM_GLOW = GEM_COL.map(rgb);
 const ITEM_GLOW: Partial<Record<string, string>> = { heart: rgb("#ff6b81"), magnet: rgb("#8fe3ff"), bomb: rgb("#fff1c4") };
 
-/** The keeper, with whatever its skill draws under and over it. */
+/** The keeper, with whatever its skill draws under and over it, and its companion moth. */
 function drawKeeper(c: CanvasRenderingContext2D, w: World, k: number, moving: boolean): void {
   const blink = w.inv > 0 && Math.floor(w.t * 20) % 2 === 0;
   skillUnder(c, w);
@@ -227,6 +228,7 @@ function drawKeeper(c: CanvasRenderingContext2D, w: World, k: number, moving: bo
     }
   }
   skillOver(c, w);
+  drawPal(c, w, k);
 }
 
 export function draw(c: CanvasRenderingContext2D, w: World, S: Screen, stick: Stick, alpha: number): void {

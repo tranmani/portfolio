@@ -215,6 +215,18 @@ Status:
   - The Weekly has its own world board (`weekly:<ISO week>`). A run dealt on Sunday can still be finished and posted on Monday (UTC); the leaderboards then show last week's board under this week's. After that the run is kept on this device only.
   - A Weekly run saves in its own slot (`save-weekly:lantern-night`), so a page from before the Weekly never reads or overwrites it.
   - The scores Worker needs a redeploy to accept the weekly boards (`workers/scores`).
+- Phase 8b shipped: companions (P3). One moth flies with the keeper. It is chosen in a "Companion" row on the hero screen, next to Trinkets.
+  - Four moths, each won by one achievement and each with one behaviour:
+    - Gilded Gleaner (Gilded wings): flies out for XP gems up to 320 away and sends each cluster to the keeper. It idles in Long Shadow, which has no XP.
+    - Hush Moth (No hit): every 6 seconds, when a shadow is near, a pulse slows the shadows within 140 for 2 seconds.
+    - Crest Moth (Steady hands): takes one hit, then needs 15 seconds to ready its shield again. A ring around it shows when the shield is ready.
+    - Cinder Moth (Lamplight): darts at the nearest shadow within 200 and bites it about once a second. The bite grows with Might and level and never crits.
+  - The companion goes into Survival, Endless and Long Shadow. The Daily and the Weekly leave it at home, like trinkets. It travels in the run's upgrade levels (`p:<id>`), so a saved run flies the same moth after a reload.
+  - The companion logic uses no random numbers, so it never shifts the run's seed.
+  - The achievements list names what each achievement wins. The achievement message names the trinkets and companions it unlocks. An achievement earned as a run ends appears on the results screen.
+  - Balance bot results (`tests/lantern-gear-balance.ts`, with a companion added on top of all gear), Night 3, moon 0, 4 seeds per keeper:
+    - Night wins stay at 19 or 20 of 20 with every moth.
+    - Long Shadow damage: all gear 45,200; with Hush 48,900 (+8%); with Cinder 51,300 (+13%); Gleaner and Crest add nothing there. The Cinder bite was lowered from 14 to 11. That barely moved the figure, because the Cinder's kills change the drops and so the rest of the run. The figure is mostly that change, not bite damage.
 
 | Phase | Contents | Why this order |
 |---|---|---|

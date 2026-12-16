@@ -29,7 +29,7 @@ import { SKILLS, skillLevel } from "./skill-data";
 import { SHADOW_BOSS, SHADOW_EVERY, SHADOW_PICKS, SHADOW_TIME, newShadow } from "./shadow";
 import { goldParts, runScore } from "./score";
 import { runFacts, settle } from "./tasks";
-import { loadout } from "./loadout";
+import { featFacts, featToast, loadout } from "./loadout";
 import { workshopPanel } from "./workshop-menu";
 import { followRunTabs, newRunId, savedId } from "./run-tabs";
 import { trinketPanel, trinketsLine } from "./trinket-menu";
@@ -45,10 +45,7 @@ const info = gameBySlug("lantern-night");
 const sh = shell();
 
 // The canvas is silent to screen readers, so a boss's arrival (drawn as a name card) is read out here.
-const sr = document.createElement("p");
-sr.className = "gx-sr";
-sr.setAttribute("role", "status");
-sr.setAttribute("aria-live", "polite");
+const sr = h("p", { class: "gx-sr", role: "status", "aria-live": "polite" });
 sh.stage.append(sr);
 const GAME = info.slug;
 const SAVE = `save:${GAME}`;
@@ -525,6 +522,9 @@ function handle(): void {
       case "heart":
         tone(660, 0.15, { type: "sine", vol: 0.07 });
         break;
+      case "guard":
+        tone(988, 0.12, { type: "triangle", vol: 0.06, to: 1319 });
+        break;
       case "prop":
         noise(0.12, 0.06, e.k === "urn" ? 600 : 2200);
         break;
@@ -686,7 +686,7 @@ function finish(): void {
           ["Time", ww.over ? `${SHADOW_TIME / 60} min, the whole fight` : `${ww.dead ? "fell" : "left"} at ${clock}`],
           ["Picks", String(ww.level - 1 - ww.pending)],
           gold,
-          ...done,
+          ...done, ...featFacts(ww.feats ?? []),
           ["Build", build.join(", ")],
         ]
       : [
@@ -699,7 +699,7 @@ function finish(): void {
           ...(ww.edicts?.length ? [["Edicts", edictNames(ww.edicts)] as [string, string]] : []),
           gold,
           ...(lit.length ? [["Lanterns lit", lanternText(lit)] as [string, string]] : []),
-          ...done,
+          ...done, ...featFacts(ww.feats ?? []),
           ["Build", build.join(", ")],
         ],
     // Again deals a fresh Daily (it may be a new day); the Weekly keeps the hero and deals this week's edicts.
@@ -715,8 +715,9 @@ function checkFeats(end = false): void {
   const got = unlockFeats(meta, w);
   if (!got.length) return;
   for (const id of got) track("feat", { id });
+  (w.feats ??= []).push(...got);
   storeMeta(meta);
-  if (!end) toast(sh, `Achievement: ${got.map((id) => FEATS.find((f) => f.id === id)?.name ?? id).join(", ")}`, 2400);
+  if (!end) toast(sh, featToast(got), 3000);
 }
 
 // ---- Menus ----

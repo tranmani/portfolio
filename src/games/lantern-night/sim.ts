@@ -18,6 +18,7 @@ import { nightDef } from "./nights";
 import { COURT, entry, hold as stay, shapeOf } from "./shape";
 import { formMove } from "./formations";
 import { shadowTick } from "./shadow";
+import { stepPal } from "./companions";
 
 /** The keeper's body, for the map's edges and pillars. */
 const KEEPER_R = 14;
@@ -189,6 +190,7 @@ export function step(w: World, dt: number, mx: number, my: number): void {
   if (w.beams) stepBeams(w, dt);
   if (w.zaps) stepZaps(w, dt);
   if (w.props) stepProps(w, lightRadius(w));
+  stepPal(w, dt);
   stepPickups(w, dt);
 
   for (const f of w.fx) {
