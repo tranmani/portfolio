@@ -560,8 +560,8 @@ function openDaily(): void {
       if (s) {
         journal.max("shells", g.daily?.shells ?? 0);
         chime(s.shell === 7 ? 523 : 659, s.shell === 7 ? 6 : 4, 0.08);
-        toast(sh, `Tide shell ${s.shell} of 7: ${tierText(s.pay)}`, 2400);
-        say(`Tide shell ${s.shell} of 7 collected: ${tierText(s.pay)}.`);
+        toast(sh, `Daily gift ${s.shell} of 7: ${tierText(s.pay)}`, 2400);
+        say(`Daily gift ${s.shell} of 7 collected: ${tierText(s.pay)}.`);
         drain();
         progress();
         persist();
@@ -846,7 +846,7 @@ function showMenu(): void {
     saved: (m) => {
       const s = savedRun(m.id);
       if (!s) return null;
-      return m.id === "daily" ? `${Math.max(0, Math.ceil((RUSH_SECONDS - s.g.isle.time) / 60))} min left · ${shortCoins(s.g.isle.earned)} coins` : `${islandDef(s.g.isle.idx).name} · ${s.g.pearls} Pearls · ${shortCoins(s.g.isle.coins)} coins${shellReady(s.g, Date.now()) ? " · tide shell ready" : ""}${boatHome(s.g, Date.now()) ? " · boat home" : ""}`;
+      return m.id === "daily" ? `${Math.max(0, Math.ceil((RUSH_SECONDS - s.g.isle.time) / 60))} min left · ${shortCoins(s.g.isle.earned)} coins` : `${islandDef(s.g.isle.idx).name} · ${s.g.pearls} Pearls · ${shortCoins(s.g.isle.coins)} coins${shellReady(s.g, Date.now()) ? " · daily gift ready" : ""}${boatHome(s.g, Date.now()) ? " · boat is back" : ""}`;
     },
     onResume: (m) => {
       const s = savedRun(m.id);

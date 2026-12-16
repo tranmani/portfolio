@@ -143,7 +143,7 @@ export function tierText(t: Tier): string {
   if (t.pearls) parts.push(`+${t.pearls} Pearls`);
   if (t.crates) parts.push(`${t.crates} gift crates`);
   if (t.gull) parts.push(`Golden gull for ${t.gull} s`);
-  if (t.relic || !parts.length) parts.push(`${parts.length ? "a" : "A"} Tide Relic: +${Math.round(RELIC_BONUS * 100)}% income for good`);
+  if (t.relic || !parts.length) parts.push(`${parts.length ? "a" : "A"} Golden Shell: +${Math.round(RELIC_BONUS * 100)}% income for good`);
   return parts.join(" and ");
 }
 

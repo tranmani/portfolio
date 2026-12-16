@@ -257,7 +257,7 @@ export class Hud {
       this.dailyBtn.classList.toggle("mi-ready", glow);
       attr(
         this.dailyBtn,
-        `Daily. ${shell ? "Today's tide shell is ready to collect. " : ""}${home ? "The boat is home. " : idle ? "The boat waits in the harbor. " : ""}${open ? `${open} of ${DAILY_TASKS} tasks still open.` : "All tasks done today."}`,
+        `Daily. ${shell ? "Your daily gift is ready. " : ""}${home ? "The boat is back. " : idle ? "The boat is ready to sail. " : ""}${open ? `${open} of ${DAILY_TASKS} tasks still open.` : "All tasks done today."}`,
       );
     }
     const sailing = g.mode === "run" && met;

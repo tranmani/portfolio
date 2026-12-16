@@ -14,11 +14,11 @@ import type { Game, Voyage } from "./state";
 /** The six curio sets, one per island kind, in island order. */
 export const SETS = [
   { id: "meadow", name: "Meadow", bonus: "+10% income" },
-  { id: "palm", name: "Palm", bonus: "Crates come 5% sooner" },
-  { id: "frost", name: "Frost", bonus: "Earn 60% of normal income while away, not half" },
-  { id: "shroom", name: "Shroom", bonus: "+1 Pearl every sail" },
-  { id: "ember", name: "Ember", bonus: "Orders pay 25% more" },
-  { id: "cloud", name: "Cloud", bonus: "The gull's double income lasts 10 s longer" },
+  { id: "palm", name: "Palm", bonus: "crates come 5% sooner" },
+  { id: "frost", name: "Frost", bonus: "earn 60% while away, up from 50%" },
+  { id: "shroom", name: "Shroom", bonus: "+1 Pearl each time you sail on" },
+  { id: "ember", name: "Ember", bonus: "orders pay 25% more" },
+  { id: "cloud", name: "Cloud", bonus: "double income from the golden gull lasts 10 s longer" },
 ] as const;
 
 export type SetId = (typeof SETS)[number]["id"];

@@ -1,13 +1,14 @@
 /**
- * The boat and the curio cabinet: send the boat to an island already reached,
- * watch it sail, unload what it brought home, and look over the thirty curios.
+ * The boat and the treasures (called curios in the code): send the boat to an
+ * island already reached, watch it sail, unload what it brought home, and look
+ * over all thirty treasures.
  * main.ts owns the game; these panels only call back into it.
  */
 import { chime } from "../core/audio";
 import { h, showPanel, type Action, type Shell } from "../core/ui";
 import { journal } from "./feats";
 import { hoursMinutes, pearlScale, pearlsText } from "./daily";
-import { forgetPanel, livePanel, setSub } from "./panels";
+import { bodyActs, forgetPanel, livePanel, setSub } from "./panels";
 import type { Game } from "./state";
 import {
   CURIOS,
@@ -46,7 +47,7 @@ function sendBoat(host: BoatHost, set: number, len: number): void {
   const g = host.game();
   if (!g || !startVoyage(g, set, len)) return;
   chime(587, 3, 0.07);
-  host.say("The boat sets sail.");
+  host.say("The boat is on its way.");
   host.saved();
   boatPanel(host);
 }
@@ -57,7 +58,7 @@ function emptyBoat(host: BoatHost): Haul | null {
   if (!g || !haul) return null;
   chime(784, 5, 0.08);
   const fresh = haul.got.filter((x) => x.fresh).map((x) => CURIOS[x.n]!.name);
-  host.say(`The boat brought ${haul.got.length} curio${haul.got.length > 1 ? "s" : ""}${fresh.length ? `, new: ${fresh.join(", ")}` : ""}${haul.pearls ? `, and ${pearlsText(haul.pearls)}` : ""}.`);
+  host.say(`The boat brought ${treasures(haul.got.length)}${fresh.length ? `, new: ${fresh.join(", ")}` : ""}${haul.pearls ? `, and ${pearlsText(haul.pearls)}` : ""}.`);
   journal.max("curios", CURIOS.filter((c) => curioLevel(g, c.n) > 0).length);
   journal.max("voyages", g.voyages ?? 0);
   host.saved();
@@ -72,18 +73,20 @@ function bestSet(g: Game): number {
 }
 
 const setPic = (s: number) => CURIOS[s * PER_SET]!.pic;
+const treasures = (n: number) => `${n} treasure${n === 1 ? "" : "s"}`;
 
 /** A short line for the Daily panel's Voyage button. */
 export function boatLine(g: Game, now = Date.now()): string {
   const v = g.voyage;
-  if (!v) return "In the harbor: send it out";
-  if (boatHome(g, now)) return `Home from ${SETS[v.set]!.name}: unload it`;
-  return `At sea to ${SETS[v.set]!.name} · ${hoursMinutes(voyageLeft(v, now))} left`;
+  if (!v) return "Ready to sail";
+  if (boatHome(g, now)) return "It's back!";
+  return `Back in ${hoursMinutes(voyageLeft(v, now))}`;
 }
 
 export function cabinetLine(g: Game): string {
   const owned = CURIOS.filter((c) => curioLevel(g, c.n) > 0).length;
-  return `${owned} of ${CURIOS.length} found · +${Math.round(curioLevels(g) * CURIO_BONUS * 100)}% income`;
+  const pct = Math.round(curioLevels(g) * CURIO_BONUS * 100);
+  return `${owned} of ${CURIOS.length} found${pct ? ` · +${pct}%` : ""}`;
 }
 
 /** Opens the boat panel in whatever state the boat is in. */
@@ -115,22 +118,22 @@ function harborPanel(host: BoatHost, g: Game, chosen: number, keepFocus = false)
     return b;
   });
   const s = SETS[chosen]!;
-  const actions: Action[] = LENGTHS.map((l, k) => ({
-    label: `Sail for ${l.label}`,
-    sub: `${l.curios} curio${l.curios > 1 ? "s" : ""}${l.pearls ? ` + ${pearlsText(l.pearls * scale)}` : ""}${k === SURE_NEW && setOwned(g, chosen) < PER_SET ? " · one you don't have yet" : ""}`,
+  const trips: Action[] = LENGTHS.map((l, k) => ({
+    label: l.label,
+    sub: `${treasures(l.curios)}${l.pearls ? ` + ${pearlsText(l.pearls * scale)}` : ""}${k === SURE_NEW && setOwned(g, chosen) < PER_SET ? ", 1 surely new" : ""}`,
     primary: k === SURE_NEW,
     onClick: () => sendBoat(host, chosen, k),
   }));
-  actions.push({ label: "Back", onClick: host.back });
   showPanel(host.sh, {
-    kicker: "Voyage",
-    title: "Send the boat out",
+    kicker: "Boat",
+    title: "Send the boat",
     body: [
-      blurb("The boat keeps sailing while the game is closed. Pick an island and how long to stay away."),
-      h("div", { class: "mi-dests", role: "group", "aria-label": "Destination" }, ...dests),
-      blurb(`${s.name} set bonus, once all five are found: ${s.bonus}.`, "mi-dest-bonus"),
+      blurb("Pick an island and how long to go. The boat brings back treasures, even while the game is closed."),
+      h("div", { class: "mi-dests", role: "group", "aria-label": "Island" }, ...dests),
+      bodyActs(trips),
+      blurb(`Find all 5 ${s.name} treasures: ${s.bonus}.`, "mi-dest-bonus"),
     ],
-    actions,
+    actions: [{ label: "Back", onClick: host.back }],
   });
   // The panel was rebuilt under the player's finger or key: stay on the destination they chose.
   if (keepFocus) dests[chosen]!.focus({ preventScroll: true });
@@ -142,19 +145,19 @@ function seaPanel(host: BoatHost, g: Game): void {
   const fill = h("span", { class: "mi-task-fill" });
   const left = blurb("", "mi-sea-left");
   showPanel(host.sh, {
-    kicker: "Voyage",
-    title: `At sea to ${SETS[v.set]!.name}`,
+    kicker: "Boat",
+    title: "The boat is away",
     body: [
       h("div", { class: "mi-sea" }, h("img", { src: setPic(v.set), alt: "", class: "mi-sea-pic" }), h("span", { class: "mi-task-bar mi-sea-bar", "aria-hidden": "true" }, fill)),
       left,
-      blurb(`Out for ${l.label}: it brings ${l.curios} curio${l.curios > 1 ? "s" : ""} home${l.pearls ? ` and ${pearlsText(l.pearls * pearlScale(g))}` : ""}. Come back when it docks.`),
+      blurb(`It went to ${SETS[v.set]!.name} for ${l.label} and will bring ${treasures(l.curios)}${l.pearls ? ` and ${pearlsText(l.pearls * pearlScale(g))}` : ""}.`),
     ],
     actions: [{ label: "Back", onClick: host.back }],
   });
   const refresh = () => {
     if (boatHome(g)) return homePanel(host, g);
     fill.style.width = `${Math.round(voyageDone(v) * 100)}%`;
-    const s = `Home in ${hoursMinutes(voyageLeft(v))}.`;
+    const s = `Back in ${hoursMinutes(voyageLeft(v))}`;
     if (left.textContent !== s) left.textContent = s;
   };
   livePanel("boat", refresh);
@@ -165,20 +168,23 @@ function homePanel(host: BoatHost, g: Game): void {
   forgetPanel();
   const v = g.voyage!;
   showPanel(host.sh, {
-    kicker: "Voyage",
-    title: "The boat is home",
-    body: [h("div", { class: "mi-sea" }, h("img", { src: setPic(v.set), alt: "", class: "mi-sea-pic mi-bob" })), blurb(`It is back from the ${SETS[v.set]!.name} islands with its hold full.`)],
-    actions: [
-      {
-        label: "Unload the boat",
-        primary: true,
-        onClick: () => {
-          const haul = emptyBoat(host);
-          if (haul) haulPanel(host, haul);
+    kicker: "Boat",
+    title: "The boat is back",
+    body: [
+      h("div", { class: "mi-sea" }, h("img", { src: setPic(v.set), alt: "", class: "mi-sea-pic mi-bob" })),
+      blurb(`It brought treasures from ${SETS[v.set]!.name}.`),
+      bodyActs([
+        {
+          label: "See what it found",
+          primary: true,
+          onClick: () => {
+            const haul = emptyBoat(host);
+            if (haul) haulPanel(host, haul);
+          },
         },
-      },
-      { label: "Back", onClick: host.back },
+      ]),
     ],
+    actions: [{ label: "Back", onClick: host.back }],
   });
 }
 
@@ -200,20 +206,20 @@ function haulPanel(host: BoatHost, haul: Haul): void {
   forgetPanel();
   const g = host.game();
   if (!g) return;
-  const cards = haul.got.map((x) => curioCard(g, x.n, x.fresh ? "New!" : x.spare ? `+${haul.share} P` : `Level ${x.lv}`, x.lv));
+  const cards = haul.got.map((x) => curioCard(g, x.n, x.fresh ? "New!" : x.spare ? `+${haul.share} P` : `Lv ${x.lv}`, x.lv));
   const fresh = haul.got.filter((x) => x.fresh).length;
   showPanel(host.sh, {
-    kicker: "Voyage",
-    title: fresh ? `${fresh} new curio${fresh > 1 ? "s" : ""}!` : "The hold, unloaded",
+    kicker: "Boat",
+    title: fresh ? `${fresh} new treasure${fresh > 1 ? "s" : ""}!` : `It found ${treasures(haul.got.length)}`,
     body: [
       h("ul", { class: "mi-curios mi-haul" }, ...cards),
-      blurb(`${haul.pearls ? `+${pearlsText(haul.pearls)}. ` : ""}Every curio level adds ${Math.round(CURIO_BONUS * 100)}% to all income.${setDone(g, haul.set) ? ` The ${SETS[haul.set]!.name} set is complete: ${SETS[haul.set]!.bonus}.` : ""}`),
+      blurb(`${haul.pearls ? `+${pearlsText(haul.pearls)}. ` : ""}Each treasure level adds ${Math.round(CURIO_BONUS * 100)}% to your income.${setDone(g, haul.set) ? ` All 5 ${SETS[haul.set]!.name} treasures found: ${SETS[haul.set]!.bonus}.` : ""}`),
+      bodyActs([
+        { label: "Send it again", primary: true, onClick: () => boatPanel(host) },
+        { label: "All treasures", onClick: () => cabinetPanel(host) },
+      ]),
     ],
-    actions: [
-      { label: "Send it out again", primary: true, onClick: () => boatPanel(host) },
-      { label: "Curio cabinet", onClick: () => cabinetPanel(host) },
-      { label: "Back", onClick: host.back },
-    ],
+    actions: [{ label: "Back", onClick: host.back }],
   });
 }
 
@@ -227,18 +233,21 @@ export function cabinetPanel(host: BoatHost): void {
       { class: `mi-set${setDone(g, k) ? " done" : ""}`, "aria-label": `${s.name} set` },
       h("h3", { class: "mi-set-h" }, `${s.name} · ${setOwned(g, k)} of ${PER_SET}`),
       h("ul", { class: "mi-curios" }, ...Array.from({ length: PER_SET }, (_, r) => curioCard(g, k * PER_SET + r))),
-      blurb(`${setDone(g, k) ? "✓ " : "Full set: "}${s.bonus}`, "mi-set-bonus"),
+      blurb(setDone(g, k) ? `✓ ${s.bonus[0]!.toUpperCase()}${s.bonus.slice(1)}` : `Find all 5: ${s.bonus}`, "mi-set-bonus"),
     ),
   );
   let boatBtn: HTMLButtonElement | undefined;
   showPanel(host.sh, {
-    kicker: "Curios",
-    title: "Curio cabinet",
-    body: [blurb(`${cabinetLine(g)}. A second copy raises a curio's level, up to ${CURIO_MAX}; past that, a copy pays Pearls.`), ...sets],
-    actions: [
-      { label: "Voyage", sub: boatLine(g), onClick: () => boatPanel(host), ref: (b) => (boatBtn = b) },
-      { label: "Back", onClick: host.back },
+    kicker: "Treasures",
+    title: "Your treasures",
+    body: [
+      blurb(
+        `${CURIOS.filter((c) => curioLevel(g, c.n) > 0).length} of ${CURIOS.length} found, +${Math.round(curioLevels(g) * CURIO_BONUS * 100)}% income. The boat finds them. A copy of one you have levels it up (max ${CURIO_MAX}); after that, copies give Pearls.`,
+      ),
+      bodyActs([{ label: "Boat", sub: boatLine(g), onClick: () => boatPanel(host), ref: (b) => (boatBtn = b) }]),
+      ...sets,
     ],
+    actions: [{ label: "Back", onClick: host.back }],
   });
-  livePanel("cabinet", () => setSub(boatBtn, "Voyage", boatLine(g), false));
+  livePanel("cabinet", () => setSub(boatBtn, "Boat", boatLine(g), false));
 }

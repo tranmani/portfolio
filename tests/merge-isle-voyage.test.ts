@@ -169,8 +169,8 @@ describe("merge isle voyage saves", () => {
 });
 
 describe("merge isle reward text", () => {
-  it("names both rewards of a relic shell", () => {
-    expect(tierText({ at: 0, pearls: 6, relic: 1 })).toMatch(/\+6 Pearls and a Tide Relic/);
+  it("names both rewards of a Golden Shell gift", () => {
+    expect(tierText({ at: 0, pearls: 6, relic: 1 })).toMatch(/\+6 Pearls and a Golden Shell/);
     expect(tierText({ at: 0, crates: 2 })).toBe("2 gift crates");
   });
 });

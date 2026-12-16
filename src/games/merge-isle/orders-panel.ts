@@ -131,7 +131,7 @@ export function ordersPanel(sh: Shell, g: Game, onShip: (k: number) => void, bac
     text(festNext, done ? `Track complete with ${f.pts} points. A new festival starts on Monday.` : `Reward ${f.got + 1} of ${FEST_TIERS.length} at ${next!.at} points (${f.pts} now): ${tierText(next!)}`);
     const stars = totalStars(g);
     const relics = g.relics ?? 0;
-    text(bonus, `For good: ${stars} mastery star${stars === 1 ? "" : "s"} (+${Math.round(STAR_BONUS * 100 * stars)}%) · ${relics} Tide Relic${relics === 1 ? "" : "s"} (+${Math.round(RELIC_BONUS * 100 * relics)}%)`);
+    text(bonus, `For good: ${stars} mastery star${stars === 1 ? "" : "s"} (+${Math.round(STAR_BONUS * 100 * stars)}%) · ${relics} Golden Shell${relics === 1 ? "" : "s"} (+${Math.round(RELIC_BONUS * 100 * relics)}%)`);
   };
   refresh();
   first = false;

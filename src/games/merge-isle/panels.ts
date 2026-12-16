@@ -3,6 +3,7 @@
  * coming in and updates in place), the Pearl perks, the building book, the
  * sail screen, earnings while away and How to play.
  */
+import { unlock } from "../core/audio";
 import { h, showPanel, toast, type Action, type Shell } from "../core/ui";
 import { BUILDINGS, NAMED, PERKS, SHOP, buildingName, islandDef, perkDef, shopDef, shortCoins, type PerkId, type ShopId } from "./content";
 import { buyPerk, buyShop, canPerk, crateSooner, perkCost, sailPearls, shopCost, shopMax } from "./rules";
@@ -243,9 +244,9 @@ export function howPanel(sh: Shell, back: () => void): void {
     ["Sail", "Reach the island's goal building to sail on. Sailing pays Pearls for permanent perks; every island has its own twist."],
     ["Orders", "Once you build a Cottage, ships come to the island asking for a building. Ship one for a big pile of coins, and Pearls for the bigger ones. The building leaves your island."],
     ["Stars", "Every 10, 50 and 250 merges into one building earn it a mastery star. Each star raises all income 2% for good."],
-    ["Festival", "Each week has a festival with its own featured building. Your merges and orders fill the festival track and pay Pearls, crates and gulls on the way. The last reward is a Tide Relic: +10% income for good."],
-    ["Daily", "Every day you visit, a tide shell washes up with Pearls, gift crates or a golden gull; every seventh is bigger, and every 28th holds a Tide Relic. Missed days cost nothing. Three daily tasks pay Pearls too, and finishing all three pays more. New tasks come at midnight UTC."],
-    ["Voyages", "From Daily (or V), send the boat to an island you have reached for 30 minutes, 4 hours or 12 hours. It sails on the real clock, even with the game closed, and brings home curios from that island's set. Each curio level adds 1% to all income, up to level 5, and a full set of five adds its own bonus. The 12-hour voyage always brings a curio the set is still missing."],
+    ["Festival", "Each week has a festival with its own featured building. Your merges and orders fill the festival track and pay Pearls, crates and gulls on the way. The last reward is a Golden Shell: +10% income for good."],
+    ["Daily", "Each day you play, you get a gift: Pearls, gift crates or a golden gull. Day 7 gives more, and every 28th gift you collect is a Golden Shell. Missing a day is fine. Three daily tasks pay Pearls too, with a bonus for doing all three. New tasks come at midnight UTC."],
+    ["Boat", "From Daily (or V), send the boat to an island you have reached for 30 minutes, 4 hours or 12 hours. It keeps going while the game is closed and brings back treasures from that island. The boat can visit 6 islands, and each has 5 treasures. Each treasure level adds 1% to your income, up to level 5. Find all 5 from one island for an extra bonus. The 12-hour trip always brings one you don't have yet."],
     ["Rush", "Island Rush is the daily: five minutes, one island, no perks. Earn as many coins as you can."],
   ];
   showPanel(sh, {
@@ -253,4 +254,22 @@ export function howPanel(sh: Shell, back: () => void): void {
     body: [h("dl", { class: "gx-facts mi-how" }, ...rows.flatMap(([k, v]) => [h("dt", null, k), h("dd", null, v)]))],
     actions: [{ label: "Back", primary: true, onClick: back }],
   });
+}
+
+/** Buttons inside a panel's body, so a main choice sits right under what it is about rather than at the bottom. */
+export function bodyActs(actions: Action[], cls = ""): HTMLElement {
+  return h(
+    "div",
+    { class: `gx-acts mi-body-acts ${cls}`.trim() },
+    ...actions.map((a) => {
+      const b = h("button", { type: "button", class: a.primary ? "gx-act gx-primary" : "gx-act" }, h("span", null, a.label));
+      if (a.sub) b.append(h("small", null, a.sub));
+      a.ref?.(b);
+      b.addEventListener("click", () => {
+        unlock();
+        a.onClick();
+      });
+      return b;
+    }),
+  );
 }

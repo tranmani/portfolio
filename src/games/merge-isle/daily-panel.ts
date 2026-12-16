@@ -1,6 +1,6 @@
 /**
- * The Daily panel: the tide calendar's seven shells and today's three tasks,
- * with the button that collects today's shell. It stays open while the island
+ * The Daily panel: the row of seven daily gifts and today's three tasks,
+ * with the button that collects today's gift. It stays open while the island
  * earns and updates in place, so task bars fill as the player merges behind it.
  */
 import { h, showPanel, type Action, type Shell } from "../core/ui";
@@ -20,7 +20,7 @@ import {
   untilNewDay,
   pearlsText,
 } from "./daily";
-import { livePanel, setSub } from "./panels";
+import { bodyActs, livePanel, setSub } from "./panels";
 import { boatHome } from "./voyage";
 import { boatLine, cabinetLine } from "./voyage-panel";
 import type { Game } from "./state";
@@ -30,7 +30,7 @@ const blurb = (text: string, cls = "") => h("p", { class: `gx-blurb ${cls}`.trim
 
 /** A short label for a shell's reward, to print under it. */
 function shortPay(t: Tier): string {
-  if (t.relic) return "Relic";
+  if (t.relic) return "Golden";
   if (t.pearls) return `${t.pearls} P`;
   if (t.crates) return `${t.crates} crates`;
   return "Gull";
@@ -63,15 +63,12 @@ export function dailyPanel(sh: Shell, g: Game, onCollect: () => void, back: () =
       "li",
       { class: cls },
       h("span", { class: "mi-shell-pic", "aria-hidden": "true" }),
-      h("span", { class: "mi-shell-day" }, `Day ${k + 1}`),
-      h("span", { class: "mi-shell-pay" }, on ? "✓" : shortPay(pay)),
-      h("span", { class: "gx-sr" }, `${on ? "Collected" : today ? "Ready today" : "Coming"}: ${tierText(pay)}.`),
+      h("span", { class: "mi-shell-day", "aria-hidden": "true" }, `Day ${k + 1}`),
+      h("span", { class: "mi-shell-pay", "aria-hidden": "true" }, on ? "✓" : shortPay(pay)),
+      h("span", { class: "gx-sr" }, `Day ${k + 1}, ${on ? "collected" : today ? "ready today" : "coming"}: ${tierText(pay)}.`),
     );
   });
   const nextPay = shellPay(d.shells + 1, scale).pay;
-  const tideLine = ready
-    ? `Today's shell holds ${tierText(nextPay)}.`
-    : `Shell ${lit} of ${SHELLS} collected. Tomorrow's holds ${tierText(nextPay)}.`;
 
   const rows = d.tasks.map((t) => {
     const def = taskDef(t.id);
@@ -91,24 +88,28 @@ export function dailyPanel(sh: Shell, g: Game, onCollect: () => void, back: () =
   const sweep = blurb("", "mi-sweep");
   const reset = blurb("", "mi-reset");
 
-  const actions: Action[] = [];
-  if (ready) actions.push({ label: "Collect today's shell", sub: tierText(nextPay), primary: true, onClick: onCollect });
+  // The main buttons sit near the top, under the gift row, so nothing important needs a scroll.
   let boatBtn: HTMLButtonElement | undefined;
-  actions.push({ label: "Voyage", sub: boatLine(g), primary: !ready && boatHome(g), onClick: links.boat, ref: (b) => (boatBtn = b) });
-  actions.push({ label: "Curio cabinet", sub: cabinetLine(g), onClick: links.cabinet });
-  actions.push({ label: "Back", onClick: back });
+  const side: Action[] = [
+    { label: "Boat", sub: boatLine(g), primary: !ready && boatHome(g), onClick: links.boat, ref: (b) => (boatBtn = b) },
+    { label: "Treasures", sub: cabinetLine(g), onClick: links.cabinet },
+  ];
+  const actions: Action[] = [{ label: "Back", onClick: back }];
 
   showPanel(sh, {
     kicker: "Daily",
-    title: ready ? "A tide shell washed up" : "Today on the island",
+    title: ready ? "Your daily gift is here" : "Daily tasks",
     body: [
       h(
         "section",
-        { class: "mi-tide", "aria-label": "Tide calendar" },
+        { class: "mi-tide", "aria-label": "Daily gifts" },
         h("ol", { class: "mi-shells" }, ...shells),
-        blurb(tideLine, "mi-tide-line"),
-        blurb("One shell for every day you visit. Missed days cost nothing; the row just waits for you.", "mi-tide-note"),
+        ready
+          ? bodyActs([{ label: "Collect gift", sub: tierText(nextPay), primary: true, onClick: onCollect }])
+          : blurb(`Next gift tomorrow: ${tierText(nextPay)}.`, "mi-tide-line"),
+        blurb("A gift for every day you play. Missing a day is fine: you keep your place.", "mi-tide-note"),
       ),
+      bodyActs(side, "mi-pair"),
       h("section", { class: "mi-tasks", "aria-label": "Today's tasks" }, h("h3", { class: "mi-tasks-h" }, "Today's tasks"), h("ul", null, ...rows.map((r) => r.row)), sweep),
       reset,
     ],
@@ -123,18 +124,18 @@ export function dailyPanel(sh: Shell, g: Game, onCollect: () => void, back: () =
     // A new day began with the panel open: deal it again so the tasks and the shell are today's.
     // So does a Pearl haul that moves the reward scale, so every quote matches what it pays.
     if (gameDay(g) !== day || pearlScale(g) !== scale) return dailyPanel(sh, g, onCollect, back, links);
-    setSub(boatBtn, "Voyage", boatLine(g), false);
+    setSub(boatBtn, "Boat", boatLine(g), false);
     for (const r of rows) {
       const done = r.t.paid;
       r.row.classList.toggle("done", done);
       r.fill.style.width = `${Math.round((Math.min(r.t.prog, r.def.n) / r.def.n) * 100)}%`;
       text(r.count, done ? "Done" : `${Math.floor(r.t.prog)} / ${r.def.n}`);
-      text(r.pay, done ? "✓ paid" : `+${pearlsText(r.def.pearls * scale)}`);
+      text(r.pay, done ? "✓ Paid" : `+${pearlsText(r.def.pearls * scale)}`);
     }
     const left = DAILY_TASKS - d.tasks.filter((t) => t.paid).length;
-    text(sweep, d.swept ? "All done today: the bonus is paid." : `Finish all ${DAILY_TASKS} for +${SWEEP_PEARLS * scale} more Pearl${SWEEP_PEARLS * scale === 1 ? "" : "s"} (${left} to go).`);
+    text(sweep, d.swept ? `All ${DAILY_TASKS} done. Bonus paid.` : `Do all ${DAILY_TASKS} for a bonus of ${pearlsText(SWEEP_PEARLS * scale)} (${left} left).`);
     sweep.classList.toggle("done", d.swept);
-    text(reset, `New tasks and a new shell in ${hoursMinutes(untilNewDay(g))}.`);
+    text(reset, `New tasks and a new gift in ${hoursMinutes(untilNewDay(g))}.`);
   };
   refresh();
   livePanel("daily", refresh);
