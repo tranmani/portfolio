@@ -212,7 +212,7 @@
 }
 .gx[data-game="deepwell"],
 .gx[data-game="bloom-drop"] {
-  --gx-min: 24rem;
+  --gx-min: clamp(19rem, 100svh - 3rem - env(safe-area-inset-top) - env(safe-area-inset-bottom), 24rem);
 }
 /* A short landscape screen puts the tray beside the board instead (petal-grid layout), so no minimum there. */
 @media (orientation: portrait), (min-height: 501px) {
@@ -266,8 +266,6 @@
   user-select: text;
   -webkit-touch-callout: default;
 }
-
-/* The full screen button shows everywhere: phones get it during runs by themselves, desktops on request. */
 
 /* The full screen view: during runs on a phone, on request on a desktop (see setImmersive in core/ui.ts). */
 html.gx-immersive,

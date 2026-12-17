@@ -12,6 +12,8 @@ import { FEATS, HEROES, MAX_PRESSURE, MONS, OMENS } from "./content";
 import { DIRS, GH, GW, bfs, hidden, idx, monAt, type Ev, type Phase, type Run } from "./state";
 import { act, abilityAims, buy, choose, chooseShrine, enterAbyss, leaveShop, newRun, type Action } from "./logic";
 import { actName } from "./ai";
+import { demo, setDemo } from "../core/demo";
+import { botMove } from "./demo-bot";
 import { loadArt } from "./art";
 import { L, draw, hitTest, layout, type Hit, type Tip, type UiState } from "./draw";
 import { calm, feed, fx, fxPending, onCalmChange, resetFx, tick } from "./vfx";
@@ -69,11 +71,12 @@ const key = (id: string) => `save:${GAME}:${id}`;
 // ---- Layout and loop ----
 const loop = new Loop(
   (dt) => {
-    busy = tick(dt, run, live && inView && !panelOpen(sh) && !document.hidden && !calm());
+    if (demo() && inView) bot(dt);
+    busy = tick(dt, run, live && inView && (!panelOpen(sh) || demo()) && !document.hidden && !calm());
   },
   () => {
     draw(view.ctx, run, ui, true);
-    return busy;
+    return busy || (demo() && inView);
   },
 );
 let busy = false;
@@ -109,7 +112,7 @@ function relayout(): void {
 
 // ---- Saving ----
 function persist(): void {
-  if (!run || !live) return;
+  if (!run || !live || demo()) return;
   save(key(mode.id), { run, mode: mode.id, date: runDate, seconds } satisfies Saved);
   save(`last:${GAME}`, mode.id);
 }
@@ -129,6 +132,7 @@ function savedRun(id: string): Saved | null {
 
 // ---- Run lifecycle ----
 function begin(m: Mode, r: Run): void {
+  setDemo(false);
   runStart(m.id);
   mode = m;
   run = r;
@@ -171,6 +175,7 @@ function play(m: Mode): void {
 }
 
 function resume(s: Saved): void {
+  setDemo(false);
   mode = info.modes.find((x) => x.id === s.mode) ?? info.modes[0]!;
   runStart(mode.id, { resumed: true });
   run = s.run;
@@ -297,8 +302,13 @@ function finish(won: boolean): void {
 }
 
 function showMenu(): void {
-  live = false;
-  setLive(false);
+  // Back from a sub-menu the demo carries on; after a real run it starts over.
+  if (!demo()) {
+    live = false;
+    setLive(false);
+    setDemo(true);
+    demoRun();
+  }
   menu(sh, {
     reopen: showMenu,
     blurb: "Turn-based: enemies move when you move. Every enemy telegraphs its next attack: dodge the red tiles, hit first, clear five acts and kill the final boss. Then the endless Abyss.",
@@ -320,6 +330,56 @@ function showMenu(): void {
     ],
   });
   kick();
+}
+
+// ---- The title screen demo: a hero explores by itself, one calm step at a time ----
+let botT = 0;
+
+function demoRun(): void {
+  const heroes = HEROES.filter((x) => !x.unlock);
+  const r = newRun(randomSeed(), heroes[Math.floor(Math.random() * heroes.length)]!.id, 0);
+  mode = info.modes[0]!;
+  run = r;
+  live = true;
+  hold = false;
+  ui.aim = false;
+  ui.info = ui.tip = null;
+  ui.hint = "";
+  relayout();
+  shownDepth = r.depth;
+  resetFx(r);
+  void loadArt(r.hero).then(() => loop.wake());
+  botT = 1;
+}
+
+/** One demo turn: a step or a blow on the board; between floors it takes the first offer. */
+function bot(dt: number): void {
+  const r = run;
+  if (!r || !live) return;
+  botT -= dt;
+  if (botT > 0) return;
+  botT = 0.7;
+  if (r.phase === "play") {
+    const a = botMove(r);
+    const target = a.t === "move" ? monAt(r, r.p.x + a.dx, r.p.y + a.dy) : null;
+    const ev: Ev[] = [];
+    if (act(r, a, ev)) {
+      feed(r, ev);
+      if (target && a.t === "move") fx.lunge = { dx: a.dx, dy: a.dy, t: 0.14 };
+    }
+    // A fall or the stairs play out before the next move.
+    if (r.phase !== "play") botT = r.phase === "dead" ? 2.2 : 1 + fxPending();
+    return;
+  }
+  if (r.phase === "perk" || r.phase === "relic") choose(r, r.offers[0] ?? null);
+  else if (r.phase === "shrine") chooseShrine(r, null);
+  else if (r.phase === "shop") leaveShop(r);
+  else return demoRun();
+  if ((r.phase as Phase) === "play" && r.depth !== shownDepth) {
+    shownDepth = r.depth;
+    resetFx(r);
+  }
+  if (r.p.slots !== laidSlots) relayout();
 }
 
 const setLive = bindPause(sh, () => {

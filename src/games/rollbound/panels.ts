@@ -4,7 +4,7 @@
  * a Peril level), plus the bag and foe info. Pictures are drawn in code.
  */
 import { roundRect } from "../core/canvas";
-import { h, showPanel, toast, type Action, type Shell } from "../core/ui";
+import { h, showPanel, type Action, type Shell } from "../core/ui";
 import {
   BOSS_RAGE,
   BOSS_RULES,
@@ -50,16 +50,6 @@ function icon(key: string, paint: (c: CanvasRenderingContext2D, s: number) => vo
 }
 
 export const faceIcon = (n: number, mod?: string): string => icon(`f${n}${mod ?? ""}`, (c, s) => drawFace(c, s * 0.12, s * 0.1, s * 0.74, n, mod));
-
-function disc(c: CanvasRenderingContext2D, s: number, color: string): void {
-  c.fillStyle = color;
-  c.strokeStyle = INK;
-  c.lineWidth = s * 0.05;
-  c.beginPath();
-  c.arc(s / 2, s / 2, s * 0.4, 0, Math.PI * 2);
-  c.fill();
-  c.stroke();
-}
 
 function mark(c: CanvasRenderingContext2D, s: number, t: string, color = INK): void {
   c.fillStyle = color;

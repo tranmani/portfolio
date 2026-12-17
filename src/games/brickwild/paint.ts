@@ -1,4 +1,4 @@
-import { picAt, preload, roundRect } from "../core/canvas";
+import { pic, picAt, preload, roundRect } from "../core/canvas";
 import { glowSprite } from "../core/fx";
 import type { Drop } from "./levels";
 
@@ -31,10 +31,14 @@ export function loadArt(): Promise<void> {
 /** The painted backdrop for this stage's band of five, darkened so bright bricks read on top. */
 export function backdrop(c: CanvasRenderingContext2D, W: number, FH: number, stage: number, px: number): void {
   const band = Math.floor((stage - 1) / 5) % 3;
-  const im = picAt(art(`bg${band + 1}`), FH * px);
+  const src = art(`bg${band + 1}`);
+  const im = W > FH ? pic(src) : picAt(src, FH * px);
   if (im) {
-    const w = (im.width / im.height) * FH;
-    c.drawImage(im, (W - Math.max(w, W)) / 2, 0, Math.max(w, W), FH);
+    // Cover a landscape title screen without stretching the portrait painting across it.
+    const scale = Math.max(W / im.width, FH / im.height);
+    const w = W / scale;
+    const h = FH / scale;
+    c.drawImage(im, (im.width - w) / 2, (im.height - h) / 2, w, h, 0, 0, W, FH);
   } else {
     c.fillStyle = "#2a1c14";
     c.fillRect(0, 0, W, FH);

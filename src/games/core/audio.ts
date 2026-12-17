@@ -1,4 +1,5 @@
 import { settings } from "./store";
+import { muted } from "./demo";
 
 /**
  * Sound effects, synthesised on the fly with WebAudio. No audio files to
@@ -29,7 +30,7 @@ export function unlock(): void {
 }
 
 function ready(): AudioContext | null {
-  if (!ctx || !master || ctx.state !== "running" || !settings().sound || voices >= MAX_VOICES) return null;
+  if (!ctx || !master || ctx.state !== "running" || !settings().sound || voices >= MAX_VOICES || muted()) return null;
   return ctx;
 }
 

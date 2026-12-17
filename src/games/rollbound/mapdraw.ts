@@ -4,6 +4,7 @@
  * rooms to pick next, and a card that explains the selected room.
  */
 import { glowSprite } from "../core/fx";
+import { demo, demoBounds } from "../core/demo";
 import { roundRect } from "../core/canvas";
 import { bountyLine, bountyTag } from "./bounty";
 import { BOSS_RAGE, BOSS_RULES, BOSSES, ACTS, ROOM_INFO, type Room } from "./content";
@@ -95,9 +96,15 @@ interface Geo {
 
 function geo(r: Run): Geo {
   const portrait = L.h >= L.w * 0.9;
-  const py = L.hud + 8;
+  const box = demoBounds();
+  const py = box?.y ?? L.hud + 8;
   let px: number, pw: number, ph: number, cx: number, cy: number, cw: number, ch: number;
-  if (portrait) {
+  if (box) {
+    pw = Math.min(box.w, 460);
+    px = box.x + (box.w - pw) / 2;
+    ph = box.h;
+    cx = cy = cw = ch = 0;
+  } else if (portrait) {
     ch = 118;
     cx = L.pad;
     cw = L.w - L.pad * 2;
@@ -617,6 +624,7 @@ export function drawMap(c: C, r: Run): void {
   drawHero(c, r.kit, hr, t, { atk: 0, hurt: 0, die: 0, blink: A.blink > 0 });
   c.restore();
   c.restore();
+  if (demo()) return;
   edges(c, r, g, reach, t);
   card(c, r, g, reach);
 }

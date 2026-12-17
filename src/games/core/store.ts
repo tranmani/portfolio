@@ -3,6 +3,8 @@
  * hand-edited value must never break a game, so every read has a fallback and
  * every write may silently fail.
  */
+import { muted } from "./demo";
+
 const NS = "tm-games:v1:";
 
 export function load<T>(key: string, fallback: T): T {
@@ -16,6 +18,7 @@ export function load<T>(key: string, fallback: T): T {
 
 /** Stores a value; false when storage refused it (quota or private mode). */
 export function save(key: string, value: unknown): boolean {
+  if (muted()) return true;
   try {
     localStorage.setItem(NS + key, JSON.stringify(value));
     return true;
@@ -26,6 +29,7 @@ export function save(key: string, value: unknown): boolean {
 }
 
 export function remove(key: string): void {
+  if (muted()) return;
   try {
     localStorage.removeItem(NS + key);
   } catch {
@@ -94,7 +98,7 @@ export function onSettings(fn: () => void): void {
 }
 
 export function buzz(ms: number | number[]): void {
-  if (!settings().haptics) return;
+  if (!settings().haptics || muted()) return;
   try {
     navigator.vibrate?.(ms);
   } catch {

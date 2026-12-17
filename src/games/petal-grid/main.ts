@@ -8,12 +8,14 @@ import { load, save, remove, buzz } from "../core/store";
 import { tone, chime, noise } from "../core/audio";
 import { best } from "../core/scores";
 import { forControl, pointer } from "../core/input";
+import { demo, fitDemo, setDemo } from "../core/demo";
+import { PetalBot, sampleGarden } from "./demo-bot";
 import { Journal } from "../core/journal";
-import { GARDENS, GOLD, garden, goldLeft, starsFor, FEATS, RECORDS, type Ctx } from "./trail";
+import { GARDENS, GOLD, TRAIL_KEY, garden, gardenOpen, goldLeft, starsFor, trailStars, FEATS, RECORDS, type Ctx } from "./trail";
 import { shell, boot, h, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, renderPageBoards, toast, focusStage, runStart, track, type Mode, type Action } from "../core/ui";
 import { N, type Grid, type Piece, type Cells, emptyGrid, size, rotate, fits, fitsAnywhere, fitsTurned, place, gain, deal, isEmpty, makePiece } from "./logic";
 import { Fx } from "../core/fx";
-import { backdrop, loadArt, onArtFrame, tileArt } from "./paint";
+import { backdrop, loadArt, onArtFrame, tile } from "./paint";
 
 /**
  * Petal Grid: drag shapes from a tray of three onto an 8 by 8 garden; full
@@ -78,17 +80,8 @@ let cleans = 0;
 let level = 0;
 let par = 0;
 const journal = new Journal<Ctx>(GAME, FEATS, RECORDS);
-const TRAIL_KEY = `${GAME}:trail`;
 /** Trail gardens keep stars, not scores, so they stay off the score tables. */
 const BOARD_MODES = info.modes.filter((m) => !m.unranked);
-function trailStars(): number[] {
-  const raw = load<unknown>(TRAIL_KEY, []);
-  return Array.from({ length: GARDENS }, (_, i) => {
-    const v = Array.isArray(raw) ? raw[i] : 0;
-    return typeof v === "number" && v >= 0 && v <= 3 ? v : 0;
-  });
-}
-const gardenOpen = (n: number, st: number[]) => n === 1 || (st[n - 2] ?? 0) > 0;
 /** Counts runs, so a timer left over from an earlier run cannot end the current one. */
 let runId = 0;
 /** How many undo steps travel with a saved run. */
@@ -132,12 +125,13 @@ function layout(v: View): void {
   L.toolH = v.h < 520 ? 44 : 54;
   const trayH = Math.min(150, Math.max(96, v.h * 0.17));
   const avail = v.h - L.hud - L.toolH - trayH - 28;
-  const tall = Math.floor(Math.min((v.w - 20) / N, avail / N, 64));
+  // The demo doesn't need a tray or toolbar. Bake full tiles and let fitDemo scale the board.
+  const tall = demo() ? 48 : Math.max(1, Math.floor(Math.min((v.w - 20) / N, avail / N, 64)));
   // A short, wide screen (a phone on its side) puts the tools and tray beside the board.
   const sideAvail = v.h - L.hud - 12;
   const side = Math.floor(Math.min(sideAvail / N, (v.w - 340) / N, 64));
   let tw: number;
-  if (v.w > v.h * 1.25 && side > tall + 3) {
+  if (!demo() && v.w > v.h * 1.25 && side > tall + 3) {
     L.cell = side;
     const gap = Math.max(16, (v.w - side * N - 340) / 3);
     L.bx = Math.round(gap);
@@ -168,33 +162,6 @@ function layout(v: View): void {
   loop.wake();
 }
 
-function tile(g: CanvasRenderingContext2D, s: number, c: string, i: number): void {
-  const p = Math.max(1, s * 0.05);
-  const art = tileArt(i);
-  if (art) {
-    g.fillStyle = "rgba(90,40,50,0.22)";
-    roundRect(g, p, p + s * 0.04, s - p * 2, s - p * 2, s * 0.22);
-    g.fill();
-    g.save();
-    roundRect(g, p, p, s - p * 2, s - p * 2 - s * 0.03, s * 0.22);
-    g.clip();
-    g.imageSmoothingQuality = "high";
-    g.drawImage(art, p, p, s - p * 2, s - p * 2 - s * 0.03);
-    g.restore();
-    return;
-  }
-  g.fillStyle = "rgba(90,40,50,0.22)";
-  roundRect(g, p, p + s * 0.04, s - p * 2, s - p * 2, s * 0.22);
-  g.fill();
-  g.fillStyle = c;
-  roundRect(g, p, p, s - p * 2, s - p * 2 - s * 0.03, s * 0.22);
-  g.fill();
-  g.fillStyle = "rgba(255,255,255,0.35)";
-  g.beginPath();
-  g.ellipse(s * 0.38, s * 0.34, s * 0.16, s * 0.1, -0.6, 0, Math.PI * 2);
-  g.fill();
-}
-
 /** Tray cell size for a three-cell-wide piece; wider or taller pieces shrink to fit their slot. */
 function trayCell(): number {
   return Math.max(10, Math.floor(Math.min((L.pw / 3 - 14) / 3, (L.trayH - 16) / 3, L.cell * 0.72)));
@@ -212,19 +179,21 @@ function slotCenter(i: number): [number, number] {
 }
 
 // ---- Run lifecycle ----
-function fresh(m: Mode, n = 0): void {
-  runStart(m.id);
+/** Starts a run; `show` starts the demo game the title screen plays by itself instead. */
+function fresh(m: Mode, n = 0, show = false): void {
+  setDemo(show);
+  if (!show) runStart(m.id);
   mode = m;
   level = m.id === "trail" ? Math.max(1, Math.min(GARDENS, n || 1)) : 0;
   // A trail garden deals the same shapes to everyone, so its stars compare fairly.
   rng = new Rand(m.id === "daily" ? dailySeed(GAME) : level ? hashString(`petal-grid:deal:${level}`) : randomSeed());
   const gd = level ? garden(level) : null;
-  grid = gd ? [...gd.grid] : emptyGrid();
+  grid = gd ? [...gd.grid] : show ? sampleGarden(rng) : emptyGrid();
   par = gd?.par ?? 0;
   score = shown = streak = miss = placed = lines = milestone = earnTurn = cleans = 0;
   seconds = 0;
   runDate = todayKey();
-  if (!level) journal.add("games");
+  if (!level && !show) journal.add("games");
   charges = m.id === "zen" ? { rotate: FREE, refresh: 2, undo: FREE } : level ? { rotate: 2, refresh: 1, undo: 2 } : { rotate: 3, refresh: 1, undo: 1 };
   history = [];
   tray = deal(rng, grid);
@@ -237,11 +206,17 @@ function start(): void {
   sel = null;
   drag = null;
   ghost = null;
+  pop.fill(0);
+  dying = [];
+  floats = [];
+  shake = 0;
+  fx.clear();
+  layout(view);
+  if (demo()) return robot.reset();
   hidePanel(sh);
   setLive(true);
   focusStage(sh);
   persist();
-  loop.wake();
 }
 
 const key = (id: string) => `save:${GAME}:${id}`;
@@ -286,7 +261,7 @@ function restore(s: Snap): void {
 }
 
 function persist(): void {
-  if (!live) return;
+  if (!live || demo()) return;
   save(key(mode.id), { ...snap(), mode: mode.id, date: runDate, seconds, hist: history.slice(-SAVED_UNDO) } satisfies Saved);
   save(`last:${GAME}`, mode.id);
 }
@@ -299,6 +274,7 @@ function savedRun(id: string): Saved | null {
 }
 
 function resume(s: Saved): void {
+  setDemo(false);
   mode = info.modes.find((m) => m.id === s.mode) ?? info.modes[0]!;
   runStart(mode.id, { resumed: true });
   rng = new Rand(1);
@@ -338,8 +314,12 @@ function finish(): void {
 }
 
 function showMenu(): void {
-  live = false;
-  setLive(false);
+  // Back from a sub-menu the demo carries on; after a real run it starts over.
+  if (!demo()) {
+    live = false;
+    setLive(false);
+    fresh(info.modes[0]!, 0, true);
+  }
   menu(sh, {
     reopen: showMenu,
     blurb: "Drag blocks onto the board. Fill a row or column to clear it. Clear lines on back-to-back turns for a combo streak.",
@@ -364,8 +344,10 @@ function showMenu(): void {
 
 /** The trail map, twelve gardens a page. */
 function trailMap(page?: number): void {
-  live = false;
-  setLive(false);
+  if (!demo()) {
+    live = false;
+    setLive(false);
+  }
   const st = trailStars();
   const next = st.findIndex((v) => v === 0);
   const pages = Math.ceil(GARDENS / PAGE);
@@ -556,6 +538,7 @@ function earn(n: number): void {
 }
 
 function checkStuck(): void {
+  if (demo()) return; // the demo player starts over by itself
   const left = tray.filter((p): p is Piece => !!p);
   if (left.some((p) => fitsAnywhere(grid, p.cells))) return;
   // Only the turns the player can pay for count as a way forward.
@@ -805,6 +788,7 @@ setInterval(() => {
 
 // ---- Frame ----
 function update(dt: number): void {
+  if (demo() && live) robot.step(dt);
   for (let i = 0; i < pop.length; i++) if (pop[i]! > 0) pop[i] = Math.max(0, pop[i]! - dt * 5);
   for (const d of dying) d.t += dt * 3.2;
   dying = dying.filter((d) => d.t < 1);
@@ -851,7 +835,9 @@ function render(): boolean {
     c.fillRect(0, 0, L.w, L.h);
   }
   c.save();
-  if (shake > 0) c.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
+  if (demo()) fitDemo(c, L.bx - 6, L.by - 6, L.cell * N + 12, L.cell * N + 12);
+  c.save();
+  if (shake > 0 && !demo()) c.translate((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake);
 
   // Garden bed
   c.fillStyle = "rgba(241,214,220,0.9)";
@@ -912,6 +898,27 @@ function render(): boolean {
   }
   c.restore();
 
+  if (!demo()) drawControls(c);
+  if (drag && tray[drag.i]) {
+    const [ox, oy] = dragOrigin();
+    drawPiece(c, tray[drag.i]!, ox, oy, L.cell, tiles, 0.95);
+  }
+
+  fx.draw(c, "Nunito, system-ui, sans-serif");
+  c.textAlign = "center";
+  c.textBaseline = "middle";
+  for (const f of floats) {
+    c.globalAlpha = Math.max(0, f.a);
+    c.fillStyle = "#3a2f2a";
+    c.font = `800 ${f.s}px Nunito, system-ui, sans-serif`;
+    c.fillText(f.t, f.x, f.y);
+  }
+  c.globalAlpha = 1;
+  c.restore();
+  return busy() || demo();
+}
+
+function drawControls(c: CanvasRenderingContext2D): void {
   // HUD: score and best as pills; the combo sits between them.
   const ph = Math.round(Math.min(40, L.hud * 0.56));
   const big = Math.round(Math.min(32, L.hud * 0.46));
@@ -954,23 +961,18 @@ function render(): boolean {
     const k = trayFit(w, h);
     drawPiece(c, p, cx - (w * k) / 2, cy - (h * k) / 2, k, mini, fitsNow ? 1 : 0.35);
   }
-  if (drag && tray[drag.i]) {
-    const [ox, oy] = dragOrigin();
-    drawPiece(c, tray[drag.i]!, ox, oy, L.cell, tiles, 0.95);
-  }
-
-  fx.draw(c, "Nunito, system-ui, sans-serif");
-  c.textAlign = "center";
-  c.textBaseline = "middle";
-  for (const f of floats) {
-    c.globalAlpha = Math.max(0, f.a);
-    c.fillStyle = "#3a2f2a";
-    c.font = `800 ${f.s}px Nunito, system-ui, sans-serif`;
-    c.fillText(f.t, f.x, f.y);
-  }
-  c.globalAlpha = 1;
-  return busy();
 }
+
+const robot = new PetalBot({
+  grid: () => grid,
+  tray: () => tray,
+  slot: (i) => [L.bx + ((i + 0.5) * L.cell * N) / 3, L.by + L.cell * (N + 1)],
+  spot: (x, y) => [L.bx + x * L.cell, L.by + y * L.cell],
+  cell: () => L.cell,
+  hold: (i, x, y) => void ((drag = { i, x, y, sx: x, sy: y, touch: false, moved: true }), updateGhost()),
+  place: (i, x, y) => void ((drag = ghost = null), tryPlace(i, x, y)),
+  restart: () => fresh(info.modes[0]!, 0, true),
+});
 
 renderPageBoards(GAME, BOARD_MODES);
 boot(sh, showMenu);

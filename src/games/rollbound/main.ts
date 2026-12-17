@@ -18,6 +18,8 @@ import { floorsOf } from "./map";
 import { boostsAt, clearBoosts } from "./boosts";
 import { feed, heroChest, owe } from "./feed";
 import { calm, later } from "./vfx";
+import { demo, frame, muted, setDemo } from "../core/demo";
+import { RollBot } from "./demo-bot";
 import { journal, perilOpen, kitOpen } from "./feats";
 import { applyTalents } from "./meta";
 import { payShards, rank, shards, talentPanel } from "./talents";
@@ -71,9 +73,11 @@ const key = (id: string) => `save:${GAME}:${id}`;
 let busy = false;
 const loop = new Loop(
   (dt) => {
-    busy = tick(dt, run) && live && !panelOpen(sh);
-    // The walk waits while a panel (pause, bag) covers the map.
-    if (live && !panelOpen(sh) && stepMap(dt) && M.walk) {
+    if (demo()) dt *= 0.8;
+    if (demo() && run && live && !hold) robot.step(run, dt, botHost);
+    busy = tick(dt, run) && live && (!panelOpen(sh) || demo());
+    // The walk waits while a panel (pause, bag) covers the map; the title screen demo walks on.
+    if (live && (!panelOpen(sh) || demo()) && stepMap(dt) && M.walk) {
       const to = M.walk.to;
       M.walk = null;
       enterNode(to);
@@ -84,7 +88,7 @@ const loop = new Loop(
     draw(view.ctx, run);
     // Room buttons leave the tab order while Pause or the bag covers the map.
     if (roomKeys && panelOpen(sh)) roomButtons();
-    return busy;
+    return busy || demo();
   },
 );
 function kick(): void {
@@ -179,6 +183,8 @@ function mapReader(): HTMLButtonElement {
 let srNote = "";
 
 function say(): void {
+  // The title screen demo is not read out: only the player's own run is.
+  if (demo()) return;
   const r = run;
   if (r && live && r.phase === "doors") {
     const opts = nextNodes(r).map((i, k) => `${k + 1} ${ROOM_INFO[r.map[i]!.room].name}`).join(", ");
@@ -221,7 +227,7 @@ function relayout(): void {
 
 // ---- Saving ----
 function persist(): void {
-  if (!run || !live) return;
+  if (!run || !live || demo()) return;
   save(key(mode.id), { run, mode: mode.id, date: runDate, seconds } satisfies Saved);
   save(`last:${GAME}`, mode.id);
 }
@@ -241,8 +247,11 @@ function savedRun(id: string): Saved | null {
 }
 
 // ---- Run lifecycle ----
-function begin(m: Mode, r: Run, day = todayKey()): void {
-  runStart(m.id);
+function begin(m: Mode, r: Run, day = todayKey(), show = false): void {
+  if (!show) {
+    setDemo(false);
+    runStart(m.id);
+  }
   mode = m;
   r.uid ??= randomSeed() || 1;
   run = r;
@@ -252,9 +261,11 @@ function begin(m: Mode, r: Run, day = todayKey()): void {
   hold = false;
   shownFight = null;
   recorded = null;
+  srNote = "";
   resetAnim();
   resetMap();
   relayout();
+  if (show) return robot.reset();
   persist();
   sync();
   focusStage(sh);
@@ -296,6 +307,7 @@ function play(m: Mode): void {
 }
 
 function resume(s: Saved): void {
+  setDemo(false);
   mode = info.modes.find((x) => x.id === s.mode) ?? info.modes[0]!;
   runStart(mode.id, { resumed: true });
   // Saves from before run ids get one from their seed, the same in every tab.
@@ -307,6 +319,7 @@ function resume(s: Saved): void {
   hold = false;
   shownFight = null;
   recorded = null;
+  srNote = "";
   resetAnim();
   resetMap();
   relayout();
@@ -329,19 +342,19 @@ function sync(): void {
       tone(180, 0.1, { type: "triangle", vol: 0.15 });
       if (journal.stat("runs") === 0 && r.kills === 0) toast(sh, "Tap dice to lock them. Reroll the rest, then Attack.", 4200);
     }
-    hidePanel(sh);
-    setLive(true);
+    if (!demo()) hidePanel(sh), setLive(true);
     kick();
     return;
   }
   if (r.phase === "doors") {
-    hidePanel(sh);
-    setLive(true);
+    if (!demo()) hidePanel(sh), setLive(true);
     const reach = nextNodes(r);
     if (!reach.includes(M.sel)) M.sel = reach.length === 1 ? reach[0]! : -1;
     kick();
     return;
   }
+  // The demo makes its own choices; the lobby stays up.
+  if (demo()) return kick();
   setLive(false);
   if (r.phase === "reward")
     rewardPanel(sh, r, (i) => takeOffer(i), () => {
@@ -462,7 +475,7 @@ function pick(i: number): void {
 
 function walkTo(i: number): void {
   const r = run;
-  if (!r || M.walk || !live || panelOpen(sh) || r.phase !== "doors" || !nextNodes(r).includes(i)) return;
+  if (!r || M.walk || !live || (panelOpen(sh) && !muted()) || r.phase !== "doors" || !nextNodes(r).includes(i)) return;
   M.sel = i;
   M.walk = { to: i, k: 0 };
   tone(330, 0.08, { type: "triangle", vol: 0.15 });
@@ -585,8 +598,13 @@ function finish(won: boolean): void {
 }
 
 function showMenu(): void {
-  live = false;
-  setLive(false);
+  // Back from a sub-menu the demo carries on; after a real run it starts over.
+  if (!demo()) {
+    live = false;
+    setLive(false);
+    setDemo(true);
+    frame(demoRun);
+  }
   menu(sh, {
     reopen: showMenu,
     blurb: "A dice roguelite. Roll, lock and reroll for poker hands, attack, and read the enemy's next move. Build your dice with relics, enchanted faces and Skill Books across three acts, then the Endless.",
@@ -610,6 +628,11 @@ function showMenu(): void {
   });
   kick();
 }
+
+// ---- The title screen demo ----
+const robot = new RollBot();
+const demoRun = () => begin(info.modes[0]!, newRun(randomSeed(), "wanderer", 0), todayKey(), true);
+const botHost = { ready: fightReady, hold: hold1, reroll: doReroll, strike: doStrike, walk: walkTo, after, restart: demoRun };
 
 /** The whole bounty, on the pause screen, so it can be read at any time. */
 function bountyPara(r: Run): HTMLElement[] {
@@ -651,7 +674,7 @@ setInterval(() => {
 
 // ---- Fight actions ----
 function canAct(): boolean {
-  return !panelOpen(sh) && fightReady();
+  return (!panelOpen(sh) || muted()) && fightReady();
 }
 
 /** The fight takes input: no foe turn playing, and no dice still tumbling (they show the wrong faces). */
@@ -714,7 +737,7 @@ function doStrike(): void {
   hold = true;
   feats();
   persist();
-  if (r.phase === "dead") {
+  if (r.phase === "dead" && !demo()) {
     remove(key(mode.id));
     lifetime(r);
     recorded = { r, res: recordRun(sh, result(r, false)) };

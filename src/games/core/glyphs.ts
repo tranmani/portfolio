@@ -4,6 +4,7 @@
  * are filled too. The same path draws as an inline SVG in the DOM and as a Path2D on a canvas.
  */
 const GLYPHS = {
+  pause: { d: "M9 5v14M15 5v14" },
   play: { d: "M8 5.5v13l10.5-6.5z", fill: true },
   calendar: { d: "M4 7.5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2zM4 10.5h16M8.5 3.5v4M15.5 3.5v4M8.5 14.5h3" },
   leaf: { d: "M5 19c0-8 5-13 14-14 0 9-5 14-13 14zM5 19l7-7" },

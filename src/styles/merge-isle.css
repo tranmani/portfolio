@@ -54,6 +54,10 @@
   background: linear-gradient(rgb(8 40 60 / 0), rgb(8 40 60 / 0.82) 35%);
   padding-top: 18px;
 }
+/* The immersive shell already keeps the whole stage inside the safe area. */
+html.gx-immersive .mi-bottom {
+  padding-bottom: 16px;
+}
 .mi-row {
   display: flex;
   align-items: center;
@@ -488,6 +492,19 @@
     animation: none;
   }
 }
+/* Make room for the island name alongside the three icons. */
+@media (max-width: 380px) {
+  .mi-top > .mi-row:first-child {
+    gap: 5px;
+  }
+  .mi-top .mi-chip {
+    padding-inline: 6px;
+  }
+  .mi-where {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+}
 /* Very narrow: Build gets its own full row above Shop and Orders, so a long name still fits. */
 @media (max-width: 320px) {
   .mi-acts {
@@ -584,14 +601,36 @@
 /* Short landscape phones: one slim bar on top and bottom, so the board keeps room for touch. */
 @media (orientation: landscape) and (max-height: 480px) {
   .mi-top {
-    grid-template-columns: auto auto 1fr;
+    grid-template-columns: max-content minmax(0, 1fr) max-content;
     align-items: center;
-    column-gap: 12px;
+    column-gap: 8px;
     padding: 4px 10px 8px;
   }
   .mi-top > .mi-row:first-child {
     grid-column: 3;
     grid-row: 1;
+    gap: 5px;
+  }
+  .mi-top .mi-chip {
+    padding-inline: 6px;
+  }
+  .mi-where,
+  .mi-rate {
+    white-space: normal;
+    max-width: 8em;
+  }
+  /* The goal always names the best building. Give the progress pips only the room left over. */
+  .mi-goal {
+    gap: 6px;
+    container-type: inline-size;
+  }
+  .mi-ladder {
+    min-width: min-content;
+  }
+  @container (max-width: 17rem) {
+    .mi-goal > .mi-ladder {
+      display: none;
+    }
   }
   .mi-coins {
     font-size: 20px;
@@ -613,6 +652,9 @@
   .mi-bottom {
     padding-top: 8px;
     padding-bottom: max(6px, env(safe-area-inset-bottom));
+  }
+  html.gx-immersive .mi-bottom {
+    padding-bottom: 6px;
   }
   .mi-acts {
     flex-wrap: nowrap;
@@ -638,6 +680,31 @@
   .mi-buildpic {
     width: 32px;
     height: 32px;
+  }
+}
+
+/* On small landscape phones stack the goal below the balance to keep every button on screen. */
+@media (orientation: landscape) and (max-height: 480px) and (max-width: 48rem) {
+  .mi-top {
+    grid-template-columns: minmax(0, 1fr) max-content;
+    row-gap: 0;
+  }
+  .mi-top > .mi-row:first-child {
+    grid-column: 2;
+    grid-row: 1 / 3;
+  }
+  .mi-goalpic {
+    display: none;
+  }
+  .mi-money {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  .mi-where {
+    max-width: 6.5em;
+  }
+  .mi-goaltext {
+    font-size: 12px;
   }
 }
 

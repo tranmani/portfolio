@@ -35,8 +35,8 @@ export interface LobbyDeps {
   back: () => void;
 }
 
-/** The title screen: the lobby with every place wired to its panel. */
-export function openLobby(d: LobbyDeps): void {
+/** Wire the title screen and return the selected Night for the live preview. */
+export function openLobby(d: LobbyDeps): number {
   const { sh, meta, back } = d;
   // Another tab may have lit a lamp or claimed a trinket: badges and the HUD read the same fresh profile.
   syncMeta(meta);
@@ -59,7 +59,7 @@ export function openLobby(d: LobbyDeps): void {
     { label: "Hall", icon: artUrl("s-vault"), onClick: () => hallPanel(sh, meta, lastKeeper(), back), note: online() ? "Leaderboards: renown, podiums and your best runs" : "Your renown and best runs on this device" },
     { label: "More", icon: relicIcon("star"), onClick: () => morePanel(sh, meta, back), note: "Synergies, bestiary and achievements" },
   ];
-  lobby(sh, {
+  return lobby(sh, {
     meta,
     resume: d.resume,
     modes: d.modes,

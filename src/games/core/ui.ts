@@ -8,8 +8,11 @@ import { startTelemetry, track } from "./telemetry";
 import { bindHelp } from "./help";
 import { actGroups } from "./acts";
 import { fitUnderHeader } from "./stage-fit";
-import { modeGlyph, type Glyph } from "./glyphs";
+import type { Glyph } from "./glyphs";
+import { muted } from "./demo";
+import { bindDemo } from "./demo-controls";
 import "./input-mode";
+export { menu, type MenuOpts } from "./lobby";
 export { track, runStart } from "./telemetry";
 
 /**
@@ -141,6 +144,7 @@ export function shell(): Shell {
   sh.stage.addEventListener("pointerdown", unlock, { passive: true });
   window.addEventListener("keydown", unlock, { once: true });
   bindFull(sh, q<HTMLButtonElement>(".gx-full"), q<HTMLButtonElement>(".gx-help"));
+  bindDemo(sh);
   guardTouch(root);
   fitUnderHeader(root, () => immersive);
   startTelemetry(sh.game);
@@ -443,7 +447,8 @@ export function showPanel(sh: Shell, o: PanelOpts): void {
     ...(o.body ?? []),
     ...actGroups(o.actions.filter((a) => a !== back), !!o.grid),
   ];
-  sh.panel.classList.remove("gx-loading");
+  sh.panel.classList.remove("gx-loading", "gx-lobby");
+  sh.overlay.classList.remove("gx-lobby-on");
   sh.panel.replaceChildren(...kids.filter((k): k is Node | string => !!k));
   sh.panel.tabIndex = -1; // a click on panel text focuses the panel, not the stage, so Escape still closes it
   sh.panel.setAttribute("aria-labelledby", id);
@@ -488,6 +493,7 @@ export function panelOpen(sh: Shell): boolean {
 
 let toastTimer = 0;
 export function toast(sh: Shell, text: string, ms = 1600): void {
+  if (muted()) return;
   sh.toastEl.textContent = text;
   sh.toastEl.classList.add("on");
   clearTimeout(toastTimer);
@@ -706,7 +712,7 @@ export function boardsPanel(sh: Shell, modes: readonly Mode[], back: () => void,
 }
 
 /** The modes with a board: the ones the page section shows, else every ranked mode. */
-function rankedOf(game: string, modes: readonly Mode[]): readonly Mode[] {
+export function rankedOf(game: string, modes: readonly Mode[]): readonly Mode[] {
   return shownBoards?.game === game ? shownBoards.modes : modes.filter((m) => !m.unranked);
 }
 
@@ -916,67 +922,6 @@ async function shareScore(sh: Shell, score: number, mode: string): Promise<void>
   } catch {
     /* the player closed the share sheet */
   }
-}
-
-/** The start card: modes, a resume button when a run was saved, and the best per mode. */
-export interface MenuOpts {
-  blurb: string;
-  modes: readonly Mode[];
-  best: (m: Mode) => number;
-  onPlay: (m: Mode) => void;
-  resume?: Action | null;
-  /** A short summary of the saved run in this mode, or null when there is none. */
-  saved?: (m: Mode) => string | null;
-  onResume?: (m: Mode) => void;
-  extra?: Action[];
-  /** Draws the menu again from fresh game state; Back from a menu sub-panel uses it. */
-  reopen?: () => void;
-}
-
-/**
- * The title menu. A mode with a saved run shows as "Continue"; tapping it asks
- * whether to pick the run up or start over, so a run is never thrown away by
- * one stray tap.
- */
-export function menu(sh: Shell, o: MenuOpts): void {
-  setImmersive(false);
-  const again = o.reopen ?? (() => menu(sh, o));
-  const actions: Action[] = [];
-  if (o.resume) actions.push({ ...o.resume, primary: true });
-  let first = !o.resume;
-  for (const m of o.modes) {
-    const b = o.best(m);
-    const s = o.saved?.(m) ?? null;
-    if (s && o.onResume) {
-      actions.push({ label: `Continue ${m.label}`, sub: s, primary: first, glyph: "play", tile: first ? undefined : "card", onClick: () => savedChoice(sh, o, m, s) });
-    } else {
-      const sub = b > 0 ? `${m.blurb} · High score ${shortNum(b)}` : m.blurb;
-      actions.push({ label: m.label, sub, primary: first, glyph: first ? "play" : modeGlyph(m.id), tile: first ? undefined : "card", onClick: () => o.onPlay(m) });
-    }
-    first = false;
-  }
-  if (rankedOf(sh.game, o.modes).length > 0) {
-    actions.push({
-      label: "Leaderboard",
-      sub: online() ? "World top 20" : "Your best scores",
-      tile: "icon",
-      onClick: () => boardsPanel(sh, rankedOf(sh.game, o.modes), again),
-    });
-  }
-  showPanel(sh, { hero: sh.cover, kicker: "Free, nothing to buy", title: sh.title, body: [h("p", { class: "gx-blurb" }, o.blurb)], actions: [...actions, ...(o.extra ?? [])] });
-}
-
-function savedChoice(sh: Shell, o: MenuOpts, m: Mode, summary: string): void {
-  showPanel(sh, {
-    kicker: m.label,
-    title: "Saved game found",
-    body: [h("p", { class: "gx-blurb" }, summary)],
-    actions: [
-      { label: "Continue", primary: true, onClick: () => o.onResume?.(m) },
-      { label: "New Game", sub: "Overwrites the saved game", onClick: () => o.onPlay(m) },
-      { label: "Back", onClick: () => (o.reopen ? o.reopen() : menu(sh, o)) },
-    ],
-  });
 }
 
 /** Scrolls the stage to the top of the screen when a run starts on a phone, so the whole board is in view. */

@@ -1,12 +1,14 @@
 import { h, setImmersive, showPanel, type Action, type Mode, type Shell } from "../core/ui";
 import { unlock } from "../core/audio";
+import { presentLobby } from "../core/demo-controls";
+import { glyphSvg } from "../core/glyphs";
 import { shortNum } from "../core/canvas";
-import { keeperArt, url as artUrl } from "./art";
+import { gearIcon, url as artUrl } from "./art";
 import { litToday } from "./calendar";
 import { KEEPERS, type KeeperId } from "./content";
 import { DEFAULT_FLAME, wornFlame } from "./looks";
 import { syncMeta, type Meta } from "./meta";
-import { NIGHTS, finalBoss, nightsOpen } from "./nights";
+import { NIGHTS, nightsOpen } from "./nights";
 import { tierOf, TIERS } from "./season";
 import { currentSeason } from "./season-menu";
 import { todayKey } from "../core/rng";
@@ -14,7 +16,7 @@ import { nightStars, readyChests } from "./stages";
 
 /**
  * The title screen as a lobby (gap plan L7). A bar of what the player holds
- * across the top, the chosen Night's ground as a lit stage with its keeper,
+ * across the top, the chosen Night and keeper over a live game,
  * one Play button for that Night, the other modes as tiles, and a row of
  * places to go, each with a dot when something there waits for the player.
  */
@@ -52,7 +54,7 @@ let shown = 0;
 /** How many Nights were open when the lobby was last drawn, to notice a new one. */
 let openSeen = 0;
 
-const MODE_ICON: Record<string, string> = { daily: "s-sunburst", weekly: "s-ward", endless: "s-overgrowth", shadow: "eclipse" };
+const MODE_ICON: Record<string, string> = { daily: "c-clock", weekly: "s-ward", endless: "s-overgrowth", shadow: "eclipse" };
 
 /** One pill in the top bar: a picture, a number and what it is. */
 function chip(icon: string, value: string, label: string, cls = ""): HTMLElement {
@@ -82,19 +84,12 @@ function hudBar(meta: Meta): HTMLElement {
   );
 }
 
-/** The chosen Night as a small lit scene: its ground, its last boss in the dark, the keeper holding the worn flame. */
+/** Choose a Night without leaving the title screen. */
 function stage(meta: Meta, o: LobbyOpts, n: number, open: number, redraw: (n: number, dir: -1 | 1) => void): HTMLElement {
   const d = NIGHTS[n - 1]!;
   const flame = wornFlame(meta, o.keeper);
-  const glow = flame.id === DEFAULT_FLAME ? "#ffcf7a" : flame.color;
   const keeper = KEEPERS.find((k) => k.id === o.keeper)!;
   const stars = nightStars(meta.miles, n);
-  const scene = h(
-    "div",
-    { class: "ln-scene-art", style: `--floor: url(${artUrl(d.floor)}); --dark: ${d.dark}; --glow: ${glow}`, "aria-hidden": "true" },
-    h("img", { class: "ln-scene-boss", src: artUrl(finalBoss(n)), alt: "", decoding: "async" }),
-    h("img", { class: "ln-scene-keeper", src: keeperArt(o.keeper), alt: "", decoding: "async" }),
-  );
   const arrow = (dir: -1 | 1) => {
     const to = n + dir;
     const ok = to >= 1 && to <= open;
@@ -106,7 +101,6 @@ function stage(meta: Meta, o: LobbyOpts, n: number, open: number, redraw: (n: nu
   return h(
     "section",
     { class: "ln-scene", "aria-label": `Night ${n}: ${d.name}` },
-    scene,
     h(
       "div",
       { class: "ln-scene-cap" },
@@ -156,7 +150,7 @@ function tile(cls: string, icon: string, label: string, onClick: () => void, ext
   return b;
 }
 
-export function lobby(sh: Shell, o: LobbyOpts): void {
+export function lobby(sh: Shell, o: LobbyOpts): number {
   const { meta } = o;
   setImmersive(false);
   syncMeta(meta);
@@ -183,7 +177,8 @@ export function lobby(sh: Shell, o: LobbyOpts): void {
     if (o.resume) o.resume.onClick();
     else o.onNight(n);
   });
-  const alt = o.resume ? h("button", { type: "button", class: "gx-act ln-play-alt" }, `New run on Night ${n}`) : "";
+  const altLabel = `New run on Night ${n}`;
+  const alt = o.resume ? h("button", { type: "button", class: "gx-lb-new", "aria-label": altLabel, title: altLabel }, glyphSvg("restart")) : "";
   if (alt)
     alt.addEventListener("click", () => {
       unlock();
@@ -192,7 +187,7 @@ export function lobby(sh: Shell, o: LobbyOpts): void {
   const modes = h(
     "div",
     { class: "ln-modes", role: "group", "aria-label": "Other modes" },
-    tile("ln-mode", artUrl("chest"), "Stage map", o.onMap, chests ? { badge: String(chests), note: `${chests} ${chests === 1 ? "chest" : "chests"} ready` } : {}),
+    tile("ln-mode", gearIcon("t-map"), "Stage map", o.onMap, chests ? { badge: String(chests), note: `${chests} ${chests === 1 ? "chest" : "chests"} ready` } : {}),
     ...o.modes.map((m) => tile("ln-mode", artUrl(MODE_ICON[m.id] ?? "s-vault"), m.label, () => o.onMode(m), { sub: m.blurb })),
   );
   const nav = h(
@@ -202,7 +197,11 @@ export function lobby(sh: Shell, o: LobbyOpts): void {
   );
   showPanel(sh, {
     title: sh.title,
-    body: [h("div", { class: "ln-lobby" }, hudBar(meta), stage(meta, o, n, open, redraw), play, alt, modes, nav)],
+    body: [h("div", { class: "ln-lobby" }, hudBar(meta), stage(meta, o, n, open, redraw), h("div", { class: "gx-lb-row" }, alt, play), modes, nav)],
     actions: [],
   });
+  // The shared title screen look: no card, the night plays itself behind (demo-night.ts).
+  sh.panel.querySelector(".gx-h")?.classList.add("gx-lb-title");
+  presentLobby(sh, sh.panel.querySelector<HTMLElement>(".ln-scene")!);
+  return n;
 }

@@ -7,9 +7,8 @@
 export function fitUnderHeader(root: HTMLElement, immersive: () => boolean): void {
   const fit = () => {
     if (immersive()) return;
-    // A short landscape window keeps the full height: its stage is already at the floor the games
-    // need (--gx-min), and the page scrolls there anyway.
-    const top = window.innerHeight <= 480 ? 0 : Math.round(root.getBoundingClientRect().top + window.scrollY);
+    // The title screen can shrink even in landscape. Only a live board needs its minimum height.
+    const top = Math.round(root.getBoundingClientRect().top + window.scrollY);
     root.style.setProperty("--gx-top", `${Math.min(128, Math.max(0, top))}px`);
   };
   fit();

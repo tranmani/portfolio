@@ -7,6 +7,7 @@ import { load, save } from "./store";
 import { chime } from "./audio";
 import { h, showPanel, toast, type Shell } from "./ui";
 import { track } from "./telemetry";
+import { muted } from "./demo";
 
 export interface Feat<C> {
   id: string;
@@ -76,6 +77,7 @@ export class Journal<C> {
 
   /** Adds to a lifetime counter. */
   add(k: string, n = 1): void {
+    if (muted()) return;
     this.sync();
     this.data.stats[k] = this.stat(k) + n;
     this.persist();
@@ -83,6 +85,7 @@ export class Journal<C> {
 
   /** Keeps the larger of the stored value and v. */
   max(k: string, v: number): void {
+    if (muted()) return;
     this.sync();
     if (v <= this.stat(k)) return;
     this.data.stats[k] = v;
@@ -91,6 +94,7 @@ export class Journal<C> {
 
   /** Tests every feat not yet earned, announces new ones and returns them. */
   check(sh: Shell, c: C): Feat<C>[] {
+    if (muted()) return [];
     this.sync();
     const fresh = this.feats.filter((f) => !this.has(f.id) && f.test(c));
     if (!fresh.length) return fresh;
@@ -129,6 +133,7 @@ export class Journal<C> {
    * saved together or not at all. `fn` may return false to cancel.
    */
   update(fn: (stats: Record<string, number>) => boolean | void): boolean {
+    if (muted()) return false;
     this.sync();
     const next = { ...this.data.stats };
     if (fn(next) === false) return false;

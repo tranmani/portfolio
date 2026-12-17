@@ -7,6 +7,8 @@ import { best, getBoard, type Result } from "../core/scores";
 import { h, shell, boot, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, recordRun, renderPageBoards, toast, focusStage, worldBox, track, runStart, type Mode } from "../core/ui";
 import { online } from "../core/online";
 import { NAMED, RUSH_SECONDS, buildingName, islandDef, shortCoins, shortRate, startCoins } from "./content";
+import { demo, setDemo, stilled } from "../core/demo";
+import { playIsle, sampleIsle } from "./demo-isle";
 import { awayShare, build, buildCost, canShop, catchGull, collectShell, deliver, emptyPlot, fx, goalMet, iceAt, income, isOpen, move, newGame, plotIncome, plotNote, sail, settleAway, tap, tick, validGame } from "./rules";
 import { SHOP } from "./content";
 import type { Game } from "./state";
@@ -180,6 +182,7 @@ const playing = () => running() && !panelOpen(sh);
 let last = performance.now();
 const loop = new Loop(
   (dt) => {
+    if (demo() && g && view) return playIsle(g, dt, view);
     if (!running() || !g) return;
     tick(g, dt);
     if (g.mode === "daily" && g.isle.time >= RUSH_SECONDS) {
@@ -202,13 +205,13 @@ const loop = new Loop(
   },
   () => {
     const now = performance.now();
-    const dt = Math.min(0.1, (now - last) / 1000);
+    const dt = stilled() ? 0 : Math.min(0.1, (now - last) / 1000);
     last = now;
     if (!view || lost) return false;
     view.render(dt, g);
     const moving = pops.draw(dt, view);
     // The island keeps earning behind the shop, so the loop runs while time runs.
-    return running() || moving;
+    return running() || moving || demo();
   },
 );
 loop.onSlow = () => {
@@ -277,7 +280,9 @@ function runMastery(): number[] | undefined {
 }
 
 function bookFound(): number {
-  return Math.max(g?.found ?? 0, journal.stat("bestFound"));
+  // In the lobby g is a sample. A save can also outlive the journal that recorded its discoveries.
+  const found = live ? g?.found : Math.max(savedRun("run")?.g.found ?? 0, savedRun("daily")?.g.found ?? 0);
+  return Math.max(found ?? 0, journal.stat("bestFound"));
 }
 
 function refresh(): void {
@@ -673,6 +678,7 @@ function islandDetail(): string {
 
 // ---- Run lifecycle ----
 function begin(m: Mode, game: Game, date = todayKey()): void {
+  setDemo(false);
   runStart(m.id);
   mode = m;
   fx.length = 0;
@@ -705,6 +711,7 @@ function start(): void {
 }
 
 function resume(s: Saved): void {
+  setDemo(false);
   mode = info.modes.find((m) => m.id === s.mode) ?? info.modes[0]!;
   runStart(mode.id, { resumed: true });
   fx.length = 0;
@@ -749,7 +756,7 @@ function play(m: Mode): void {
   showPanel(sh, {
     kicker: `${islandDef(s.g.isle.idx).name} · ${s.g.pearls} Pearls`,
     title: "Start a new island game?",
-    body: [h3("Your saved game, its Pearls and its perks will be gone for good.")],
+    body: [h("p", { class: "gx-blurb" }, "Your saved game, its Pearls and its perks will be gone for good.")],
     actions: [
       // Read again: another tab may have saved newer progress while this question was open.
       { label: "Keep my islands", primary: true, onClick: () => resume(savedRun("run") ?? s) },
@@ -768,13 +775,6 @@ function postPanel(cg: Game, back: () => void): void {
     body: [worldBox(sh, { mode, modes: info.modes, score: cg.fame, detail: islandDetail() }, res, when)],
     actions: [{ label: "Back", primary: true, onClick: back }],
   });
-}
-
-function h3(text: string): HTMLElement {
-  const p = document.createElement("p");
-  p.className = "gx-blurb";
-  p.textContent = text;
-  return p;
 }
 
 function finishRush(): void {
@@ -828,14 +828,13 @@ function showMenu(): void {
     });
     return;
   }
-  if (!g) {
-    // A quiet island behind the menu.
-    g = newGame("run", 7);
-    g.isle.plots = g.isle.plots.map((n, p) => (isOpen(g!.isle, p) ? [3, 1, 2, 4, 1, 5, 2, 0, 6, 3, 1, 2][p % 12]! : n));
-    fx.length = 0;
+  // A sample island builds itself behind the menu; the player's own game is saved above.
+  if (!demo()) {
+    setDemo(true);
+    g = sampleIsle();
+    shownIsle = -1;
   }
   showIsle();
-  marks();
   journal.sync();
   menu(sh, {
     reopen: showMenu,

@@ -41,6 +41,8 @@ import { runFacts, settle } from "./tasks";
 import { featToast, loadout } from "./loadout";
 import { lastKeeper, noteKeeper, openLobby } from "./lobby-menu";
 import { postRenown } from "./hall";
+import { demo, setDemo } from "../core/demo";
+import { demoStep, demoWorld } from "./demo-night";
 import { followRunTabs, markReplaced, newRunId, replacedSince, saveSlots, savedId } from "./run-tabs";
 
 /**
@@ -87,6 +89,8 @@ const meta: Meta = loadMeta();
 setFlameSource((k) => ((f) => (f.id === DEFAULT_FLAME ? null : f.color))(wornFlame(meta, k as KeeperId)));
 followOtherTabs(meta);
 let w: World | null = null;
+/** The night playing itself behind the title screen (demo-night.ts); the run stays in w. */
+let dw: World | null = null;
 /** Set once a run is scored, so nothing saves or reopens it afterwards. */
 let ended = false;
 /** The live run's id; a save carrying it in another tab means that tab now plays this run. */
@@ -123,7 +127,7 @@ const view = fitCanvas(sh.canvas, (v) => {
   S.h = v.h;
   S.dpr = v.dpr;
   S.s = Math.max(1, Math.min(1.6, Math.min(v.w, v.h) / 300));
-  if (w) fitView(w);
+  for (const x of [w, dw]) if (x) fitView(x);
   loop.wake();
 });
 // A phone that cannot keep up drops to fewer pixels instead of stuttering.
@@ -134,6 +138,8 @@ void loadArt();
 
 // ---- Run lifecycle ----
 function begin(m: Mode, keeper: KeeperId, moon: number): void {
+  setDemo(false);
+  dw = null;
   runStart(m.id);
   noteKeeper(keeper);
   mode = m;
@@ -201,7 +207,7 @@ function start(): void {
 }
 
 function persist(): void {
-  if (!w || w.dead || ended) return;
+  if (demo() || !w || w.dead || ended) return;
   // Offers are saved only while their panel is up; a level not yet shown gets fresh choices on resume.
   const s: Saved = { w: snapshot(w), date: runDate, offered: w.pending > 0 && offerShown ? offered : undefined, id: runId, at: Date.now() };
   const queued = showing ? [showing, ...reveals] : reveals;
@@ -223,6 +229,9 @@ function usable(s: Saved | null): Saved | null {
 }
 
 function resume(s: Saved): void {
+  setDemo(false);
+  dw = null;
+  clearFx();
   w = { ...newWorld(s.w.mode, s.w.keeper, s.w.moon, 1), ...s.w, ev: [] };
   // Saves from before omens keep playing by the rules they began with.
   if (s.w.gen === undefined) w.gen = 1;
@@ -718,6 +727,7 @@ function checkFeats(end = false): void {
 
 // ---- Menus ----
 function showMenu(): void {
+  setDemo(true);
   live = false;
   keys.enabled = false;
   setLive(false);
@@ -735,7 +745,7 @@ function showMenu(): void {
         },
       }
     : null;
-  openLobby({
+  const night = openLobby({
     sh,
     meta,
     resume: resumeAct,
@@ -746,9 +756,13 @@ function showMenu(): void {
     begin,
     back: showMenu,
   });
+  if (!dw || (dw.night ?? 1) !== night || dw.keeper !== lastKeeper()) {
+    clearFx();
+    dw = demoWorld(lastKeeper(), night, fitView);
+    if (night > 1) void loadNightArt(nightArt(night)).then(() => loop.wake());
+  }
   loop.wake();
 }
-
 function play(m: Mode): void {
   if (savedRun() && !confirmReplace()) return;
   if (m.id === "daily") {
@@ -906,6 +920,7 @@ function castFx(id: keyof typeof SKILLS): void {
 function update(dt: number): void {
   flash = Math.max(0, flash - dt);
   bomb = Math.max(0, bomb - dt);
+  if (dw && !demoStep(dw, dt * 0.7)) dw = demoWorld(dw.keeper, dw.night ?? 1, fitView);
   if (!live || !w || panelOpen(sh)) return;
   if (introLater && !w.pending && !reveals.length) {
     toast(sh, ...introLater);
@@ -943,21 +958,15 @@ function update(dt: number): void {
 
 function render(): boolean {
   const c = view.ctx;
-  if (!w) {
+  const rw = dw ?? w;
+  if (!rw) {
     skillBtn.sync(null, false);
-    c.setTransform(S.dpr, 0, 0, S.dpr, 0, 0);
-    c.fillStyle = "#151126";
-    c.fillRect(0, 0, S.w, S.h);
-    const g = c.createRadialGradient(S.w / 2, S.h / 2, 0, S.w / 2, S.h / 2, Math.min(S.w, S.h) * 0.45);
-    g.addColorStop(0, "rgba(255,200,110,0.35)");
-    g.addColorStop(1, "rgba(255,200,110,0)");
-    c.fillStyle = g;
-    c.fillRect(0, 0, S.w, S.h);
     return false;
   }
-  skillBtn.sync(w, live && !panelOpen(sh));
+  skillBtn.sync(demo() ? null : rw, live && !panelOpen(sh));
   S.avoid = skillBtn.box();
-  draw(c, w, S, stick, 0);
+  draw(c, rw, S, stick, 0);
+  if (demo()) return true;
   if (flash > 0) {
     c.setTransform(S.dpr, 0, 0, S.dpr, 0, 0);
     c.fillStyle = `rgba(255,236,190,${Math.min(0.6, flash * 0.5)})`;

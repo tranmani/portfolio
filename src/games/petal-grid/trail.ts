@@ -1,4 +1,5 @@
 import { Rand, hashString } from "../core/rng";
+import { load } from "../core/store";
 import type { Feat, Rec } from "../core/journal";
 import { N, COLORS, emptyGrid, type Grid } from "./logic";
 
@@ -9,6 +10,18 @@ import { N, COLORS, emptyGrid, type Grid } from "./logic";
  * garden number, so garden 12 is the same for everyone.
  */
 export const GARDENS = 60;
+/** Stars per trail garden, kept apart from the score tables. */
+export const TRAIL_KEY = "petal-grid:trail";
+
+export function trailStars(): number[] {
+  const raw = load<unknown>(TRAIL_KEY, []);
+  return Array.from({ length: GARDENS }, (_, i) => {
+    const v = Array.isArray(raw) ? raw[i] : 0;
+    return typeof v === "number" && v >= 0 && v <= 3 ? v : 0;
+  });
+}
+
+export const gardenOpen = (n: number, st: number[]) => n === 1 || (st[n - 2] ?? 0) > 0;
 /** The colour index of a golden petal. Shapes never use it. */
 export const GOLD = COLORS + 1;
 

@@ -8,6 +8,7 @@ import { load, save, remove, buzz } from "../core/store";
 import { tone, chime, noise } from "../core/audio";
 import { best } from "../core/scores";
 import { pointer, Keys } from "../core/input";
+import { demo, fitDemo, frame, setDemo } from "../core/demo";
 import { shell, boot, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, renderPageBoards, toast, focusStage, h, runStart, type Mode } from "../core/ui";
 import {
   W,
@@ -132,7 +133,10 @@ adaptive(loop, view);
 const toWorldX = (x: number) => (x - L.ox) / L.s;
 
 // ---- Run lifecycle ----
-function fresh(m: Mode, ht = 0): void {
+/** Starts a run; `show` is the demo the title screen plays by itself (run inside a frame, so muted). */
+function fresh(m: Mode, ht = 0, show = false): void {
+  if (!show) setDemo(false);
+  resetPaddle();
   runStart(m.id);
   mode = m;
   heat = m.id === "daily" ? 0 : Math.max(0, Math.min(ht, journal.stat("heat")));
@@ -147,6 +151,12 @@ function fresh(m: Mode, ht = 0): void {
   levels = {};
   seconds = broken = bestCombo = 0;
   beginStage();
+}
+
+function resetPaddle(): void {
+  paddle.x = paddle.target = W / 2;
+  paddle.stun = paddle.squash = timers.laserCd = botWait = botAim = 0;
+  paddle.w = 70;
 }
 
 function beginStage(): void {
@@ -166,11 +176,13 @@ function beginStage(): void {
   timers.wide = timers.slow = timers.fire = timers.laser = 0;
   net = lvl(levels, "net");
   serve();
-  hidePanel(sh);
-  setLive(true);
-  keys.enabled = true;
-  focusStage(sh);
-  enterT = 0;
+  if (!demo()) {
+    hidePanel(sh);
+    setLive(true);
+    keys.enabled = true;
+    focusStage(sh);
+  }
+  enterT = demo() ? 1 : 0;
   fx.clear();
   if (boss) toast(sh, `Stage ${stage}: ${BOSSES[boss.kind]!.name}!`, 1800);
   else toast(sh, `Stage ${stage}`, 1100);
@@ -222,7 +234,7 @@ function saveKey(id: string): string {
 
 /** Saved at the start of each stage, before the wall is built, so a resume rebuilds the same wall. */
 function persist(pick = false): void {
-  if (!live) return;
+  if (!live || demo()) return;
   const s: Saved = { mode: mode.id, date: runDate, rng: rng.s, stage, hearts, score, levels, seconds, broken, bestCombo, pick, seed: runSeed, heat, bosses: bossesBeat };
   save(saveKey(mode.id), s);
   save(`last:${GAME}`, mode.id);
@@ -237,6 +249,8 @@ function savedRun(id: string): Saved | null {
 
 /** `restart` replays the current stage of a run that is still going, so it is not a new run. */
 function resume(s: Saved, restart = false): void {
+  setDemo(false);
+  resetPaddle();
   mode = info.modes.find((m) => m.id === s.mode) ?? info.modes[0]!;
   if (!restart) runStart(mode.id, { resumed: true });
   rng = new Rand(1);
@@ -286,6 +300,7 @@ function stageClear(): void {
 
 /** Lifetime records, heat unlocks and feats after a cleared stage or a finished run. */
 function record(cleared: number): void {
+  if (demo()) return;
   journal.add("bricks", broken - logged);
   logged = broken;
   journal.max("stage", stage);
@@ -338,7 +353,8 @@ function loseBall(): void {
   buzz(80);
   tone(200, 0.4, { to: 70, type: "sawtooth", vol: 0.09 });
   if (hearts <= 0) {
-    finish();
+    if (demo()) fresh(info.modes[0]!, 0, true);
+    else finish();
     return;
   }
   toast(sh, hearts === 1 ? "Last life!" : `${hearts} lives left`, 1300);
@@ -378,9 +394,14 @@ function finish(): void {
 }
 
 function showMenu(): void {
-  live = false;
-  keys.enabled = false;
-  setLive(false);
+  // Back from a sub-menu the demo carries on; after a real run it starts over.
+  if (!demo()) {
+    live = false;
+    keys.enabled = false;
+    setLive(false);
+    setDemo(true);
+    frame(() => fresh(info.modes[0]!, 0, true));
+  }
   menu(sh, {
     reopen: showMenu,
     blurb: journal.stat("heat")
@@ -698,6 +719,7 @@ function bossAttack(b: Boss): void {
 }
 
 function update(dt: number): void {
+  if (demo()) dt *= 0.72;
   fx.step(dt);
   clock += dt;
   enterT += dt;
@@ -708,9 +730,13 @@ function update(dt: number): void {
 
   if (phase === "clear") {
     clearT -= dt;
-    if (clearT <= 0) pickUpgrade();
+    if (clearT > 0) return;
+    if (!demo()) return pickUpgrade();
+    stage++;
+    beginStage();
     return;
   }
+  if (demo()) bot(dt);
 
   // Paddle: keys move it, a finger or mouse sets a target it slides to.
   const [ax] = keys.axis();
@@ -833,11 +859,20 @@ function render(): boolean {
   c.setTransform(L.dpr, 0, 0, L.dpr, 0, 0);
   c.fillStyle = "#160e0a";
   c.fillRect(0, 0, L.w, L.h);
-  const [sx, sy] = fx.offset();
-  c.setTransform(px, 0, 0, px, L.dpr * (L.ox + sx * L.s), L.dpr * (L.oy + sy * L.s));
-  backdrop(c, W, FH, stage, px);
+  if (demo()) {
+    backdrop(c, L.w, L.h, stage, L.dpr);
+    fitDemo(c, 0, WALL_TOP, W, PADDLE_Y + PADDLE_H - WALL_TOP);
+  } else {
+    const [sx, sy] = fx.offset();
+    c.setTransform(px, 0, 0, px, L.dpr * (L.ox + sx * L.s), L.dpr * (L.oy + sy * L.s));
+    backdrop(c, W, FH, stage, px);
+    drawHud(c);
+  }
+  drawField(c, px);
+  return live || fx.busy || enterT < 1;
+}
 
-  // HUD: score, stage and lives as pills.
+function drawHud(c: CanvasRenderingContext2D): void {
   const pill = { bg: "rgba(255,244,230,0.13)", ink: "#fff4e6", discInk: "#ffffff", label: "", size: 14 };
   const sw = statPill(c, 8, 8, 28, { ...pill, glyph: "star", value: shortNum(shownScore), disc: "#d98a2b", size: 16 });
   const hw = statPill(c, W - 8, 8, 28, { ...pill, glyph: "heart", value: String(Math.max(0, hearts)), disc: "#e0505c" }, "right");
@@ -851,7 +886,9 @@ function render(): boolean {
   statPill(c, Math.min(Math.max(W / 2, gl + pillWidth(c, 28, look) / 2), gl + gap - pillWidth(c, 28, look) / 2), 8, 28, look, "center");
   c.fillStyle = "rgba(255,255,255,0.14)";
   c.fillRect(0, WALL_TOP - 2, W, 2);
+}
 
+function drawField(c: CanvasRenderingContext2D, px: number): void {
   // Bricks drop in row by row when a wall appears.
   for (const b of bricks) {
     if (b.hp <= 0) continue;
@@ -910,7 +947,7 @@ function render(): boolean {
 
   const fire = timers.fire > 0;
   for (const b of balls) drawBall(c, ballSprite, b.x, b.y, b.stuck ? 0 : b.vx, b.stuck ? 0 : b.vy, BALL_R, fire);
-  if (phase === "serve" && live) {
+  if (phase === "serve" && live && !demo()) {
     c.fillStyle = `rgba(255,244,230,${0.65 + Math.sin(clock * 4) * 0.25})`;
     c.font = `700 13px Nunito, system-ui, sans-serif`;
     c.textAlign = "center";
@@ -918,6 +955,7 @@ function render(): boolean {
   }
 
   fx.draw(c);
+  if (demo()) return;
 
   // Timed effects as small bars under the HUD.
   let bx = 10;
@@ -932,8 +970,27 @@ function render(): boolean {
     c.fillRect(bx, WALL_TOP - 9, 40 * (v / max), 4);
     bx += 46;
   }
+}
 
-  return live || fx.busy || enterT < 1;
+// ---- The title screen demo: the paddle follows the ball, a little late, like a calm player ----
+let botWait = 0;
+let botAim = 0;
+
+function bot(dt: number): void {
+  if (phase === "serve") {
+    botWait += dt;
+    if (botWait > 0.9) {
+      botWait = 0;
+      launch();
+    }
+    return;
+  }
+  let near: Ball | null = null;
+  for (const b of balls) if (!b.stuck && b.vy > 0 && (!near || b.y > near.y)) near = b;
+  // While the ball climbs, pick where on the paddle to meet it next, so the bounces vary.
+  if (!near) botAim = (Math.random() - 0.5) * paddleW() * 0.6;
+  const x = near ? near.x + botAim : W / 2;
+  paddle.target += (x - paddle.target) * Math.min(1, dt * 7);
 }
 
 // A picture that arrives late (after a retry on a weak connection) shows on the next frame.

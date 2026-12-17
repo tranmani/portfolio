@@ -14,6 +14,7 @@
  * The owner's own browser can opt out with ?beacon=off once (?beacon=on undoes
  * it). That flag is the one thing kept in storage, and only on request.
  */
+import { muted } from "./demo";
 
 const ENDPOINT = "https://t.thenextbeacon.com/v1/ingest";
 const LIVE_HOSTS = ["tranmani.com", "www.tranmani.com"];
@@ -266,12 +267,13 @@ function push(s: State, name: string, props: Props, at = Date.now()): void {
 /** Queues one event. Safe to call before start and on a page that does not report. */
 export function track(name: string, props: Props = {}): void {
   const s = st;
-  if (!s || s.stopped) return;
+  if (!s || s.stopped || (name !== "error" && muted())) return;
   push(s, name, props);
 }
 
 /** A run began. */
 export function runStart(mode: string, props: Props = {}): void {
+  if (muted()) return;
   if (st) st.runs++;
   track("run_start", { mode, ...props });
 }

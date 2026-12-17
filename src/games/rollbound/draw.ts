@@ -5,6 +5,7 @@
  * scene.ts and the bigger effects in vfx.ts.
  */
 import { Fx, glowSprite } from "../core/fx";
+import { demo, demoBounds } from "../core/demo";
 import { roundRect, type View } from "../core/canvas";
 import { affixById, handById, isHit, modInfo, type Intent } from "./content";
 import { itemCanvas } from "./itemart";
@@ -489,8 +490,8 @@ function foeBlock(c: CanvasRenderingContext2D, r: Run): void {
   const foe = f.foe;
   // A foe taller than the layout's allowance (crowns, raised blades) draws smaller,
   // so its name, and a boss's rule line above that, stay clear of it.
-  const headroom = L.foeY - L.sceneTop - (foe.rule ? 50 : 32);
-  const R = Math.min(L.foeR, headroom / (foeReach(foe.shape) + 0.15));
+  const headroom = L.foeY - L.sceneTop - (demo() ? 0 : foe.rule ? 50 : 32);
+  const R = Math.max(1, Math.min(L.foeR, headroom / (foeReach(foe.shape) + 0.15)));
   const [sx, sy] = fx.offset();
   const reach = Math.max(0, L.foeX - L.heroX - R - L.heroR * 0.6);
   c.save();
@@ -525,6 +526,7 @@ function foeBlock(c: CanvasRenderingContext2D, r: Run): void {
   if (fhp > 0) auras(c, r, R);
   c.restore();
   c.globalAlpha = 1;
+  if (demo()) return;
   const top = L.foeY - R * (foeReach(foe.shape) + 0.15);
   // Name, HP and the statuses.
   const nameY = Math.max(L.sceneTop + (foe.rule ? 31 : 14), top - 16);
@@ -738,7 +740,7 @@ function trayAndButtons(c: CanvasRenderingContext2D, r: Run): void {
     let [x, y, size] = dieRect(i, n);
     const rolling = !A.frozen && (A.roll[i] ?? 0) > 0;
     const held = A.frozen ? A.frozen.held[i] : f.held[i];
-    if (held) y -= 10;
+    if (held) y -= demo() ? Math.min(10, size * 0.2) : 10;
     const faceIdx = (A.frozen ? A.frozen.faces[i] : f.faces[i]) ?? 0;
     let sx = 1;
     let sy = 1;
@@ -798,8 +800,9 @@ function trayAndButtons(c: CanvasRenderingContext2D, r: Run): void {
     const chained = isChained(f, i);
     if (held && !chained) lock(c, x + size - 4, y + 2, Math.max(12, size * 0.26));
     const label = chained ? "CHAINED" : held ? "LOCKED" : "";
-    if (label) text(c, label, x + size / 2, L.diceY + size + 12, 10, chained ? "#ff9a9a" : "#ffd75a", "center", 900);
+    if (label && !demo()) text(c, label, x + size / 2, L.diceY + size + 12, 10, chained ? "#ff9a9a" : "#ffd75a", "center", 900);
   }
+  if (demo()) return;
   const b = btnRects();
   const canRe = f.rerolls > 0 && !f.held.every((x) => x);
   button(c, b.reroll, `Reroll ${f.rerolls}`, canRe ? "#5aa8e6" : "#3a4a5a", canRe ? INK : "#8a9aaa");
@@ -850,7 +853,30 @@ function button(c: CanvasRenderingContext2D, rc: [number, number, number, number
   }
 }
 
+/** Keep both fighters and the dice in view. A real start or resume calls layout() again. */
+function demoLayout(n: number): void {
+  const b = demoBounds();
+  if (!b) return;
+  // On short screens shrink the gaps between fighters and dice along with the pieces.
+  const k = Math.min(1, b.h / 240);
+  L.side = false;
+  L.split = L.hud = 0;
+  L.sceneTop = b.y;
+  L.cx = b.x + b.w / 2;
+  L.cw = Math.min(b.w, 460, b.h * 1.8);
+  L.gap = L.cw * 0.025;
+  L.die = Math.min(64, (L.cw - n * L.gap) / n, b.h * 0.18);
+  L.diceY = b.y + b.h - L.die - 6 * k;
+  L.foeY = L.diceY - 52 * k;
+  L.previewY = L.foeY + 28 * k;
+  L.foeR = Math.max(1, Math.min(L.cw * 0.2, (L.foeY - b.y - 20 * k) / 2.8, 96));
+  L.heroR = L.foeR * 0.74;
+  L.heroX = L.cx - L.cw * 0.28;
+  L.foeX = L.cx + L.cw * 0.15;
+}
+
 function area(): Area {
+  if (demo()) return { w: L.w, h: L.h, dpr: L.dpr, top: 0, ground: L.foeY, bottom: L.foeY + 20, split: 0, hud: 0 };
   return { w: L.w, h: L.h, dpr: L.dpr, top: L.sceneTop, ground: L.foeY, bottom: L.side ? L.h : L.foeY + 20, split: L.split, hud: L.hud };
 }
 
@@ -862,6 +888,7 @@ export function draw(c: CanvasRenderingContext2D, r: Run | null): void {
     return;
   }
   const act = r.act % 3;
+  if (demo()) demoLayout(r.dice.length);
   const ar = area();
   c.drawImage(backdrop(ar, act), 0, 0, L.w, L.h);
   if (!calm()) ambient(c, ar, act, A.t);
@@ -873,19 +900,19 @@ export function draw(c: CanvasRenderingContext2D, r: Run | null): void {
   }
   if (r.phase === "doors" && !onStage) drawMap(c, r);
   drawWorldVfx(c, L.w, L.h);
-  hud(c, r);
+  if (!demo()) hud(c, r);
   // The tray stays up (frozen) through a finishing swing so the orbs fly from real dice.
   if (onStage && (r.phase === "fight" || A.frozen)) {
-    if (!A.frozen) previewLine(c, r);
+    if (!A.frozen && !demo()) previewLine(c, r);
     trayAndButtons(c, r);
   }
   // Above the tray: the card takes taps first, so it must also be what shows.
   if (card.kind) drawCard(c, r, card.kind === "potion" ? potionRect(card.i) : charmRect(card.i, r.charms.length), L.w, L.pad);
-  if (A.hurt > 0) {
+  if (A.hurt > 0 && !demo()) {
     c.fillStyle = `rgba(220,40,60,${(A.hurt / 0.35) * 0.18})`;
     c.fillRect(0, 0, L.w, L.h);
   }
   drawFlight(c);
   fx.draw(c, FONT);
-  drawBanners(c, sceneCx(), FONT);
+  if (!demo()) drawBanners(c, sceneCx(), FONT);
 }

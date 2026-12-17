@@ -1,8 +1,8 @@
-import { onArt, pic, preload } from "../core/canvas";
+import { onArt, pic, preload, roundRect } from "../core/canvas";
 
 /**
  * Painted art for Petal Grid: one tile per petal colour and the garden
- * backdrop. Until the pictures load, main.ts draws plain tiles instead.
+ * backdrop. Until the pictures load, the game draws plain tiles instead.
  */
 const url = (name: string) => `/games/petal-grid/${name}.webp`;
 export const TILE_ART = 8;
@@ -48,4 +48,31 @@ export function backdrop(c: CanvasRenderingContext2D, w: number, h: number, dpr:
   }
   c.drawImage(bgCache.cv, 0, 0, w, h);
   return true;
+}
+
+export function tile(g: CanvasRenderingContext2D, s: number, c: string, i: number): void {
+  const p = Math.max(1, s * 0.05);
+  const art = tileArt(i);
+  if (art) {
+    g.fillStyle = "rgba(90,40,50,0.22)";
+    roundRect(g, p, p + s * 0.04, s - p * 2, s - p * 2, s * 0.22);
+    g.fill();
+    g.save();
+    roundRect(g, p, p, s - p * 2, s - p * 2 - s * 0.03, s * 0.22);
+    g.clip();
+    g.imageSmoothingQuality = "high";
+    g.drawImage(art, p, p, s - p * 2, s - p * 2 - s * 0.03);
+    g.restore();
+    return;
+  }
+  g.fillStyle = "rgba(90,40,50,0.22)";
+  roundRect(g, p, p + s * 0.04, s - p * 2, s - p * 2, s * 0.22);
+  g.fill();
+  g.fillStyle = c;
+  roundRect(g, p, p, s - p * 2, s - p * 2 - s * 0.03, s * 0.22);
+  g.fill();
+  g.fillStyle = "rgba(255,255,255,0.35)";
+  g.beginPath();
+  g.ellipse(s * 0.38, s * 0.34, s * 0.16, s * 0.1, -0.6, 0, Math.PI * 2);
+  g.fill();
 }

@@ -1,4 +1,5 @@
 import { roundRect, shortNum, type View } from "../core/canvas";
+import { demo, fitDemo } from "../core/demo";
 import { drawGlyph, type Glyph } from "../core/glyphs";
 import { pillWidth, statPill } from "../core/hudkit";
 import { ACTS, HEROES, ITEMS, MONS, OMENS, PERKS, RELICS, type ItemId } from "./content";
@@ -24,7 +25,7 @@ export function layout(v: View, slots: number): void {
   L.dpr = v.dpr;
   L.hudH = 58;
   const barH = Math.max(62, Math.min(84, v.h * 0.1));
-  L.T = Math.floor(Math.max(24, Math.min(84, (v.w - 8) / GW, (v.h - L.hudH - barH - 10) / GH)));
+  L.T = Math.floor(Math.max(19, Math.min(84, (v.w - 8) / GW, (v.h - L.hudH - barH - 10) / GH)));
   L.ox = Math.round((v.w - L.T * GW) / 2);
   L.oy = Math.round(L.hudH + Math.max(0, (v.h - L.hudH - barH - L.T * GH) / 2));
   const n = slots + 2;
@@ -95,12 +96,13 @@ export function draw(c: CanvasRenderingContext2D, r: Run | null, ui: UiState, fr
   if (!r) return;
 
   // Shake moves the whole board, so it stays off when the player asked for less motion.
-  const shake = calm() ? 0 : fx.shake;
+  const shake = calm() || demo() ? 0 : fx.shake;
   const sx = shake ? (Math.random() - 0.5) * shake : 0;
   const sy = shake ? (Math.random() - 0.5) * shake : 0;
   c.save();
   c.translate(sx, sy);
   const T = L.T;
+  if (demo()) fitDemo(c, L.ox, L.oy, GW * T, GH * T);
   for (let y = 0; y < GH; y++)
     for (let x = 0; x < GW; x++) {
       const t = r.tiles[idx(x, y)]!;
@@ -247,6 +249,7 @@ export function draw(c: CanvasRenderingContext2D, r: Run | null, ui: UiState, fr
 
   drawFx(c, T, tx, ty, FONT);
   c.restore();
+  if (demo()) return;
 
   drawScreen(c, L.w, L.h);
 

@@ -1,4 +1,5 @@
 import { sprite, roundRect, shortNum, compact } from "../core/canvas";
+import { demo, demoBounds } from "../core/demo";
 import { statPill } from "../core/hudkit";
 import { ENEMIES, WEAPONS, CHARMS, DAWN, xpNeed, lv, weaponById, type EnemyKind } from "./content";
 import { lightRadius, statsOf, bossAlive, watch, weaponNow, type World } from "./sim";
@@ -276,8 +277,11 @@ export function draw(c: CanvasRenderingContext2D, w: World, S: Screen, stick: St
   const hh = S.h / 2 / s;
   const sx = shake ? (Math.random() - 0.5) * shake : 0;
   const sy = shake ? (Math.random() - 0.5) * shake : 0;
-  const camX = w.x + sx / s;
-  const camY = w.y + sy / s;
+  const box = demoBounds();
+  const cx = box ? box.x + box.w / 2 : S.w / 2;
+  const cy = box ? box.y + box.h / 2 : S.h / 2;
+  const camX = w.x + (sx + S.w / 2 - cx) / s;
+  const camY = w.y + (sy + S.h / 2 - cy) / s;
   const inView = (x: number, y: number, pad: number) => Math.abs(x - camX) < hw + pad && Math.abs(y - camY) < hh + pad;
   const world = () => c.setTransform(k, 0, 0, k, S.dpr * (S.w / 2 - camX * s), S.dpr * (S.h / 2 - camY * s));
 
@@ -422,8 +426,8 @@ export function draw(c: CanvasRenderingContext2D, w: World, S: Screen, stick: St
   c.setTransform(1, 0, 0, 1, 0, 0);
   const lightW = lightRadius(w);
   const lr = lightW * s * (1 + Math.sin(w.t * 3) * 0.02) * S.dpr;
-  const hx = Math.round((S.w / 2 - sx) * S.dpr - lr);
-  const hy = Math.round((S.h / 2 - sy) * S.dpr - lr);
+  const hx = Math.round((cx - sx) * S.dpr - lr);
+  const hy = Math.round((cy - sy) * S.dpr - lr);
   const hs = Math.round(lr * 2);
   const nd = nightDef(w.night);
   // A worn flame colours the warm heart of the light in place of the night's tint.
@@ -611,6 +615,7 @@ export function draw(c: CanvasRenderingContext2D, w: World, S: Screen, stick: St
     c.globalAlpha = 1;
   }
 
+  if (demo()) return;
   hud(c, w, S, stick);
   omenHud(c, w, S);
   propArrows(c, w, S);

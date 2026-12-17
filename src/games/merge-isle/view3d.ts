@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { demo, demoBounds } from "../core/demo";
 import { COLS, ROWS, islandDef, type IslandDef } from "./content";
 import { isOpen, lavaPlots } from "./rules";
 import type { Fx, Game } from "./state";
@@ -75,6 +76,7 @@ export class View {
   private h = 1;
   private top = 0;
   private bottom = 0;
+  private framed = demoBounds();
   private sizeW = 0;
   private sizeH = 0;
   private ray = new THREE.Raycaster();
@@ -211,9 +213,13 @@ export class View {
       [-sx / 2, 1.3, -sz / 2],
       [sx / 2, 1.3, -sz / 2],
     ].map(([x, y, z]) => new THREE.Vector3(x, y, z));
-    const shift = (this.top - this.bottom) / 2;
-    this.camera.setViewOffset(this.w, this.h, 0, -shift, this.w, this.h);
-    const freeH = Math.max(60, this.h - this.top - this.bottom);
+    // Keep the sea full screen. Fit the island to the gap between the actual lobby controls.
+    const box = (this.framed = demoBounds());
+    const left = box?.x ?? 0;
+    const top = box?.y ?? this.top;
+    const freeW = box?.w ?? this.w;
+    const freeH = Math.max(60, box?.h ?? this.h - this.top - this.bottom);
+    this.camera.setViewOffset(this.w, this.h, (this.w - freeW) / 2 - left, (this.h - freeH) / 2 - top, this.w, this.h);
     const p = new THREE.Vector3();
     const fits = (d: number) => {
       this.camera.position.copy(look).addScaledVector(dir, d);
@@ -224,7 +230,7 @@ export class View {
         p.copy(q).project(this.camera);
         const x = (p.x * 0.5 + 0.5) * this.w;
         const y = (-p.y * 0.5 + 0.5) * this.h;
-        if (x < 6 || x > this.w - 6 || y < this.top + 4 || y > this.top + freeH - 4) return false;
+        if (x < left + 6 || x > left + freeW - 6 || y < top + 4 || y > top + freeH - 4) return false;
       }
       return true;
     };
@@ -242,6 +248,16 @@ export class View {
 
   /** Builds the ground for an island, or rebuilds it when land opened. */
   setIsle(g: Game): void {
+    // A merge or a falling crate belongs to the previous board, even on the same island.
+    this.juice.clear();
+    this.shake = 0;
+    for (const drop of this.drops) this.root.remove(drop.mesh);
+    this.drops = [];
+    for (const b of this.blds.values()) {
+      b.pop = -1;
+      b.group.scale.setScalar(scaleFor(b.lv));
+      b.group.visible = true;
+    }
     const def = islandDef(g.isle.idx);
     const key = `${g.isle.idx}`;
     if (key !== this.isleKey) {
@@ -471,7 +487,7 @@ export class View {
         }
         const big = Math.min(1, f.lv / 12);
         this.juice.burst(at.clone().setY(0.4 + big * 0.6), f.lv, quiet);
-        this.shake = quiet ? 0 : 0.08 + big * 0.12;
+        this.shake = quiet || demo() ? 0 : 0.08 + big * 0.12;
         break;
       }
       case "move": {
@@ -624,13 +640,18 @@ export class View {
 
   /** Draws a frame when something moves, or at a calm rate for the sails and the sea. */
   render(dt: number, g: Game | null): void {
-    this.t += dt;
+    if (this.framed !== demoBounds()) {
+      this.frame();
+      this.busy = 0.1;
+    }
     this.busy = Math.max(0, this.busy - dt);
     const fast = this.busy > 0 || this.drops.length > 0 || this.juice.busy || this.dragAt !== null || this.shake > 0;
     this.idle += dt;
-    if (!fast && this.idle < 1 / 30) return;
-    const step = this.idle;
+    if (dt > 0 && !fast && this.idle < 1 / 30) return;
+    // A paused redraw must not spend any time left over from throttled frames.
+    const step = dt === 0 ? 0 : this.idle;
     this.idle = 0;
+    this.t += step;
     const quiet = calm.matches;
     // True while a building's shadow moves on a calm frame: a lift easing, or the picked one bobbing.
     let settling = this.sel >= 0 && this.blds.has(this.sel) && !quiet;

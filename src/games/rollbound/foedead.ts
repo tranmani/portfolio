@@ -2,7 +2,7 @@
  * The restless dead and the ones who serve them: skeletons, spirits, cultists
  * and the Hollow King. Same frame as foewild: r units, feet at 0, facing left.
  */
-import { BONE, GOLD, HEX, INK, IRON, PEN, STEEL, at, blob, claw, contact, dots, eye, fangs, glow, grad, hatch, limb, line, maw, rope, shape, spikes, type C, type F } from "./foekit";
+import { BONE, GOLD, HEX, INK, IRON, PEN, STEEL, at, blob, claw, contact, dots, eye, glow, grad, hatch, limb, line, rope, shape, spikes, type C, type F } from "./foekit";
 
 /** A skull, about 0.5 wide, jaw dropping by o. */
 function skull(c: C, f: F, o: number, col = BONE, glowCol = "#7af0ff"): void {

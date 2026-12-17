@@ -1,3 +1,5 @@
+import { frame, offscreen, onDemoWake, stilled } from "./demo";
+
 /**
  * Fixed-step game loop. The simulation always advances in 1/60 s steps, so a
  * 120 Hz phone and a 60 Hz laptop play the same game; rendering runs once per
@@ -24,6 +26,7 @@ export class Loop {
     hz = 60,
   ) {
     this.dt = 1 / hz;
+    onDemoWake(() => this.wake());
   }
 
   wake(): void {
@@ -42,6 +45,10 @@ export class Loop {
 
   private tick = (t: number): void => {
     if (!this.running) return;
+    if (offscreen()) {
+      this.running = false;
+      return;
+    }
     // A tab that comes back after minutes must not try to simulate all of them.
     const raw = Math.max(0, (t - this.last) / 1000);
     this.acc += Math.min(0.1, raw);
@@ -51,13 +58,22 @@ export class Loop {
     // A slow frame catches up at most the 0.1 s capped above (six steps at 60 Hz), so
     // play keeps real time down to 10 fps; slower than that, time slows rather than spiralling.
     const most = Math.ceil(0.1 / this.dt - 1e-9);
-    while (this.acc >= this.dt && steps < most) {
-      this.step(this.dt);
-      this.acc -= this.dt;
-      steps++;
+    // Paused by the player or the system. Redraw once, then wait for a resize or resume.
+    if (stilled()) {
+      this.acc = 0;
+      frame(() => this.render(0));
+      this.running = false;
+      return;
     }
-    if (steps === most) this.acc = Math.min(this.acc, this.dt);
-    const keep = this.render(this.acc / this.dt);
+    const keep = frame(() => {
+      while (this.acc >= this.dt && steps < most) {
+        this.step(this.dt);
+        this.acc -= this.dt;
+        steps++;
+      }
+      if (steps === most) this.acc = Math.min(this.acc, this.dt);
+      return this.render(this.acc / this.dt);
+    });
     if (keep === false) {
       this.running = false;
       return;

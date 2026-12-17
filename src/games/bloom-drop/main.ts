@@ -30,6 +30,7 @@ import {
 } from "./logic";
 import { Journal } from "../core/journal";
 import { Fx } from "../core/fx";
+import { demo, fitDemo, setDemo } from "../core/demo";
 import { statPill, toolButton } from "../core/hudkit";
 import { backdrop, loadArt } from "./paint";
 import { PAL, T, drawTile } from "./tiles";
@@ -153,17 +154,18 @@ function layout(v: View): void {
   L.w = v.w;
   L.h = v.h;
   L.toolH = Math.min(64, Math.max(52, v.h * 0.08));
-  const hud = Math.min(96, Math.max(70, v.h * 0.12));
+  const hud = v.w >= 520 && v.h < 420 ? 10 : Math.min(96, Math.max(70, v.h * 0.12));
   const availH = v.h - hud - L.toolH - 16;
   const cell = Math.floor(Math.min((v.w - 24) / COLS, availH / (ROWS + 1.1), 92));
   L.cell = cell;
   L.bx = Math.round((v.w - cell * COLS) / 2);
-  L.hud = hud;
+  L.hud = Math.max(70, hud); // In landscape the score and preview sit beside the falling seed.
   L.by = Math.round(hud + cell * 1.1 + Math.max(0, (availH - cell * (ROWS + 1.1)) / 2));
   L.toolY = v.h - L.toolH - 6;
   const tw = Math.min(110, (v.w - 40) / 4);
   const tx = (v.w - tw * 4 - 24) / 2;
   L.tools = (["undo", "swap", "shovel", "shift"] as const).map((k, i) => ({ k, x: tx + i * (tw + 8), w: tw }));
+  if (demo()) alignTiles();
   loop.wake();
 }
 
@@ -173,6 +175,7 @@ const dropY = () => L.by - L.cell * 1.1;
 
 // ---- Run lifecycle ----
 function fresh(m: Mode): void {
+  setDemo(false);
   runStart(m.id);
   mode = m;
   bestFor = "";
@@ -190,12 +193,15 @@ function fresh(m: Mode): void {
   cur = roll(rng, topE);
   next = roll(rng, topE);
   disp.clear();
-  ghosts = [];
-  floats = [];
   start();
 }
 
 function start(): void {
+  aim = Math.floor(COLS / 2);
+  chainLive = [];
+  ghosts = [];
+  floats = [];
+  fx.clear();
   live = true;
   busy = false;
   shovelMode = false;
@@ -231,7 +237,7 @@ function restore(s: Snap): void {
 
 /** Saves only a settled board: a save taken halfway through a merge chain would lose the rest of it. */
 function persist(): void {
-  if (!live || busy) return;
+  if (!live || busy || demo()) return;
   const s: Saved = { ...snap(), mode: mode.id, date: runDate, seconds, hist: history.slice(-SAVED_UNDO) };
   save(saveKey(mode.id), s);
   save(`last:${GAME}`, mode.id);
@@ -245,6 +251,7 @@ function savedRun(id: string): Saved | null {
 }
 
 function resume(s: Saved): void {
+  setDemo(false);
   mode = info.modes.find((m) => m.id === s.mode) ?? info.modes[0]!;
   runStart(mode.id, { resumed: true });
   bestFor = "";
@@ -283,8 +290,12 @@ function finish(): void {
 }
 
 function showMenu(): void {
-  live = false;
-  setLive(false);
+  // Back from a sub-menu the demo carries on; after a real run it starts over.
+  if (!demo()) {
+    live = false;
+    setLive(false);
+    startDemo();
+  }
   menu(sh, {
     reopen: showMenu,
     blurb: journal.has("b512")
@@ -331,7 +342,7 @@ let quiet = false;
 
 // ---- Playing ----
 function playAt(c: number): void {
-  if (!live || busy || panelOpen(sh)) return;
+  if (!live || busy || (panelOpen(sh) && !demo())) return;
   if (!canDrop(board, c, cur)) {
     toast(sh, "Column full");
     tone(150, 0.12, { type: "square", vol: 0.06 });
@@ -484,6 +495,7 @@ function earnShift(why: string, say = true): boolean {
 
 function checkStuck(): void {
   if (!stuck(board, cur)) return;
+  if (demo()) return startDemo();
   if (tools.shovel > 0 || tools.undo > 0 || tools.swap > 0 || tools.shift > 0) offerRescue();
   else finish();
 }
@@ -747,7 +759,8 @@ onLeave(() => {
 
 // Closing or leaving the page mid-chain saves the settled board, not the one before the drop.
 window.addEventListener("pagehide", () => {
-  if (!live || !busy) return;
+  // The title screen demo plays a board of its own: it is never saved.
+  if (!live || !busy || demo()) return;
   settleNow();
   persist();
 });
@@ -758,6 +771,10 @@ setInterval(() => {
 
 // ---- Simulation and drawing ----
 function update(dt: number): void {
+  if (demo()) {
+    bot(dt);
+    dt *= 0.65;
+  }
   if (busy) {
     chainTimer -= dt;
     if (chainTimer <= 0) runChainStep();
@@ -810,7 +827,9 @@ function render(): boolean {
     c.fillStyle = "#eef3df";
     c.fillRect(0, 0, L.w, L.h);
   }
-  const [sx, sy] = fx.offset();
+  c.save();
+  if (demo()) fitDemo(c, L.bx, dropY(), L.cell * COLS, L.cell * (ROWS + 1.1));
+  const [sx, sy] = demo() ? [0, 0] : fx.offset();
   c.save();
   c.translate(sx, sy);
 
@@ -862,6 +881,8 @@ function render(): boolean {
     c.fillText(f.t, f.x, f.y);
   }
   c.globalAlpha = 1;
+  c.restore();
+  if (demo()) return true;
 
   // HUD: score and best as pills, like the counters at the top of a phone game.
   const ph = Math.round(Math.min(44, L.hud * 0.48));
@@ -909,6 +930,67 @@ function render(): boolean {
 
   // The flowers sway gently while a run is open; a still screen lets the loop sleep.
   return !settled() || (live && !panelOpen(sh) && !document.hidden);
+}
+
+// ---- The title screen demo: a calm game plays itself behind the menu ----
+let botT = 0;
+function alignTiles(): void {
+  board.forEach((col, x) => col.forEach((t, y) => disp.set(t.id, { x: cellX(x), y: cellY(y), s: 1 })));
+}
+
+/** Starts (or restarts, when the board fills) the demo game behind the title screen. */
+function startDemo(): void {
+  setDemo(true);
+  mode = info.modes[0]!;
+  rng = new Rand(randomSeed());
+  board = deserialize([[5, 2, 1], [4, 3], [6, 1, 4, 2], [3, 5, 2], [4, 2, 3, 1]]);
+  score = shownScore = 0;
+  topE = maxE(board);
+  drops = 0;
+  tools = { undo: 2, swap: 2, shovel: 1, shift: 0 };
+  st = noStats();
+  history = [];
+  cur = 2;
+  next = roll(rng, topE);
+  disp.clear();
+  alignTiles();
+  fx.clear();
+  ghosts = [];
+  floats = [];
+  live = true;
+  busy = false;
+  aim = Math.floor(COLS / 2);
+  chainLive = [];
+  shovelMode = false;
+  shiftFrom = -2;
+  botT = 1.2;
+  loop.wake();
+}
+
+/** Aims at a column that merges with the tile in hand, else the lowest one, then drops. */
+function bot(dt: number): void {
+  if (!live || busy) return;
+  const was = botT;
+  botT -= dt;
+  if (was > 0.55 && botT <= 0.55) {
+    let pick = -1;
+    let low = Infinity;
+    for (let c = 0; c < COLS; c++) {
+      if (!canDrop(board, c, cur)) continue;
+      const col = board[c]!;
+      const h = col.length + Math.random() * 0.9 - (col[col.length - 1]?.e === cur ? 3 : 0);
+      if (h < low) {
+        low = h;
+        pick = c;
+      }
+    }
+    if (pick < 0) return startDemo();
+    aim = pick;
+  }
+  if (botT > 0) return;
+  botT = 1.5;
+  if (board.some((col) => col.length >= ROWS - 1)) return startDemo();
+  playAt(aim);
 }
 
 renderPageBoards(GAME, info.modes);
