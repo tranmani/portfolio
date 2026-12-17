@@ -44,8 +44,8 @@ interface Tile {
   /** Filled and total pips under the picture. */
   pips?: [number, number];
   cls?: string;
-  /** What the detail card says when the tile is chosen. */
-  head: string;
+  /** Shared by the spoken label and detail card. Relics have no ranks. */
+  rank?: string;
   text: string;
 }
 
@@ -135,7 +135,7 @@ function weaponTiles(w: World): Tile[] {
         ]
           .filter(Boolean)
           .join(" "),
-        head: `${up ? x.awake : x.name}, level ${l}${lim ? ` +${lim}` : ""}`,
+        rank: `level ${l}${lim ? ` +${lim}` : ""}`,
         text: `${up ? x.awakeText + awakeNote(w, x.id) : x.text} ${next}`,
       };
     });
@@ -154,7 +154,7 @@ function charmTiles(w: World): Tile[] {
       name: c.name,
       badge: String(l),
       pips: [l, max],
-      head: `${c.name}, level ${l} of ${max}`,
+      rank: `level ${l} of ${max}`,
       text: `Each level: ${c.text}${evolves.length ? ` Evolves ${evolves.join(" and ")}.` : ""}`,
     };
   });
@@ -168,7 +168,6 @@ function relicTiles(w: World): Tile[] {
       raw: true,
       name: r.name,
       cls: "ln-inv-relic",
-      head: `Relic: ${r.name}`,
       text: r.text,
     };
   });
@@ -212,7 +211,7 @@ export function buildPanel(sh: Shell, w: World, back: () => void): void {
     for (const x of tiles) x.setAttribute("aria-pressed", String(x === b));
     detail.replaceChildren(
       picture(t.icon, t.raw, 44),
-      h("div", null, h("b", null, t.head), h("p", null, t.text)),
+      h("div", null, h("b", null, t.rank ? `${t.name}, ${t.rank}` : `Relic: ${t.name}`), h("p", null, t.text)),
     );
   };
 
@@ -232,15 +231,15 @@ export function buildPanel(sh: Shell, w: World, back: () => void): void {
         type: "button",
         class: `ln-inv-tile ${t.cls ?? ""}`.trim(),
         "aria-pressed": "false",
-        "aria-label": t.head,
       },
       h(
         "span",
         { class: "ln-inv-pic" },
         picture(t.icon, t.raw, 40),
-        t.badge ? h("span", { class: "ln-inv-badge" }, t.badge) : "",
+        t.badge ? h("span", { class: "ln-inv-badge", "aria-hidden": "true" }, t.badge) : "",
       ),
       h("span", { class: "ln-inv-name" }, t.name),
+      h("span", { class: "gx-sr" }, t.rank ?? "Relic"),
       pips,
     ) as HTMLButtonElement;
     b.addEventListener("click", () => choose(b, t));
@@ -449,6 +448,7 @@ export function buildPanel(sh: Shell, w: World, back: () => void): void {
   body.push(detail);
 
   showPanel(sh, {
+    modal: { kind: "inventory" },
     kicker: `${shortNum(runScore(w))} ${w.mode === "shadow" ? "damage" : "points"}`,
     title: "Inventory",
     body: [h("div", { class: "ln-inv" }, ...body)],

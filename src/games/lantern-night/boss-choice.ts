@@ -23,7 +23,7 @@ function starPanel(sh: Shell, w: World, done: () => void): void {
   const bonds = BONDS.filter((b) => w.starOffer?.includes(b.id));
   const fuse = bonds.map((b): Action => ({
     label: `Fuse ${b.name}`,
-    sub: `${weaponById(b.a).awake} and ${weaponById(b.b).awake} become one weapon: a slot opens, and both deal ${more}% more DMG.`,
+    sub: `${weaponById(b.a).awake} + ${weaponById(b.b).awake}`,
     icon: awakeIcon(b.a),
     onClick: () => {
       takeStar(w, b.id);
@@ -33,14 +33,15 @@ function starPanel(sh: Shell, w: World, done: () => void): void {
     },
   }));
   showPanel(sh, {
+    modal: { kind: "fusion" },
     kicker: "Constellation",
     title: "Fuse a Constellation?",
-    body: [h("p", { class: "gx-blurb" }, `${fuse.length > 1 ? "These bonds have" : "This bond has"} both weapons evolved. A fused pair counts as one weapon and keeps its bond. A run fuses only one pair.`)],
+    body: [h("p", { class: "gx-blurb" }, `Fuse one pair per run. Free a slot, keep the bond and deal ${more}% more damage with both weapons.`)],
     actions: [
       ...fuse,
       {
         label: "Not now",
-        sub: "Keep them apart. The next boss chest asks again.",
+        sub: "Ask again at the next boss chest.",
         onClick: () => {
           takeStar(w, null);
           done();
@@ -53,6 +54,7 @@ function starPanel(sh: Shell, w: World, done: () => void): void {
 function relicPanel(sh: Shell, w: World, done: () => void): void {
   chime(587, 4, 0.07);
   showPanel(sh, {
+    modal: { kind: "relic" },
     kicker: `Relic ${w.relics.length + 1} of ${RELICS.length}`,
     title: "Boss Relic",
     body: [h("p", { class: "gx-blurb" }, "Pick one. Relics last the whole run.")],

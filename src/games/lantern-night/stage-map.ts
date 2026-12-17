@@ -130,6 +130,7 @@ function chestPanel(sh: Shell, meta: Meta, night: number, moon: number, loot: Lo
   chime(523, 5, 0.07);
   const map = () => stageMapPanel(sh, meta, play, back, night ? `${night}:${moon}` : undefined);
   showPanel(sh, {
+    modal: { kind: "loot", cancel: map },
     kicker: "Stage chest",
     title: count > 1 ? `${count} chests opened` : `Night ${night}, ${diffLabel(moon)}`,
     body: [

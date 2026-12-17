@@ -88,10 +88,11 @@ export function setSettings(patch: Partial<Settings>): Settings {
   cached = null;
   cached = { ...settings(), ...patch };
   unsaved = save("settings", cached) ? {} : { ...unsaved, ...patch };
+  for (const fn of watchers) fn();
   return { ...cached };
 }
 
-/** Calls fn whenever another tab changes the settings. */
+/** Keep the toolbar and any open controls in sync, including changes in another tab. */
 export function onSettings(fn: () => void): void {
   listen();
   watchers.add(fn);

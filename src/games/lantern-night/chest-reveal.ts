@@ -99,6 +99,7 @@ export function chestReveal(sh: Shell, prizes: readonly Prize[], big: boolean, p
   const blurb = evo ? h("p", { class: "gx-blurb ln-evo-text" }, `${weaponById(evo.id).name} evolved. ${weaponById(evo.id).awakeText}${note(evo.id)}`) : null;
   const n = prizes.length;
   showPanel(sh, {
+    modal: { kind: "chest" },
     kicker: evo ? (big ? "Boss Chest" : "Treasure Chest") : `${n} prize${n === 1 ? "" : "s"}`,
     title: evo ? "Evolution!" : big ? "Boss Chest" : "Treasure Chest",
     body: [h("ul", { class: `ln-chest${n > 3 ? " ln-chest-wide" : ""}` }, ...cards.map((c) => c.li)), blurb, sr],

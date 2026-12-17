@@ -1,6 +1,6 @@
 import { getBoard, findEntry, rename, submit, playerName, cleanName, addStats, type Result } from "./scores";
 import { autoPost, boardOpen, closedText, fetchWorld, NAME_EVENT, online, postWorld, setAutoPost, setWorldName, worldBoard, worldName, type Posted, type WorldBoard } from "./online";
-import { settings, setSettings, onSettings, load, save, remove, buzz } from "./store";
+import { settings, setSettings, onSettings, load, save, remove } from "./store";
 import { unlock, chime } from "./audio";
 import { artImg, preloadEach, shortNum } from "./canvas";
 import { todayKey, weekKey } from "./rng";
@@ -134,7 +134,6 @@ export function shell(): Shell {
   onSettings(paint);
   sound.addEventListener("click", (e) => {
     setSettings({ sound: !settings().sound });
-    paint();
     unlock();
     // A tap or click hands the keys (F too) back to the game; a key press keeps focus here.
     if (e.detail > 0) sh.stage.focus({ preventScroll: true });
@@ -423,6 +422,41 @@ export interface PanelOpts {
   grid?: boolean;
   /** Painted banner across the top of the panel. */
   hero?: string;
+  /** Brief interruption above a still playfield. Without cancel or Back a choice is required. */
+  modal?: { kind: string; cancel?: () => void; pauseKey?: boolean };
+}
+
+// Keep one native dialog through a sequence of choices. The browser makes the page,
+// toolbar and canvas inert. Ordinary menus still share the page with those controls.
+function panelHost(sh: Shell, modal?: PanelOpts["modal"]): HTMLDialogElement | undefined {
+  if (modal) {
+    if (sh.panel instanceof HTMLDialogElement) return sh.panel;
+    const dialog = h("dialog", { class: "gx-panel", "aria-modal": "true" });
+    sh.panel.replaceWith(dialog);
+    sh.panel = dialog;
+    return dialog;
+  }
+  if (sh.panel.tagName === "DIALOG") {
+    (sh.panel as HTMLDialogElement).close();
+    const panel = h("div", { class: "gx-panel", role: "dialog" });
+    sh.panel.replaceWith(panel);
+    sh.panel = panel;
+  }
+}
+
+// Native modality blocks the rest of the page, but Tab can still leave the
+// game for the browser toolbar. Wrap at either end of the current set of choices.
+function wrapDialogTab(dialog: HTMLDialogElement, e: KeyboardEvent): void {
+  if (e.key !== "Tab" || e.ctrlKey || e.metaKey || e.altKey) return;
+  const controls = [...dialog.querySelectorAll<HTMLElement>("button, a[href], input, select, textarea, [tabindex]")]
+    .filter((el) => el.tabIndex >= 0 && !el.matches(":disabled") && el.getClientRects().length);
+  const first = controls[0];
+  const last = controls.at(-1);
+  if (!first || !last) return;
+  const edge = e.shiftKey ? first : last;
+  if (e.target !== edge && e.target !== dialog) return;
+  e.preventDefault();
+  (e.shiftKey ? last : first).focus();
 }
 
 /** The way out of a panel: its last Back action, drawn as a close button in the corner instead of at the end of a long list. */
@@ -447,22 +481,39 @@ export function showPanel(sh: Shell, o: PanelOpts): void {
     ...(o.body ?? []),
     ...actGroups(o.actions.filter((a) => a !== back), !!o.grid),
   ];
+  const dialog = panelHost(sh, o.modal);
   sh.panel.classList.remove("gx-loading", "gx-lobby");
   sh.overlay.classList.remove("gx-lobby-on");
   sh.panel.replaceChildren(...kids.filter((k): k is Node | string => !!k));
-  sh.panel.tabIndex = -1; // a click on panel text focuses the panel, not the stage, so Escape still closes it
+  if (!dialog) sh.panel.tabIndex = -1; // a click on panel text keeps Escape inside the panel
   sh.panel.setAttribute("aria-labelledby", id);
   sh.overlay.hidden = false;
+  const cancel = o.modal?.cancel ?? (x ? () => x.click() : undefined);
+  if (dialog && o.modal) {
+    dialog.dataset.modal = o.modal.kind;
+    // Platform Back and Escape must never silently discard a pending upgrade.
+    dialog.setAttribute("closedby", cancel ? "closerequest" : "none");
+    dialog.oncancel = (e) => {
+      e.preventDefault();
+      cancel?.();
+    };
+    if (!dialog.open) dialog.showModal();
+  }
   sh.panel.scrollTop = 0;
   // A held key repeats native clicks: a rebuilt panel must not take a second buy or drink from one press.
   sh.panel.onkeydown = (e) => {
+    if (dialog) {
+      e.stopPropagation();
+      wrapDialogTab(dialog, e);
+    }
     if (e.repeat && (e.key === "Enter" || e.key === " ") && e.target instanceof HTMLButtonElement) e.preventDefault();
     // Escape goes back, and stops here so the game's own Escape (Pause) does not also fire.
     // An input method's Escape only closes its candidate list.
-    else if (e.key === "Escape" && !e.repeat && !e.isComposing && x) {
+    else if (!e.isComposing && ((e.key === "Escape" && (dialog || x)) ||
+      (o.modal?.pauseKey && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === "p"))) {
       e.preventDefault();
       e.stopPropagation();
-      x.click();
+      if (!e.repeat) cancel?.();
     }
   };
   if (quiet) return;
@@ -482,9 +533,11 @@ export function showPanel(sh: Shell, o: PanelOpts): void {
 
 export function hidePanel(sh: Shell): void {
   const a = document.activeElement;
+  const owned = a && sh.overlay.contains(a);
+  panelHost(sh);
   sh.overlay.hidden = true;
   // A focused menu button just vanished: keep focus in the game rather than dropping it on the page.
-  if (a && sh.overlay.contains(a)) sh.stage.focus({ preventScroll: true });
+  if (owned) sh.stage.focus({ preventScroll: true });
 }
 
 export function panelOpen(sh: Shell): boolean {
@@ -501,50 +554,6 @@ export function toast(sh: Shell, text: string, ms = 1600): void {
 }
 
 /** Shows the pause button while a run is live; Escape and P pause from the keyboard. */
-/**
- * A row that turns vibration on or off for every game, for a pause or settings
- * panel. Null where the device cannot vibrate (desktops, iPhone Safari), so the
- * row never offers a switch that does nothing. redraw shows the panel again.
- */
-/** The vibration row on screen, if any, so a change in another tab repaints it. */
-let hapticsRow: (() => void) | null = null;
-let hapticsWatched = false;
-
-/**
- * The vibration toggle for a pause panel, or null where the device cannot vibrate.
- * It changes its own label in place, so focus stays on it and a second press undoes the first.
- */
-export function hapticsAction(): Action | null {
-  if (typeof navigator === "undefined" || typeof navigator.vibrate !== "function") return null;
-  let btn: HTMLButtonElement | null = null;
-  const text = (): [string, string] => (settings().haptics ? ["Vibration: on", "Shakes on hits, boss kills and big moments"] : ["Vibration: off", "Turned off in every game"]);
-  const paint = (): void => {
-    if (!btn?.isConnected) return;
-    const [label, sub] = text();
-    btn.querySelector("span")!.textContent = label;
-    btn.querySelector("small")!.textContent = sub;
-  };
-  hapticsRow = paint;
-  if (!hapticsWatched) {
-    hapticsWatched = true;
-    onSettings(() => hapticsRow?.());
-  }
-  const [label, sub] = text();
-  return {
-    label,
-    sub,
-    ref: (b) => (btn = b),
-    onClick: () => {
-      // Read it again: another tab may have changed it while this panel was open.
-      const next = !settings().haptics;
-      setSettings({ haptics: next });
-      // A short buzz shows it works when it comes back on.
-      if (next) buzz(30);
-      paint();
-    },
-  };
-}
-
 export function bindPause(sh: Shell, onPause: () => void): (live: boolean) => void {
   sh.pause.addEventListener("click", onPause);
   window.addEventListener("keydown", (e) => {

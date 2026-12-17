@@ -1,0 +1,381 @@
+/* Decisions that interrupt the night. Only these panels enter the top layer.
+   The title, hero list, collection screens and final results keep their own layout. */
+html:has(.gx dialog[open]) {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+.gx[data-game="lantern-night"] .gx-overlay:has(> dialog) {
+  background: transparent;
+}
+/* Do not leave half of an earlier announcement peeking out behind a decision. */
+.gx[data-game="lantern-night"] .gx-overlay:has(> dialog[open]) ~ .gx-toast {
+  visibility: hidden;
+}
+.gx[data-game="lantern-night"] dialog.gx-panel::backdrop {
+  background: radial-gradient(ellipse at center, rgb(8 5 24 / 12%), rgb(5 4 18 / 42%));
+}
+.gx[data-game="lantern-night"] dialog.gx-panel {
+  --gap: clamp(0.65rem, 3.8vmin, 1.65rem);
+  --width: 24rem;
+  --sides: calc(env(safe-area-inset-left) + env(safe-area-inset-right) + 2 * var(--gap));
+  --ends: calc(env(safe-area-inset-top) + env(safe-area-inset-bottom) + 2 * var(--gap));
+  position: fixed;
+  inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  margin: auto;
+  width: min(var(--width), 100% - var(--sides));
+  height: fit-content;
+  max-width: none;
+  max-height: calc(100vh - var(--ends));
+  max-height: calc(100dvh - var(--ends));
+  padding: clamp(0.95rem, 4vw, 1.3rem);
+  border: 1.5px solid #e4b46c;
+  border-radius: 1.25rem;
+  background:
+    radial-gradient(ellipse 75% 9rem at top, #be723c38, transparent),
+    linear-gradient(160deg, #302448, #1d1834 56%, #131025);
+  box-shadow:
+    inset 0 0 0 4px #18122b,
+    inset 0 0 0 5px #b78a575c,
+    0 1.1rem 3.2rem #04030abc,
+    0 0 1.6rem #ffa34420;
+  scrollbar-width: thin;
+  scrollbar-color: #b69059 transparent;
+  touch-action: pan-y pinch-zoom;
+  overflow-wrap: anywhere;
+}
+.gx dialog[data-modal] .gx-kicker {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  color: #ffce82;
+  font-size: 0.73rem;
+  margin-top: 0.2rem;
+}
+.gx dialog[data-modal] .gx-kicker::before,
+.gx dialog[data-modal] .gx-kicker::after {
+  content: "";
+  width: 2.8rem;
+  height: 0.5rem;
+  background: linear-gradient(90deg, transparent, #ffce82);
+  clip-path: polygon(0 43%, 84% 43%, 92% 0, 100% 50%, 92% 100%, 84% 57%, 0 57%);
+}
+.gx dialog[data-modal] .gx-kicker::after {
+  transform: scaleX(-1);
+}
+.gx dialog[data-modal] .gx-h {
+  margin: 0.22rem 0 0.35rem;
+  font-size: clamp(1.42rem, 6.8vw, 1.95rem);
+  text-wrap: balance;
+}
+.gx dialog[data-modal] .gx-blurb {
+  font: 650 0.88rem/1.35 var(--round);
+  margin-bottom: 0.35rem;
+  text-wrap: pretty;
+}
+.gx dialog[data-modal] .gx-acts {
+  margin-top: 0.65rem;
+  gap: 0.5rem;
+}
+.gx dialog[data-modal] .gx-act {
+  min-width: 0;
+  touch-action: manipulation;
+  border-radius: 0.8rem;
+  scroll-margin-block: 0.7rem;
+}
+.gx dialog[data-modal] .gx-act:focus-visible,
+.gx dialog[data-modal] .gx-x:focus-visible {
+  outline: 2px solid #fff3bd;
+  outline-offset: 2px;
+}
+.gx dialog[data-modal] .gx-act small {
+  font-size: 0.825rem;
+  line-height: 1.25;
+}
+.gx dialog[data-modal] .gx-act.gx-has-ico {
+  padding: 0.6rem;
+  column-gap: 0.72rem;
+  row-gap: 0.16rem;
+  background: linear-gradient(100deg, #3e3056, #261e43 86%);
+  box-shadow: inset 0 2px #ffffff0b, inset 0 -3px #0e092938;
+}
+.gx dialog[data-modal] .gx-ico {
+  background: radial-gradient(circle, #ffb63132, #0d0b21c2 75%);
+  border: 1px solid #dcb46763;
+  padding: 0.15rem;
+  border-radius: 0.7rem;
+}
+.gx dialog[data-modal="banish"] .gx-act.gx-has-ico:enabled {
+  background: linear-gradient(100deg, #502839, #302036);
+  border-color: #fb8e78;
+}
+.gx dialog[data-modal] .gx-acts > .gx-act.gx-primary {
+  min-height: 3.2rem;
+  font-size: 1.15rem;
+}
+
+/* Small secondary actions stay together, separate from the picks. */
+.gx dialog[data-modal] .gx-tiles {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.gx dialog[data-modal] .gx-icons[data-n="3"] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.gx dialog[data-modal] .gx-act.gx-tile {
+  padding: 0.65rem 0.2rem;
+  gap: 0.2rem;
+  background: linear-gradient(#30264b, #211936);
+}
+.gx dialog[data-modal] .gx-act.gx-tile .gx-glyph {
+  width: 1.4rem;
+  height: 1.4rem;
+  color: #ffcd7b;
+  background: none;
+  box-shadow: none;
+  border-radius: 0;
+  padding: 0;
+}
+.gx dialog[data-modal] .gx-act.gx-tile > span {
+  font-size: 0.89rem;
+  hyphens: none;
+}
+.gx dialog[data-modal] .gx-act.gx-tile > small {
+  font-size: 0.75rem;
+  line-height: 1.15;
+}
+.gx dialog[data-modal="pause"] .gx-act[aria-pressed="true"] > small {
+  color: #90e7c4;
+}
+.gx dialog[data-modal="pause"] .gx-act[aria-pressed="false"] .gx-glyph {
+  color: #aea2c2;
+}
+.gx dialog[data-modal="pause"] .gx-tiles .ln-quit {
+  background: linear-gradient(#432438, #2c1729);
+  border-color: #995561;
+}
+.gx dialog[data-modal="pause"] .ln-quit :is(.gx-glyph, span) {
+  color: #ffb2a1;
+}
+
+/* Inventory scrolls beneath its heading and Back button. */
+.gx[data-game] dialog.gx-panel[data-modal="inventory"][open] {
+  --width: 29rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto auto minmax(0, 1fr);
+  overflow: hidden;
+}
+.gx dialog[data-modal="inventory"] .gx-x {
+  position: absolute;
+  top: 0.8rem;
+  right: 0.8rem;
+  margin: 0;
+}
+.gx dialog[data-modal="inventory"] .gx-kicker {
+  margin-inline: 2.5rem;
+}
+.gx dialog[data-modal="inventory"] .ln-inv {
+  position: relative;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  margin: 0 -0.3rem;
+  padding: 0.3rem;
+  scrollbar-width: thin;
+}
+.gx dialog[data-modal="inventory"] .ln-inv-detail {
+  bottom: -0.3rem;
+  margin-inline: 0;
+}
+.gx dialog[data-modal="chest"] .ln-card {
+  width: min(5rem, (100% - 1rem) / 3);
+}
+.gx dialog[data-modal="chest"] .ln-reel {
+  max-width: 100%;
+  aspect-ratio: 1;
+  height: auto;
+}
+
+@media (min-width: 32rem) {
+  /* The Star Chart can add a sixth prize. Use the available width before
+     wrapping to another row and pushing Collect out of reach. */
+  .gx[data-game] dialog.gx-panel[data-modal="chest"]:has(.ln-chest-wide) {
+    --width: 36rem;
+  }
+  .gx dialog[data-modal="chest"] .ln-chest-wide {
+    flex-wrap: nowrap;
+    gap: 0.3rem;
+  }
+  .gx dialog[data-modal="chest"] .ln-chest-wide .ln-card {
+    min-width: 0;
+  }
+  .gx[data-game] dialog.gx-panel:is([data-modal="upgrade"], [data-modal="banish"], [data-modal="relic"]) {
+    --width: 39rem;
+  }
+  .gx[data-game] dialog.gx-panel[data-modal="fusion"]:has(.gx-has-ico:nth-child(2)) {
+    --width: 41rem;
+  }
+  .gx dialog[data-modal="fusion"] .gx-acts:has(.gx-has-ico:nth-child(2)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .gx dialog[data-modal="fusion"] .gx-acts > :last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+  .gx dialog:is([data-modal="upgrade"], [data-modal="banish"], [data-modal="relic"]) .gx-acts:has(.gx-ico) {
+    grid-template-columns: repeat(auto-fit, minmax(min(8rem, 100%), 1fr));
+  }
+  .gx dialog:is([data-modal="upgrade"], [data-modal="banish"], [data-modal="relic"]) .gx-act.gx-has-ico {
+    display: flex;
+    flex-direction: column;
+    text-align: center;
+    justify-content: flex-start;
+    gap: 0.4rem;
+    padding: 1rem 0.75rem;
+  }
+  .gx dialog[data-modal]:not([data-modal="fusion"]) .gx-act.gx-has-ico :is(span, small) {
+    align-self: center;
+  }
+  .gx dialog[data-modal]:not([data-modal="fusion"]) .gx-act.gx-has-ico .gx-ico {
+    width: 4.25rem;
+    height: 4.25rem;
+  }
+}
+@media (max-width: 23rem), (max-height: 30rem) {
+  .gx dialog[data-modal] .gx-acts {
+    gap: 0.4rem;
+    margin-top: 0.48rem;
+  }
+  .gx dialog[data-modal].gx-panel .gx-act.gx-has-ico {
+    padding: 0.45rem 0.5rem;
+    gap: 0.15rem 0.6rem;
+    font-size: 0.94rem;
+  }
+  .gx dialog[data-modal].gx-panel .gx-act.gx-has-ico .gx-ico {
+    width: 2.65rem;
+    height: 2.65rem;
+  }
+  .gx dialog[data-modal] .gx-act.gx-tile {
+    padding-block: 0.5rem;
+  }
+  .gx dialog[data-modal] .gx-act.gx-tile > span {
+    font-size: 0.82rem;
+  }
+  .gx dialog[data-modal="fusion"].gx-panel .gx-act.gx-has-ico {
+    padding: 0.35rem 0.4rem;
+    grid-template-columns: 2.45rem 1fr;
+    column-gap: 0.5rem;
+  }
+  .gx dialog[data-modal="fusion"].gx-panel .gx-act.gx-has-ico .gx-ico {
+    width: 2.4rem;
+    height: 2.4rem;
+  }
+}
+@media (max-height: 30rem) {
+  .gx[data-game] dialog.gx-panel[data-modal] {
+    padding-block: 0.75rem;
+  }
+  .gx dialog[data-modal] .gx-kicker {
+    margin-top: 0;
+    font-size: 0.68rem;
+  }
+  .gx dialog[data-modal] .gx-h {
+    font-size: 1.38rem;
+    margin: 0.12rem 0 0.18rem;
+  }
+  .gx dialog[data-modal] .gx-blurb {
+    font-size: 0.82rem;
+  }
+  .gx dialog[data-modal] .gx-acts > .gx-act.gx-primary {
+    min-height: 2.8rem;
+    font-size: 1.02rem;
+  }
+  .gx dialog[data-modal] .gx-act.gx-tile {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0.1rem 0.36rem;
+    justify-items: start;
+    align-content: center;
+    text-align: left;
+    padding: 0.48rem;
+  }
+  .gx dialog[data-modal] .gx-act.gx-tile .gx-glyph {
+    grid-row: span 2;
+    width: 1.15rem;
+    height: 1.15rem;
+    align-self: center;
+  }
+  .gx dialog[data-modal] .gx-act.gx-tile small {
+    grid-column: 2;
+  }
+  .gx dialog[data-modal="chest"] .ln-reel {
+    width: clamp(2.5rem, 14vh, 3.8rem);
+  }
+  .gx dialog[data-modal="chest"] .ln-reel img {
+    width: 85%;
+    height: 85%;
+  }
+}
+@media (min-width: 32rem) and (max-height: 30rem) {
+  /* Weekly rules stay legible beside the controls on a sideways phone. */
+  .gx[data-game] dialog.gx-panel[data-modal="pause"][open]:has(.ln-list) {
+    --width: 41rem;
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 5fr);
+    column-gap: 0.85rem;
+  }
+  .gx dialog[data-modal="pause"] :is(.gx-kicker, .gx-h) {
+    grid-column: 1 / -1;
+  }
+  .gx dialog[data-modal="pause"] .ln-list {
+    grid-row: 3 / span 3;
+    font: 600 0.8rem/1.26 var(--round);
+    margin: 0;
+    align-self: center;
+  }
+  .gx dialog[data-modal="pause"] .ln-list li:first-child {
+    border: 0;
+  }
+  .gx dialog[data-modal="pause"] .ln-list ~ .gx-tiles .gx-act {
+    padding-inline: 0.3rem;
+  }
+  .gx dialog[data-modal="pause"] .ln-list ~ .gx-tiles .gx-act > span {
+    font-size: 0.8rem;
+  }
+}
+@media (min-width: 32rem) and (max-height: 22rem) {
+  /* Even a pick with three bond descriptions needs room above its shortcuts. */
+  .gx[data-game] dialog.gx-panel[data-modal="upgrade"][open] {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    column-gap: 0.4rem;
+    padding-inline: 0.9rem;
+  }
+  .gx dialog[data-modal="upgrade"] :is(.gx-acts, .gx-tiles) {
+    grid-column: 1 / -1;
+  }
+  .gx dialog[data-modal="upgrade"] :is(.gx-kicker, .gx-blurb, .gx-h) {
+    margin: 0;
+  }
+  .gx dialog[data-modal="upgrade"] .gx-blurb {
+    font-size: 0.76rem;
+  }
+  .gx dialog[data-modal="upgrade"].gx-panel .gx-act.gx-has-ico {
+    padding: 0.38rem;
+    font-size: 0.86rem;
+  }
+  .gx dialog[data-modal="upgrade"].gx-panel .gx-act.gx-has-ico .gx-ico {
+    width: 2rem;
+    height: 2rem;
+  }
+}
+@media (hover: hover) {
+  .gx dialog[data-modal] .gx-act:enabled:hover {
+    border-color: #ffda92;
+    filter: brightness(1.12);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gx dialog[data-modal],
+  .gx dialog[data-modal] .ln-new {
+    animation: none;
+  }
+}

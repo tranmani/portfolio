@@ -11,6 +11,7 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { createRequire } from "node:module";
+import { lanternDialogs } from "./lantern-dialogs.mjs";
 
 const require = createRequire(import.meta.url);
 const axePath = require.resolve("axe-core/axe.min.js");
@@ -47,32 +48,33 @@ await new Promise((r) => server.listen(4322, r));
 const browser = await chromium.launch();
 let failed = 0;
 
+async function audit(page, label) {
+  await page.evaluate(axeSource);
+  const { violations } = await page.evaluate(() =>
+    window.axe.run(document, {
+      runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] },
+    }),
+  );
+  if (!violations.length) return console.log(`ok   ${label}`);
+  failed += violations.length;
+  console.error(`FAIL ${label}`);
+  for (const v of violations) {
+    console.error(`  [${v.impact}] ${v.id}: ${v.help}`);
+    for (const n of v.nodes.slice(0, 3)) console.error(`      ${n.target.join(" ")}`);
+  }
+}
+
 for (const scheme of ["light", "dark"]) {
   for (const route of ROUTES) {
     const ctx = await browser.newContext({ colorScheme: scheme });
     const page = await ctx.newPage();
     await page.goto(`http://localhost:4322${route}`, { waitUntil: "networkidle" });
-    await page.evaluate(axeSource);
-    const { violations } = await page.evaluate(() =>
-      window.axe.run(document, {
-        runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] },
-      }),
-    );
-
-    if (violations.length) {
-      failed += violations.length;
-      console.error(`FAIL ${scheme} ${route}`);
-      for (const v of violations) {
-        console.error(`  [${v.impact}] ${v.id}: ${v.help}`);
-        for (const n of v.nodes.slice(0, 3)) console.error(`      ${n.target.join(" ")}`);
-      }
-    } else {
-      console.log(`ok   ${scheme} ${route}`);
-    }
+    await audit(page, `${scheme} ${route}`);
     await ctx.close();
   }
 }
 
+await lanternDialogs(browser, "http://localhost:4322", audit);
 await browser.close();
 server.close();
 

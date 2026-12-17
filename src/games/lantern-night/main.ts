@@ -5,7 +5,7 @@ import { dailySeed, hashString, randomSeed, todayKey, dayOf, weekKey } from "../
 import { load, save, remove, buzz } from "../core/store";
 import { tone, chime, noise } from "../core/audio";
 import { pointer, Keys } from "../core/input";
-import { shell, boot, showPanel, hidePanel, panelOpen, bindPause, hapticsAction, endRun, renderPageBoards, toast, focusStage, h, runStart, track, type Action, type Mode } from "../core/ui";
+import { shell, boot, showPanel, hidePanel, panelOpen, bindPause, endRun, renderPageBoards, toast, focusStage, h, runStart, track, type Action, type Mode } from "../core/ui";
 import { boardOpen, closedText, NAME_EVENT } from "../core/online";
 import { KEEPERS, WEAPONS, CHARMS, ENEMIES, MAX_MOON, lv, offers, offerFor, offerKey, offerName, offerText, type KeeperId, type Offer } from "./content";
 import { beamCapNote } from "./arsenal";
@@ -22,9 +22,9 @@ import { BOONS, BOON_TIME, boonText } from "./omens";
 import { bossTitle } from "./bosses";
 import { followOtherTabs, freshTasks, lanternText, lightLanterns, loadMeta, storeMeta, syncMeta, unlockFeats, type Meta } from "./meta";
 import { keeperPanel, nightPanel, otherTabPanel, weeklyPanel } from "./menus";
-import { buildPanel } from "./inventory";
+import { pausePanel } from "./pause";
 import { dailyDraw, rulesFor, stillPlayable } from "./rules";
-import { EDICTS, WEEKLY_MOON, awakeNote, cleanEdicts, edictNames, weekLabel, weeklyDraw } from "./weekly";
+import { WEEKLY_MOON, awakeNote, cleanEdicts, edictNames, weekLabel, weeklyDraw } from "./weekly";
 import { NIGHTS, nightArt, nightDef, nightMode, nightOfMode, nightsOpen } from "./nights";
 import { skillButton } from "./skill-button";
 import { skillReady } from "./skills";
@@ -267,6 +267,8 @@ function resume(s: Saved): void {
   } else start();
   // Claims the run: another tab still showing it stops there (run-tabs.ts).
   persist();
+  // A restored pick may be the first frame after a stopped title demo.
+  if (!live) loop.wake();
 }
 
 /** Forgets chest reveals and an evolution's held moment that belonged to another run. */
@@ -304,6 +306,7 @@ function levelPanel(fresh = true, swapped = -1): void {
   const ww = w;
   live = false;
   keys.enabled = false;
+  stick.on = false;
   if (fresh || !offered.length) offered = withRng(ww, (r) => offers(r, ww.weapons, ww.charms, statsOf(ww).luck, ww.awake, ww.limit, draftBanned(ww), ww.gen, starSlots(ww))).filter((o) => paysHere(ww, o));
   offerShown = true;
   persist();
@@ -315,15 +318,17 @@ function levelPanel(fresh = true, swapped = -1): void {
       ? { label: offerName(o), sub: banishable(o) ? "Banish this" : "Cannot be banished", icon: offerIcon(o), disabled: !banishable(o), onClick: () => banish(i) }
       : { label: offerName(o), sub: offerText(o, ww.weapons) + beamCapNote(ww, o), icon: offerIcon(o), onClick: () => take(o) },
   );
-  if (banishing) actions.push({ label: "Cancel", sub: "Keep every choice", primary: true, onClick: () => { banishing = false; levelPanel(false); } });
+  const cancel = () => { banishing = false; levelPanel(false); };
+  if (banishing) actions.push({ label: "Cancel", sub: "Keep every choice", primary: true, onClick: cancel });
   else {
-    if (ww.rerolls > 0) actions.push({ label: `Reroll (${ww.rerolls} left)`, sub: "Three new choices", onClick: () => { ww.rerolls--; levelPanel(true); } });
-    if (left > 0 && offered.some(banishable)) actions.push({ label: `Banish (${left} left)`, sub: "Remove a choice for the rest of the run", onClick: () => { banishing = true; levelPanel(false); } });
-    actions.push({ label: "Skip", sub: "Restore 15 HP instead", onClick: () => { ww.hp = Math.min(statsOf(ww).maxHp, ww.hp + 15); after(); } });
+    if (ww.rerolls > 0) actions.push({ label: "Reroll", glyph: "refresh", sub: `${ww.rerolls} left`, onClick: () => { ww.rerolls--; levelPanel(true); } });
+    if (left > 0 && offered.some(banishable)) actions.push({ label: "Banish", glyph: "ban", sub: `${left} left`, onClick: () => { banishing = true; levelPanel(false); } });
+    actions.push({ label: "Skip", glyph: "heart", sub: "+15 HP", onClick: () => { ww.hp = Math.min(statsOf(ww).maxHp, ww.hp + 15); after(); } });
   }
   const owned = weaponSlots(ww);
   const charms = CHARMS.filter((x) => lv(ww.charms, x.id)).length;
   showPanel(sh, {
+    modal: banishing ? { kind: "banish", cancel } : { kind: "upgrade" },
     kicker: banishing
       ? `Banish · ${left} left`
       : ww.mode === "shadow"
@@ -422,6 +427,7 @@ function bossPick(): void {
   if (!w) return;
   live = false;
   keys.enabled = false;
+  stick.on = false;
   persist();
   bossChoice(sh, w, () => {
     checkFeats();
@@ -609,6 +615,7 @@ function dawn(): void {
   if (!w) return;
   live = false;
   keys.enabled = false;
+  stick.on = false;
   syncMeta(meta);
   const openBefore = nightsOpen(meta.miles, meta.night1);
   meta.dawns[w.keeper] = (meta.dawns[w.keeper] ?? 0) + 1;
@@ -625,6 +632,7 @@ function dawn(): void {
   flash = 1.2;
   persist();
   showPanel(sh, {
+    modal: { kind: "victory" },
     kicker: "Final boss defeated",
     title: "Victory!",
     body: [
@@ -789,31 +797,13 @@ function confirmReplace(): boolean {
   return false;
 }
 
-function pausePanel(): void {
-  if (!w) return;
-  const t = Math.floor(w.t);
-  showPanel(sh, {
-    kicker: `${mode.label} · ${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`,
-    title: "Paused",
-    // A Weekly run keeps its edicts in view, since they change how the night plays.
-    body: w.edicts?.length ? [h("ul", { class: "ln-list" }, ...w.edicts.map((e) => h("li", null, h("b", null, EDICTS[e].name), ` ${EDICTS[e].text}`)))] : undefined,
-    actions: [
-      { label: "Resume", primary: true, onClick: start },
-      { label: "Inventory", onClick: () => w && buildPanel(sh, w, pausePanel) },
-      hapticsAction(),
-      { label: "Quit", sub: "End game, keep score", onClick: finish },
-      { label: "Menu", sub: "Run is saved", onClick: showMenu },
-    ].filter((a): a is Action => a !== null),
-  });
-}
-
 const setLive = bindPause(sh, () => {
   if (!live || panelOpen(sh) || !w) return;
   live = false;
   keys.enabled = false;
   stick.on = false;
   persist();
-  pausePanel();
+  pausePanel(sh, w, mode, { resume: start, finish, menu: showMenu });
 });
 onLeave(() => {
   if (live && !panelOpen(sh)) sh.pause.click();
