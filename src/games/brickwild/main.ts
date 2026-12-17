@@ -7,6 +7,7 @@ import { Rand, dailySeed, dailyStillOpen, dayOf, hashString, randomSeed, todayKe
 import { load, save, remove, buzz } from "../core/store";
 import { tone, chime, noise } from "../core/audio";
 import { best } from "../core/scores";
+import { showPause } from "../core/pause";
 import { pointer, Keys } from "../core/input";
 import { demo, fitDemo, frame, setDemo } from "../core/demo";
 import { shell, boot, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, renderPageBoards, toast, focusStage, h, runStart, type Mode } from "../core/ui";
@@ -86,10 +87,10 @@ let phase: "serve" | "play" | "clear" | "over" = "serve";
 let clearT = 0;
 
 let bricks: Brick[] = [];
-let grid: (Brick | null)[] = [];
+const grid: (Brick | null)[] = [];
 let boss: Boss | null = null;
 let balls: Ball[] = [];
-let shots: Shot[] = [];
+const shots: Shot[] = [];
 let falls: Fall[] = [];
 let orbs: Orb[] = [];
 const fx = new Fx(240);
@@ -159,21 +160,23 @@ function resetPaddle(): void {
   paddle.w = 70;
 }
 
+function clearField(): void {
+  setGrid(stage);
+  sizeToGrid();
+  grid.length = shots.length = falls.length = orbs.length = 0;
+  timers.wide = timers.slow = timers.fire = timers.laser = combo = net = 0;
+  fx.clear();
+}
+
 function beginStage(): void {
   live = true;
   persist();
-  setGrid(stage);
-  sizeToGrid();
+  clearField();
   bricks = makeStage(runSeed === undefined ? rng : new Rand(hashString(`${runSeed}:${stage}`)), stage);
   hardenWall(bricks, new Rand(hashString(`${runSeed ?? 0}:${stage}:heat${heat}`)), heat);
   hurt = false;
-  grid = [];
   for (const b of bricks) grid[b.r * G.cols + b.c] = b;
   boss = isBoss(stage) ? { kind: bossKind(stage), x: W / 2 - 60, y: TOP + 6, w: 120, h: 38, hp: Math.round(bossHp(stage) * heatBossHp(heat)), max: Math.round(bossHp(stage) * heatBossHp(heat)), vx: 40 + stage * 3, flash: 0, shoot: 2.5 } : null;
-  shots = [];
-  falls = [];
-  orbs = [];
-  timers.wide = timers.slow = timers.fire = timers.laser = 0;
   net = lvl(levels, "net");
   serve();
   if (!demo()) {
@@ -183,7 +186,6 @@ function beginStage(): void {
     focusStage(sh);
   }
   enterT = demo() ? 1 : 0;
-  fx.clear();
   if (boss) toast(sh, `Stage ${stage}: ${BOSSES[boss.kind]!.name}!`, 1800);
   else toast(sh, `Stage ${stage}`, 1100);
   loop.wake();
@@ -228,9 +230,7 @@ function launch(): void {
   }
 }
 
-function saveKey(id: string): string {
-  return `save:${GAME}:${id}`;
-}
+const saveKey = (id: string) => `save:${GAME}:${id}`;
 
 /** Saved at the start of each stage, before the wall is built, so a resume rebuilds the same wall. */
 function persist(pick = false): void {
@@ -268,9 +268,10 @@ function resume(s: Saved, restart = false): void {
   bossesBeat = s.bosses ?? 0;
   logged = broken;
   if (s.pick) {
-    bricks = [];
+    clearField();
+    bricks.length = balls.length = 0;
     boss = null;
-    balls = [];
+    phase = "clear";
     setLive(true);
     pickUpgrade();
   } else beginStage();
@@ -339,6 +340,7 @@ function pickUpgrade(): void {
     },
   });
   showPanel(sh, {
+    modal: { kind: "upgrade" },
     kicker: `Stage ${stage} cleared`,
     title: "Pick an upgrade",
     body: [h("p", { class: "gx-blurb" }, `${hearts} ${hearts === 1 ? "life" : "lives"} · ${shortNum(score)} points`)],
@@ -447,19 +449,16 @@ const setLive = bindPause(sh, () => {
   if (!live || panelOpen(sh)) return;
   live = false;
   keys.enabled = false;
-  showPanel(sh, {
-    kicker: `${mode.label} · stage ${stage}`,
-    title: "Paused",
-    actions: [
-      { label: "Resume", primary: true, onClick: () => { live = true; keys.enabled = true; hidePanel(sh); loop.wake(); } },
-      // Once the wall is down the save already holds the reward, so a restart would pay it twice.
-      ...(phase === "clear"
-        ? []
-        : [{ label: "Restart stage", sub: "Upgrades kept", onClick: () => { const s = savedRun(mode.id); if (s) resume({ ...s, pick: false }, true); } }]),
-      { label: "Menu", sub: phase === "clear" ? "Run saved, upgrade pick next" : "Run saved at the start of this stage", onClick: showMenu },
-    ],
+  // A cleared wall already saved the reward. A restart would pay it twice.
+  const checkpoint = phase === "clear" ? null : savedRun(mode.id);
+  showPause(sh, {
+    kicker: `${mode.label} · Stage ${stage}`,
+    resume: () => { live = keys.enabled = true; hidePanel(sh); },
+    restart: checkpoint ? { label: "Restart stage", sub: "Keep your upgrades and return to the start of this stage.", onClick: () => resume(checkpoint, true) } : undefined,
+    saved: phase === "clear" ? "Upgrade saved" : "Stage start saved",
+    menu: showMenu,
   });
-});
+}, loop);
 onLeave(() => {
   if (live && !panelOpen(sh)) sh.pause.click();
 });

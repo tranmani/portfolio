@@ -246,10 +246,10 @@
     max-width: calc(min(100% - 2.2rem, 26rem) - 6.4rem);
   }
   /* Merge Isle keeps a strip at the bottom for its toasts, outside the part that scrolls. */
-  html.gx-immersive .gx[data-game="merge-isle"] .gx-panel {
+  html.gx-immersive .gx[data-game="merge-isle"] .gx-panel:where(:not(dialog)) {
     bottom: calc(4.25rem + env(safe-area-inset-bottom));
   }
-  html.gx-immersive .gx[data-game="merge-isle"] .gx-overlay {
+  html.gx-immersive .gx[data-game="merge-isle"] .gx-overlay:where(:not(:has(dialog))) {
     background: #0f3a52; /* the bottom colour of its menu, so the strip reads as part of it */
   }
 }
@@ -257,7 +257,7 @@
    whole height, a toast drops to the bottom at full width, and Merge Isle's Pearl balance
    scrolls with its list instead of staying pinned over it. */
 @media (max-height: 22rem) {
-  html.gx-immersive .gx[data-game="merge-isle"] .gx-panel {
+  html.gx-immersive .gx[data-game="merge-isle"] .gx-panel:where(:not(dialog)) {
     bottom: env(safe-area-inset-bottom);
   }
   html.gx-immersive .gx .gx-stage:has(> .gx-overlay:not([hidden])) .gx-toast {
@@ -270,7 +270,7 @@
   html.gx-immersive .gx .mi-purse {
     position: static;
   }
-  html.gx-immersive .gx .gx-panel:has(> .mi-purse) {
+  html.gx-immersive .gx .gx-modal-scroll:has(> .mi-purse) {
     scroll-padding-top: 0;
   }
 }

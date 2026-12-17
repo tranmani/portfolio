@@ -8,7 +8,7 @@ export interface PointerHandlers {
   move?: (x: number, y: number, e: PointerEvent) => void;
   up?: (x: number, y: number, e: PointerEvent) => void;
   /** The browser took the pointer away (a scroll, a system gesture). Nothing should be committed. */
-  cancel?: (e: PointerEvent) => void;
+  cancel?: () => void;
 }
 
 /** True when a key press belongs to the page or a focused control rather than the game. */
@@ -29,8 +29,22 @@ function stageInView(): boolean {
   return r.height <= 0 || seen >= r.height / 2;
 }
 
+const gestures = new WeakMap<HTMLElement, () => void>();
+
+/** An interrupted drag or held tap cannot finish on the board after Resume. */
+export function cancelPointer(el: HTMLElement): void {
+  gestures.get(el)?.();
+}
+
 export function pointer(el: HTMLElement, hd: PointerHandlers): void {
   let active: number | null = null;
+  const cancel = () => {
+    if (active === null) return;
+    if (el.hasPointerCapture(active)) el.releasePointerCapture(active);
+    active = null;
+    hd.cancel?.();
+  };
+  gestures.set(el, cancel);
   const at = (e: PointerEvent): [number, number] => {
     const r = el.getBoundingClientRect();
     return [e.clientX - r.left, e.clientY - r.top];
@@ -67,9 +81,7 @@ export function pointer(el: HTMLElement, hd: PointerHandlers): void {
     hd.up?.(...at(e), e);
   });
   el.addEventListener("pointercancel", (e) => {
-    if (e.pointerId !== active) return;
-    active = null;
-    hd.cancel?.(e);
+    if (e.pointerId === active) cancel();
   });
 }
 
@@ -77,7 +89,15 @@ export class Keys {
   private down = new Set<string>();
   private pressed: string[] = [];
   /** Set false while a menu is open, so arrow keys scroll the page again. */
-  enabled = false;
+  private active = false;
+  get enabled(): boolean { return this.active; }
+  set enabled(value: boolean) {
+    this.active = value;
+    if (!value) {
+      this.down.clear();
+      this.pressed = [];
+    }
+  }
 
   constructor(private capture: readonly string[] = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"]) {
     window.addEventListener("keydown", (e) => {

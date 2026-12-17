@@ -1,33 +1,9 @@
 /* Decisions that interrupt the night. Only these panels enter the top layer.
    The title, hero list, collection screens and final results keep their own layout. */
-html:has(.gx dialog[open]) {
-  overflow: hidden;
-  overscroll-behavior: none;
-}
-.gx[data-game="lantern-night"] .gx-overlay:has(> dialog) {
-  background: transparent;
-}
-/* Do not leave half of an earlier announcement peeking out behind a decision. */
-.gx[data-game="lantern-night"] .gx-overlay:has(> dialog[open]) ~ .gx-toast {
-  visibility: hidden;
-}
 .gx[data-game="lantern-night"] dialog.gx-panel::backdrop {
   background: radial-gradient(ellipse at center, rgb(8 5 24 / 12%), rgb(5 4 18 / 42%));
 }
 .gx[data-game="lantern-night"] dialog.gx-panel {
-  --gap: clamp(0.65rem, 3.8vmin, 1.65rem);
-  --width: 24rem;
-  --sides: calc(env(safe-area-inset-left) + env(safe-area-inset-right) + 2 * var(--gap));
-  --ends: calc(env(safe-area-inset-top) + env(safe-area-inset-bottom) + 2 * var(--gap));
-  position: fixed;
-  inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
-  margin: auto;
-  width: min(var(--width), 100% - var(--sides));
-  height: fit-content;
-  max-width: none;
-  max-height: calc(100vh - var(--ends));
-  max-height: calc(100dvh - var(--ends));
-  padding: clamp(0.95rem, 4vw, 1.3rem);
   border: 1.5px solid #e4b46c;
   border-radius: 1.25rem;
   background:
@@ -38,10 +14,7 @@ html:has(.gx dialog[open]) {
     inset 0 0 0 5px #b78a575c,
     0 1.1rem 3.2rem #04030abc,
     0 0 1.6rem #ffa34420;
-  scrollbar-width: thin;
   scrollbar-color: #b69059 transparent;
-  touch-action: pan-y pinch-zoom;
-  overflow-wrap: anywhere;
 }
 .gx dialog[data-modal] .gx-kicker {
   display: flex;

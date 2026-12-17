@@ -6,7 +6,8 @@ import { load, save, remove, buzz } from "../core/store";
 import { tone, chime, noise } from "../core/audio";
 import { best } from "../core/scores";
 import { forControl, pointer } from "../core/input";
-import { shell, boot, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, renderPageBoards, toast, focusStage, runStart, type Mode } from "../core/ui";
+import { shell, boot, menu, hidePanel, panelOpen, bindPause, endRun, renderPageBoards, toast, focusStage, runStart, type Action, type Mode } from "../core/ui";
+import { showPause, showRescue } from "../core/pause";
 import {
   COLS,
   ROWS,
@@ -165,7 +166,7 @@ function layout(v: View): void {
   const tw = Math.min(110, (v.w - 40) / 4);
   const tx = (v.w - tw * 4 - 24) / 2;
   L.tools = (["undo", "swap", "shovel", "shift"] as const).map((k, i) => ({ k, x: tx + i * (tw + 8), w: tw }));
-  if (demo()) alignTiles();
+  if (demo() || (live && panelOpen(sh))) alignTiles();
   loop.wake();
 }
 
@@ -261,6 +262,7 @@ function resume(s: Saved): void {
   runDate = s.date || todayKey();
   shownScore = score;
   history = Array.isArray(s.hist) ? s.hist.filter((h) => h && Array.isArray(h.board)).slice(-SAVED_UNDO) : [];
+  alignTiles();
   start();
   checkStuck();
 }
@@ -320,17 +322,13 @@ function showMenu(): void {
 
 const setLive = bindPause(sh, () => {
   if (!live || panelOpen(sh)) return;
-  showPanel(sh, {
-    kicker: mode.label,
-    title: "Paused",
-    body: [],
-    actions: [
-      { label: "Resume", primary: true, onClick: () => { hidePanel(sh); loop.wake(); } },
-      { label: "New game", onClick: () => fresh(mode) },
-      { label: "Menu", onClick: () => { settleNow(); persist(); showMenu(); } },
-    ],
+  showPause(sh, {
+    kicker: `${mode.label} · ${shortNum(score)} points`,
+    resume: () => hidePanel(sh),
+    restart: { label: "New game", onClick: () => fresh(mode) },
+    menu: () => { settleNow(); persist(); showMenu(); },
   });
-});
+}, loop);
 
 /** Plays out a running merge chain at once, so leaving mid-chain saves the finished board. */
 function settleNow(): void {
@@ -480,7 +478,6 @@ function settle(): void {
   if (!quiet) checkStuck();
 }
 
-/** Grants a Column Swap, up to two held (three in Zen), with a fanfare so the rare moment lands. */
 /** Grants a Column Swap if there is room; `say` false leaves the toast to the caller. */
 function earnShift(why: string, say = true): boolean {
   if (tools.shift >= (mode.id === "zen" ? 3 : 2)) return false;
@@ -496,18 +493,14 @@ function earnShift(why: string, say = true): boolean {
 function checkStuck(): void {
   if (!stuck(board, cur)) return;
   if (demo()) return startDemo();
-  if (tools.shovel > 0 || tools.undo > 0 || tools.swap > 0 || tools.shift > 0) offerRescue();
-  else finish();
-}
-
-function offerRescue(): void {
-  const acts = [];
-  if (tools.shovel > 0) acts.push({ label: `Hammer: remove a tile (${tools.shovel} left)`, primary: true, onClick: () => { hidePanel(sh); useTool("shovel"); } });
-  if (tools.undo > 0) acts.push({ label: `Undo last move (${tools.undo === ZEN_UNDO ? "free" : `${tools.undo} left`})`, onClick: () => { hidePanel(sh); useTool("undo"); } });
-  if (tools.swap > 0 && canSwapHelp()) acts.push({ label: `Swap with next tile (${tools.swap} left)`, onClick: () => { hidePanel(sh); useTool("swap"); } });
-  if (tools.shift > 0) acts.push({ label: `Column Swap: trade two columns (${tools.shift} left)`, onClick: () => { hidePanel(sh); useTool("shift"); } });
-  acts.push({ label: "End game", onClick: finish });
-  showPanel(sh, { kicker: mode.label, title: "No space left!", body: [], actions: acts });
+  const actions: Action[] = [];
+  const use = (k: keyof Tools) => () => { hidePanel(sh); useTool(k); };
+  if (tools.shovel) actions.push({ label: "Hammer", glyph: "hammer", sub: `Remove a tile · ${tools.shovel} left`, onClick: use("shovel") });
+  if (tools.undo && history.length) actions.push({ label: "Undo", glyph: "undo", sub: tools.undo === ZEN_UNDO ? "Free" : `${tools.undo} left`, onClick: use("undo") });
+  if (tools.swap && canSwapHelp()) actions.push({ label: "Swap", glyph: "swap", sub: `Use next tile · ${tools.swap} left`, onClick: use("swap") });
+  if (tools.shift) actions.push({ label: "Column Swap", glyph: "columns", sub: `Trade columns · ${tools.shift} left`, onClick: use("shift") });
+  if (!actions.length) return finish();
+  showRescue(sh, mode.label, "No space left!", actions, finish);
 }
 
 function canSwapHelp(): boolean {

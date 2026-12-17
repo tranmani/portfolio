@@ -4,6 +4,7 @@
  * ship that docks or a building that gets merged shows up without a reopen.
  */
 import { h, showPanel, toast, type Action, type Shell } from "../core/ui";
+import { actGroups } from "../core/acts";
 import { aBuilding, buildingName, shortCoins } from "./content";
 import { FEST_TIERS, ORDER_SLOTS, ORDER_WAIT, ORDERS_FROM, RELIC_BONUS, featured, festLeft, festName, festNow, tierText, totalStars, STAR_BONUS } from "./endgame";
 import { canDeliver, orderCoins } from "./rules";
@@ -69,7 +70,6 @@ export function ordersPanel(sh: Shell, g: Game, onShip: (k: number) => void, bac
     refresh();
   };
   const actions: Action[] = Array.from({ length: ORDER_SLOTS }, (_, k) => ({ ...slot(g, k), onClick: () => ship(k) }));
-  actions.push({ label: "Back to the island", primary: true, onClick: back });
 
   const festTitle = h("p", { class: "mi-fest-name" });
   const festFeat = h("p", { class: "mi-fest-feat" });
@@ -78,13 +78,16 @@ export function ordersPanel(sh: Shell, g: Game, onShip: (k: number) => void, bac
   const festNext = h("p", { class: "mi-fest-next" });
   const bonus = h("p", { class: "mi-fest-bonus" });
   showPanel(sh, {
+    modal: { kind: "orders", scroll: true },
     kicker: "Orders and festival",
     title: "Ship orders",
     body: [
-      blurb("Ships want one of your buildings. Shipping it pays coins at once, and Pearls for the bigger ones. The building leaves the island."),
+      blurb("Trade a building for coins. Larger orders also pay Pearls."),
+      // Filling in the festival details below must not move the focused dock off screen.
+      ...actGroups(actions, false),
       h("section", { class: "mi-fest", "aria-label": "This week's festival" }, festTitle, festFeat, meter, festNext, bonus),
     ],
-    actions,
+    actions: [{ label: "Back to the island", primary: true, onClick: back }],
   });
   const btns = [...sh.panel.querySelectorAll<HTMLButtonElement>(".gx-acts > .gx-act")];
   btns.slice(0, ORDER_SLOTS).forEach((b, k) => {

@@ -1,0 +1,557 @@
+/* Keep the actual playfield in view. Only the dialog is in the top layer,
+   independent of the height of the canvas or the scroll position of the page. */
+html:has(.gx dialog[open]) {
+  overflow: hidden;
+  overscroll-behavior: none;
+}
+.gx[data-game] .gx-overlay:has(> dialog) {
+  background: transparent;
+}
+/* Do not leave half of an earlier announcement peeking out behind a decision. */
+.gx[data-game] .gx-overlay:has(> dialog[open]) ~ .gx-toast {
+  visibility: hidden;
+}
+.gx dialog.gx-panel::backdrop {
+  background: radial-gradient(ellipse at center, rgb(9 9 23 / 18%), rgb(9 9 23 / 48%));
+}
+.gx[data-game] dialog.gx-panel {
+  --gap: clamp(0.65rem, 3.8vmin, 1.65rem);
+  --width: 24rem;
+  --sides: calc(env(safe-area-inset-left) + env(safe-area-inset-right) + 2 * var(--gap));
+  --ends: calc(env(safe-area-inset-top) + env(safe-area-inset-bottom) + 2 * var(--gap));
+  position: fixed;
+  inset: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  margin: auto;
+  width: min(var(--width), 100% - var(--sides));
+  height: fit-content;
+  max-width: none;
+  max-height: calc(100vh - var(--ends));
+  max-height: calc(100dvh - var(--ends));
+  padding: clamp(0.95rem, 4vw, 1.3rem);
+  scrollbar-width: thin;
+  scrollbar-color: var(--sk-kicker) transparent;
+  touch-action: pan-y pinch-zoom;
+  overflow-wrap: anywhere;
+}
+
+/* Titles and actions use each game's own palette, type and button shapes. */
+.gx:where(:not([data-game="lantern-night"])) dialog[data-modal] {
+  --tile-gap: 0.62rem;
+  --pad: clamp(0.9rem, 4vw, 1.25rem);
+  padding: var(--pad);
+}
+.gx:where(:not([data-game="lantern-night"])) dialog[data-modal] .gx-kicker {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.56rem;
+  font-size: 0.75rem;
+  text-wrap: balance;
+}
+.gx:where(:not([data-game="lantern-night"])) dialog[data-modal] .gx-kicker::before,
+.gx:where(:not([data-game="lantern-night"])) dialog[data-modal] .gx-kicker::after {
+  content: "";
+  flex: 0 1 1.7rem;
+  height: 0.43rem;
+  background: currentColor;
+  clip-path: polygon(0 42%, 70% 42%, 84% 0, 100% 50%, 84% 100%, 70% 58%, 0 58%);
+}
+.gx:where(:not([data-game="lantern-night"])) dialog[data-modal] .gx-kicker::after {
+  transform: scaleX(-1);
+}
+.gx:where(:not([data-game="lantern-night"])) dialog[data-modal] .gx-h {
+  margin: 0.24rem 0 0.35rem;
+  font-size: clamp(1.4rem, 6.7vw, 1.88rem);
+  text-wrap: balance;
+}
+.gx:where(:not([data-game="lantern-night"])) dialog[data-modal] :is(.gx-blurb, .rb-stat) {
+  font: 650 0.88rem/1.35 var(--round);
+  margin: 0 0 0.4rem;
+  text-wrap: pretty;
+}
+.gx:where(:not([data-game="lantern-night"])) dialog[data-modal] .gx-acts {
+  margin-top: var(--tile-gap);
+  gap: var(--tile-gap);
+}
+.gx dialog[data-modal] .gx-act {
+  min-width: 0;
+  touch-action: manipulation;
+  scroll-margin-block: 0.5rem;
+}
+.gx:where(:not([data-game="lantern-night"])) dialog[data-modal] .gx-act small {
+  font-size: 0.81rem;
+  line-height: 1.25;
+}
+.gx:where(:not([data-game="lantern-night"])) dialog[data-modal] .gx-acts > .gx-act.gx-primary {
+  min-height: 3.25rem;
+  font-size: 1.1rem;
+}
+.gx:where(:not([data-game="lantern-night"])) dialog.gx-panel[data-modal="pause"],
+.gx dialog.gx-panel:is([data-modal="rescue"], [data-modal="restart"]) {
+  --width: 21rem;
+}
+.gx dialog.gx-panel[data-modal="pause"]:where(:has(.gx-icons[data-n="4"])) {
+  --width: 24rem;
+}
+.gx:where(:not([data-game="lantern-night"])) dialog[data-modal] .gx-tiles {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.gx dialog[data-modal] .gx-tiles > .gx-tile:only-child,
+.gx dialog[data-modal] .gx-icons[data-n="4"] > .gx-tile:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+.gx:where(:not([data-game="lantern-night"])) dialog[data-modal] .gx-icons[data-n="3"] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.gx:where(:not([data-game="lantern-night"])) dialog[data-modal] .gx-act.gx-tile {
+  align-content: center;
+  min-height: 3.25rem;
+  gap: 0.17rem;
+  padding: 0.55rem 0.28rem;
+  font-size: 0.86rem;
+  letter-spacing: normal;
+}
+.gx:where(:not([data-game="lantern-night"])) dialog[data-modal] .gx-act.gx-tile > .gx-glyph {
+  width: 1.52rem;
+  height: 1.52rem;
+  padding: 0;
+  border-radius: 0;
+  color: var(--sk-kicker);
+  box-shadow: none;
+  background: none;
+}
+.gx:where(:not([data-game="lantern-night"])) dialog[data-modal] .gx-act.gx-tile > small {
+  font-size: 0.77rem;
+}
+.gx:where(:not([data-game="lantern-night"])) dialog[data-modal] .gx-tile > span {
+  hyphens: none;
+}
+.gx:where(:not([data-game="lantern-night"])) dialog[data-modal] .gx-act[aria-pressed="true"] small {
+  font-weight: 900;
+  color: var(--sk-kicker);
+}
+.gx:where(:not([data-game="lantern-night"])) dialog[data-modal] .gx-act[aria-pressed="false"] .gx-glyph {
+  color: var(--sk-soft);
+}
+.gx[data-game="bloom-drop"] dialog .gx-act.gx-tile {
+  border-radius: 1.2rem;
+}
+.gx[data-game="bloom-drop"] dialog {
+  --sk-btn-soft: #506248;
+}
+.gx[data-game="brickwild"] dialog {
+  --tile-gap: 0.8rem;
+}
+.gx[data-game="petal-grid"] dialog .gx-act {
+  letter-spacing: 0.06em;
+}
+.gx[data-game="deepwell"] dialog {
+  --sk-kicker: #f7966d;
+  --sk-btn-soft: #d7c8a9;
+}
+.gx[data-game="rollbound"] dialog {
+  --sk-kicker: #29634d;
+}
+.gx[data-game="merge-isle"] dialog[data-modal="pause"] .gx-icons {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* Long panels keep a dedicated scroll area so the close control and shop exits
+   stay reachable without ever obscuring an item or its focus outline. */
+.gx[data-game] dialog.gx-panel[open]:has(> .gx-modal-scroll) {
+  --width: 30rem;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  overflow: hidden;
+}
+.gx-modal-head {
+  position: relative;
+  min-height: 2.75rem;
+  display: grid;
+  align-content: center;
+  border-bottom: 1px solid var(--sk-line);
+  padding-bottom: 0.4rem;
+}
+.gx-modal-head:has(button) {
+  padding-inline: 2.9rem;
+  min-height: 3.35rem;
+}
+.gx dialog[data-modal] .gx-modal-head .gx-h {
+  margin-bottom: 0;
+  font-size: clamp(1.18rem, 5vw, 1.55rem);
+}
+.gx dialog[data-modal] .gx-modal-head .gx-kicker {
+  letter-spacing: 0.08em;
+}
+.gx dialog[data-modal] .gx-modal-head :is(.gx-x, .gx-modal-pause) {
+  position: absolute;
+  top: 0;
+  right: 0;
+  margin: 0;
+  height: 2.75rem;
+  width: 2.75rem;
+}
+.gx dialog[data-modal] .gx-modal-head .gx-modal-pause {
+  display: grid;
+  place-items: center;
+  right: auto;
+  left: 0;
+  padding: 0;
+  border-radius: 50%;
+  border: var(--sk-btn-border);
+  background: var(--sk-btn);
+  color: var(--sk-kicker);
+  cursor: pointer;
+}
+.gx-modal-pause .gx-glyph {
+  width: 1.4rem;
+  stroke-width: 3.5;
+}
+.gx-modal-scroll {
+  overflow-y: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  margin: 0 -0.38rem -0.38rem;
+  padding: 0.55rem 0.38rem 0.6rem;
+  min-width: 0;
+}
+.gx dialog[data-modal] .gx-modal-scroll > .gx-acts:first-child {
+  margin-top: 0;
+}
+.gx-modal-scroll:focus-visible,
+.gx-modal-head button:focus-visible {
+  outline: 2px solid var(--sk-focus, var(--sk-accent));
+  outline-offset: -2px;
+}
+.gx-modal-foot .gx-acts:has(> :nth-child(2)) {
+  grid-template-columns: auto 1fr;
+}
+.gx-modal-note {
+  display: none;
+  margin: 0.62rem 0 0;
+  background: var(--sk-well);
+  color: var(--sk-kicker);
+  border-radius: var(--sk-r);
+  padding: 0.4rem;
+  font: 800 0.86rem/1.3 var(--round);
+}
+.gx-modal-note.on {
+  display: block;
+}
+.gx dialog[data-modal] .gx-facts {
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  font-size: 0.88rem;
+  line-height: 1.36;
+}
+.gx dialog[data-modal="help"] .gx-facts {
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: 0.22rem;
+}
+.gx dialog[data-modal="help"] .gx-facts dt {
+  color: var(--sk-kicker);
+  font-weight: 900;
+}
+.gx dialog[data-modal="help"] .gx-facts dd {
+  text-align: left;
+  font-weight: 600;
+  padding-bottom: 0.6rem;
+}
+.gx dialog[data-modal="help"] .gx-facts dd + dt {
+  padding-top: 0.45rem;
+  border-top: 1px solid var(--sk-line);
+}
+.gx dialog[data-modal] .rb-key {
+  right: 0;
+  bottom: -0.18rem;
+  padding: 1px 3px;
+  min-width: 1.15rem;
+}
+.gx dialog[data-modal] .gx-modal-foot .gx-act.gx-glyphed {
+  padding-inline: 0.38rem;
+  column-gap: 0.34rem;
+}
+.gx dialog[data-modal] .gx-modal-foot .gx-act.gx-glyphed .gx-glyph {
+  width: 1.3rem;
+}
+.gx dialog[data-modal] .gx-name input::placeholder {
+  color: var(--sk-btn-soft);
+}
+
+/* Give dice a row per die, even when the screen is only 320px wide. */
+.gx dialog[data-modal] .rb-die {
+  display: grid;
+  grid-template-columns: 1.4rem repeat(6, minmax(0, 1fr));
+  justify-items: center;
+  gap: 0.2rem;
+}
+.gx dialog[data-modal] .rb-face {
+  width: 100%;
+  min-width: 0;
+  max-width: 3rem;
+}
+.gx dialog[data-modal] :is(img.rb-face, .rb-face img) {
+  max-width: 100%;
+  height: auto;
+}
+.gx dialog[data-modal="value"] .gx-grid .gx-act {
+  display: flex;
+  justify-content: center;
+  padding: 0.4rem;
+  gap: 0.2rem;
+}
+.gx dialog[data-modal="value"] .gx-grid span {
+  align-self: center;
+}
+.gx[data-game="rollbound"] dialog[data-modal] .gx-act.gx-has-ico {
+  row-gap: 0.2rem;
+  padding: 0.55rem;
+}
+.gx dialog[data-modal] .gx-act.gx-has-ico > small {
+  text-align: left;
+}
+.gx dialog[data-modal="inventory"] .rb-inspect {
+  top: 0;
+}
+.gx dialog[data-modal] .rb-now {
+  color: #a22d3d;
+}
+.gx dialog[data-modal] .rb-acts .gx-act {
+  font-size: 0.9rem;
+  padding-inline: 0.45rem;
+}
+.gx dialog[data-modal] .gx-act:disabled {
+  opacity: 0.68;
+}
+.gx dialog[data-modal="level"] .gx-big {
+  margin-block: 0.45rem;
+}
+
+@media (min-width: 32rem) {
+  /* Use the width of a landscape phone for side-by-side choices. */
+  .gx:where(:not([data-game="lantern-night"])) dialog.gx-panel:is([data-modal="upgrade"], [data-modal="perk"], [data-modal="relic"], [data-modal="rest"], [data-modal="reward"]) {
+    --width: 39rem;
+  }
+  .gx:where(:not([data-game="lantern-night"])) dialog[data-modal] > .gx-acts:has(.gx-has-ico) {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+  }
+  .gx:where(:not([data-game="lantern-night"])) dialog[data-modal] > .gx-acts > .gx-act.gx-has-ico {
+    display: flex;
+    flex-direction: column;
+    text-align: center;
+    justify-content: flex-start;
+    gap: 0.4rem;
+    padding: 0.85rem 0.65rem;
+    font-size: 1rem;
+  }
+  .gx:where(:not([data-game="lantern-night"])) dialog[data-modal] > .gx-acts > .gx-act.gx-has-ico :is(small, span) {
+    align-self: center;
+    text-align: center;
+  }
+  .gx:where(:not([data-game="lantern-night"])) dialog[data-modal] > .gx-acts > .gx-act.gx-has-ico .gx-ico {
+    width: 4.1rem;
+    height: 4.1rem;
+  }
+  .gx[data-game] dialog.gx-panel[open]:is([data-modal="hand"], [data-modal="shop"], [data-modal="perks"], [data-modal="boat"], [data-modal="orders"]) {
+    --width: 40rem;
+  }
+  .gx dialog:is([data-modal="hand"], [data-modal="shop"], [data-modal="perks"]) .gx-modal-scroll > .gx-acts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .gx dialog[data-modal="orders"] .gx-modal-scroll > .gx-acts {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .gx dialog[data-modal="boat"] .mi-dests {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .gx dialog[data-modal="boat"] .mi-body-acts {
+    grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr));
+  }
+}
+@media (max-width: 23rem), (max-height: 30rem) {
+  .gx:where(:not([data-game="lantern-night"])) dialog.gx-panel[data-modal] {
+    --pad: 0.8rem;
+    --tile-gap: 0.5rem;
+    padding: var(--pad);
+  }
+  .gx:where(:not([data-game="lantern-night"])) dialog.gx-panel[data-modal] .gx-acts > .gx-act {
+    font-size: 0.94rem;
+  }
+  .gx:where(:not([data-game="lantern-night"])) dialog.gx-panel[data-modal] .gx-acts > .gx-act.gx-primary {
+    min-height: 2.8rem;
+    font-size: 1rem;
+  }
+  .gx:where(:not([data-game="lantern-night"])) dialog.gx-panel[data-modal] .gx-acts > .gx-tile {
+    font-size: 0.8rem;
+    padding: 0.5rem 0.18rem;
+  }
+  .gx:where(:not([data-game="lantern-night"])) dialog.gx-panel[data-modal] .gx-acts > .gx-tile small {
+    font-size: 0.75rem;
+  }
+  .gx:where(:not([data-game="lantern-night"])) dialog.gx-panel[data-modal] .gx-acts > .gx-act.gx-has-ico {
+    gap: 0.16rem 0.52rem;
+    padding: 0.45rem;
+    grid-template-columns: 2.4rem minmax(0, 1fr);
+  }
+  .gx:where(:not([data-game="lantern-night"])) dialog.gx-panel[data-modal] .gx-has-ico .gx-ico {
+    width: 2.4rem;
+    height: 2.4rem;
+  }
+  .gx dialog[data-modal] .rb-big {
+    width: 3.2rem;
+    height: auto;
+  }
+}
+@media (max-height: 30rem) {
+  .gx:where(:not([data-game="lantern-night"])) dialog[data-modal] .gx-h {
+    font-size: 1.35rem;
+    margin: 0.12rem 0;
+  }
+  .gx:where(:not([data-game="lantern-night"])) dialog[data-modal] .gx-kicker {
+    font-size: 0.7rem;
+  }
+  .gx:where(:not([data-game="lantern-night"])) dialog[data-modal] :is(.gx-blurb, .rb-stat) {
+    font-size: 0.82rem;
+    margin-bottom: 0.18rem;
+  }
+  .gx:where(:not([data-game="lantern-night"])) dialog.gx-panel[data-modal] .gx-acts > .gx-act.gx-tile {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 0.1rem 0.4rem;
+    padding: 0.4rem;
+    min-height: 2.75rem;
+    justify-items: start;
+    text-align: left;
+  }
+  .gx:where(:not([data-game="lantern-night"])) dialog[data-modal] .gx-tile .gx-glyph {
+    grid-row: span 2;
+    width: 1.2rem;
+    height: 1.2rem;
+    align-self: center;
+  }
+  .gx dialog[data-modal] .gx-tile small {
+    grid-column: 2;
+  }
+  .gx dialog[data-modal] .gx-tile span:last-child {
+    grid-row: span 2;
+  }
+  .gx dialog[data-modal] .gx-big {
+    font-size: 1.8rem;
+  }
+}
+@media (min-width: 32rem) and (max-height: 30rem) {
+  .gx:where(:not([data-game="lantern-night"])) dialog.gx-panel[data-modal="pause"] {
+    --width: 29rem;
+  }
+  .gx[data-game="merge-isle"] dialog.gx-panel[data-modal="pause"] {
+    --width: 33rem;
+  }
+  .gx[data-game="merge-isle"] dialog[data-modal="pause"] .gx-icons {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .gx[data-game="merge-isle"] dialog[data-modal="pause"] .gx-icons .gx-tile:last-child {
+    grid-column: auto;
+  }
+  .gx dialog.gx-panel:is([data-modal="shrine"], [data-modal="victory"], [data-modal="event"], [data-modal="sail"], [data-modal="level"]) {
+    --width: 33rem;
+  }
+  .gx:where(:not([data-game="lantern-night"])) dialog:is([data-modal="shrine"], [data-modal="victory"], [data-modal="event"], [data-modal="sail"], [data-modal="level"]) .gx-acts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .gx dialog[data-modal="level"] .gx-acts:has(> :nth-child(3)) .gx-primary {
+    grid-column: 1 / -1;
+  }
+}
+
+/* Pair long labels on the narrowest screens. */
+@media (max-width: 23rem) {
+  .gx[data-game="deepwell"] dialog[data-modal="pause"] .gx-icons[data-n="3"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .gx[data-game="deepwell"] dialog[data-modal="pause"] .gx-icons[data-n="3"] > :first-child {
+    grid-column: 1 / -1;
+  }
+  .gx dialog[data-modal] .gx-modal-head .gx-kicker::before,
+  .gx dialog[data-modal] .gx-modal-head .gx-kicker::after {
+    display: none;
+  }
+  .gx dialog[data-modal] .mi-tide {
+    padding-inline: 5px;
+  }
+  .gx dialog[data-modal] .mi-shell-pic,
+  .gx dialog[data-modal] .mi-shell.big .mi-shell-pic {
+    width: 1.55rem;
+    height: 1.45rem;
+  }
+  .gx dialog[data-modal] .mi-shell-day {
+    font-size: 0.62rem;
+    opacity: 1;
+  }
+  .gx dialog[data-modal] .mi-shell-pay {
+    font-size: 0.64rem;
+  }
+  .gx dialog[data-modal] .mi-body-acts.mi-pair {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .gx dialog[data-modal] .mi-body-acts.mi-pair .gx-act {
+    padding-inline: 0.25rem;
+  }
+}
+.gx dialog[data-modal] .mi-haul:has(:nth-child(6)) {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+@media (min-width: 32rem) {
+  .gx dialog[data-modal] .mi-haul:has(:nth-child(6)) {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+@media (min-width: 32rem) and (max-height: 30rem) {
+  .gx dialog.gx-panel[data-modal="rescue"] {
+    --width: 28rem;
+  }
+  .gx[data-game="rollbound"] dialog.gx-panel[data-modal="pause"] {
+    --width: 35rem;
+  }
+  .gx[data-game="rollbound"] dialog[data-modal="pause"] .gx-icons[data-n="4"] {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .gx[data-game="rollbound"] dialog.gx-panel[data-modal] .gx-act.gx-has-ico .gx-ico {
+    width: 2.45rem;
+    height: 2.45rem;
+  }
+  .gx[data-game="rollbound"] dialog.gx-panel[data-modal="face"][open] {
+    --width: 37rem;
+    --pad: 0.7rem;
+  }
+  .gx[data-game="rollbound"] dialog[data-modal="face"] .gx-modal-head {
+    min-height: 2.9rem;
+  }
+  .gx dialog[data-modal="face"] .rb-dice {
+    gap: 0.12rem;
+  }
+  .gx dialog[data-modal="face"] .rb-face {
+    min-height: clamp(2.1rem, 11vh, 2.75rem);
+  }
+  .gx dialog[data-modal="face"] .rb-face img {
+    width: clamp(2rem, 10vh, 2.5rem);
+  }
+  .gx dialog[data-modal="face"] .gx-modal-scroll {
+    padding-block: 0.24rem;
+  }
+  .gx[data-game="merge-isle"] dialog[data-modal="pause"] .gx-icons:has(> :last-child:nth-child(4)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (min-width: 32rem) and (max-height: 22rem) {
+  .gx dialog.gx-panel[data-modal="reward"] .gx-acts > .gx-act.gx-has-ico {
+    padding: 0.25rem 0.32rem;
+  }
+  .gx[data-game="rollbound"] dialog.gx-panel[data-modal="reward"] .gx-act.gx-has-ico .gx-ico {
+    width: 1.9rem;
+    height: 1.9rem;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .gx dialog.gx-panel[data-modal] {
+    animation: none;
+  }
+}

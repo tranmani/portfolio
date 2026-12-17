@@ -22,6 +22,30 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("Play behind a modal", () => {
+  it("stops a multi-step frame on the choice, repaints on resize and resumes without catch-up", () => {
+    let tick: FrameRequestCallback;
+    vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => { tick = cb; return 1; });
+    const now = vi.spyOn(performance, "now").mockReturnValue(0);
+    const paint = vi.fn(() => true);
+    const step = vi.fn(() => { loop.hold(true); });
+    const loop = new Loop(step, paint);
+    loop.wake();
+    tick!(100);
+    expect(step).toHaveBeenCalledOnce();
+    expect(loop.running).toBe(false);
+    loop.wake();
+    tick!(5000);
+    expect(step).toHaveBeenCalledOnce();
+    expect(paint).toHaveBeenCalledTimes(2);
+    expect(loop.running).toBe(false);
+    now.mockReturnValue(6000);
+    loop.hold(false);
+    tick!(6020);
+    expect(step).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe("Title screen isolation", () => {
   it("mutes nested demo frames while letting the player change menu settings and save real runs", () => {
     const storage = { setItem: vi.fn(), removeItem: vi.fn(), getItem: () => null };

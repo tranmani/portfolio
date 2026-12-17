@@ -1,4 +1,5 @@
 import { gameBySlug } from "../catalog";
+import { showPause } from "../core/pause";
 import { Loop, onLeave } from "../core/loop";
 import { dailySeed, dailyStillOpen, dayOf, randomSeed, todayKey } from "../core/rng";
 import { load, save, remove } from "../core/store";
@@ -123,7 +124,6 @@ new MutationObserver(() => {
   hud.top.inert = covered;
   hud.bottom.inert = covered;
   if (!covered) {
-    sideBack = null;
     forgetPanel();
     refresh();
   }
@@ -205,7 +205,7 @@ const loop = new Loop(
   },
   () => {
     const now = performance.now();
-    const dt = stilled() ? 0 : Math.min(0.1, (now - last) / 1000);
+    const dt = stilled() || halted ? 0 : Math.min(0.1, (now - last) / 1000);
     last = now;
     if (!view || lost) return false;
     view.render(dt, g);
@@ -443,43 +443,19 @@ function usePlot(p: number, withCoins: boolean): void {
 
 // ---- Panels from the HUD ----
 /** Opens a panel over the island; time keeps running. */
-let sideBack: (() => void) | null = null;
-let escHeld = false;
 function side(open: (back: () => void) => void): void {
   if (!g || !live || halted || panelOpen(sh)) return;
   sel = -1;
   marks();
-  const back = () => {
-    sideBack = null;
+  open(() => {
     forgetPanel();
     hidePanel(sh);
     focusStage(sh);
     refresh();
-  };
-  sideBack = back;
-  open(back);
+  });
+  // Rush time still passes in the shop and book, even with the HUD behind the dialog.
+  if (g.mode === "daily") sh.panel.querySelector(".gx-kicker")?.append(hud.panelClock);
 }
-
-// Escape closes a shop, perks or book panel back to the island instead of opening Pause over it.
-// Capture phase, so it runs before the shared pause key handler.
-window.addEventListener(
-  "keydown",
-  (e) => {
-    if (e.key !== "Escape") return;
-    // One held Escape is one action: its repeats must not go on to open Pause over the island.
-    const repeat = escHeld && e.repeat;
-    if (!repeat && (!sideBack || !live || halted || !panelOpen(sh))) return;
-    e.preventDefault();
-    e.stopImmediatePropagation();
-    if (repeat) return;
-    escHeld = true;
-    sideBack?.();
-  },
-  true,
-);
-window.addEventListener("keyup", (e) => {
-  if (e.key === "Escape") escHeld = false;
-});
 
 function openShop(): void {
   side((back) =>
@@ -546,15 +522,9 @@ function boatHost(back: () => void): BoatHost {
 function openDaily(): void {
   if (g?.mode !== "run") return;
   side((back) => {
-    // Escape follows each panel's own Back: from the boat or cabinet it returns to Daily.
-    const nested = (open: () => void) => () => {
-      sideBack = reopen;
-      open();
-    };
-    const links = { boat: nested(() => boatPanel(boatHost(reopen))), cabinet: nested(() => cabinetPanel(boatHost(reopen))) };
-    // The boat and cabinet panels come back to Daily, and Daily's Back closes to the island.
+    // The close button, Escape and platform Back follow the same route.
+    const links = { boat: () => boatPanel(boatHost(reopen)), cabinet: () => cabinetPanel(boatHost(reopen)) };
     const reopen = () => {
-      sideBack = back;
       forgetPanel();
       if (g) dailyPanel(sh, g, collect, back, links);
     };
@@ -619,14 +589,13 @@ function doSail(): void {
       chime(698, 4, 0.06);
       persist();
     },
-    (sideBack = () => {
-      sideBack = null;
+    () => {
       forgetPanel();
       hidePanel(sh);
       focusStage(sh);
       toast(sh, `${def.name}: ${def.twist}`, 3200);
       refresh();
-    }),
+    },
     post,
     `+${n} from ${islandDef(g.isle.idx - 1).name}`,
   );
@@ -771,6 +740,7 @@ function postPanel(cg: Game, back: () => void): void {
   const res: Result = { rank: null, record: false, board: getBoard(GAME, mode.id, when) };
   showPanel(sh, {
     kicker: `${mode.label} · ${islandDef(cg.isle.idx).name}`,
+    modal: { kind: "world", scroll: true },
     title: "World board",
     body: [worldBox(sh, { mode, modes: info.modes, score: cg.fame, detail: islandDetail() }, res, when)],
     actions: [{ label: "Back", primary: true, onClick: back }],
@@ -780,8 +750,8 @@ function postPanel(cg: Game, back: () => void): void {
 function finishRush(): void {
   const cg = g;
   if (!cg || !live) return;
+  forgetPanel();
   endedAt = performance.now();
-  sideBack = null;
   live = false;
   setLive(false);
   hud.show(false);
@@ -861,15 +831,16 @@ function showMenu(): void {
   kick();
 }
 
-function showPause(): void {
+function pauseIsland(): void {
   const cg = g;
   if (!cg || !live) return;
   halted = true;
-  sideBack = null;
   forgetPanel();
   sel = -1;
   marks();
   persist();
+  // The HUD normally updates four times a second. Freeze it at the saved instant.
+  refresh();
   const back = () => {
     halted = false;
     hidePanel(sh);
@@ -877,31 +848,30 @@ function showPause(): void {
     refresh();
     kick();
   };
-  const pause = () =>
-    showPanel(sh, {
-      kicker: `${mode.label} · ${islandDef(cg.isle.idx).name}`,
-      title: "Paused",
-      actions: [
-        { label: "Resume", primary: true, onClick: back },
-        { label: "Building book", onClick: () => bookPanel(sh, bookFound(), thumb, pause, runMastery()) },
-        { label: "How to play", onClick: () => howPanel(sh, pause) },
-        { label: "Achievements", onClick: () => journal.panel(sh, pause) },
-        ...(cg.mode === "run" && cg.fame > 0 && online() ? [{ label: "World board", sub: `Post your ${cg.fame} Fame`, onClick: () => postPanel(cg, pause) }] : []),
-        { label: "Menu", sub: cg.mode === "run" ? "Your islands keep earning while you are away" : "Your rush is saved", onClick: () => showMenu() },
-      ],
-    });
-  pause();
+  showPause(sh, {
+    kicker: cg.mode === "daily" ? `Island Rush · ${hud.panelClock.textContent} left` : `${mode.label} · ${islandDef(cg.isle.idx).name}`,
+    resume: back,
+    links: [
+      { label: "Building book", open: (close) => bookPanel(sh, bookFound(), thumb, close, runMastery()) },
+      { label: "How to play", open: (close) => howPanel(sh, close) },
+      { label: "Achievements", open: (close) => journal.panel(sh, close, [], { kind: "achievements", scroll: true }) },
+      ...(cg.mode === "run" && cg.fame > 0 && online()
+        ? [{ label: "World board", sub: `Post ${cg.fame} Fame`, open: (close: () => void) => postPanel(cg, close) }] : []),
+    ],
+    saved: cg.mode === "run" ? "Earn while away" : "Rush saved",
+    menu: showMenu,
+  });
 }
 
 const setLive = bindPause(sh, () => {
   if (!g || !live || halted) return;
-  showPause();
-});
+  pauseIsland();
+}, loop);
 
 onLeave(() => {
   persist();
   // The rush clock stops while the page is hidden; island time is paid as away earnings on return.
-  if (live && !halted && g?.mode === "daily") showPause();
+  if (live && !halted && g?.mode === "daily") pauseIsland();
 });
 
 document.addEventListener("visibilitychange", () => {
@@ -932,6 +902,7 @@ window.addEventListener("storage", (e) => {
   marks();
   showPanel(sh, {
     kicker: "Merge Isle",
+    modal: { kind: "stale" },
     title: "Playing in another tab",
     body: [h("p", { class: "gx-blurb" }, "This island was saved from another tab or window. Reload to continue with the newest progress.")],
     actions: [{ label: "Reload", primary: true, onClick: () => location.reload() }],

@@ -24,7 +24,6 @@ import {
 } from "./content";
 import { actName, canTake, gen, resolveMove, spikeOf, stealOf, restHeal, potionSlots, baseRerolls, type Offer, type Pick, type Run } from "./logic";
 import { drawFace } from "./draw";
-import { bountyLine } from "./bounty";
 import { denBet } from "./events";
 import { INK } from "./foes";
 import { journal, kitOpen } from "./feats";
@@ -117,7 +116,7 @@ function tomeLine(r: Run, id: HandId, levels = 1): string {
   const lv = r.tomes[id] ?? 0;
   const base = (n: number) => hd.base + hd.stepBase * n;
   const mult = (n: number) => +(hd.mult + hd.stepMult * n).toFixed(1);
-  return `${hd.name}: Base ${base(lv)} × Multiplier ${mult(lv)}, then Base ${base(lv + levels)} × Multiplier ${mult(lv + levels)}`;
+  return `Base ${base(lv)} → ${base(lv + levels)} · Multiplier ×${mult(lv)} → ×${mult(lv + levels)}`;
 }
 
 function offerAction(r: Run, o: Offer, onClick: () => void): Action {
@@ -163,9 +162,7 @@ function offerAction(r: Run, o: Offer, onClick: () => void): Action {
 }
 
 function statLine(r: Run): HTMLElement {
-  const stats = h("p", { class: "rb-stat" }, `HP ${r.hp}/${r.max} · ${r.gold} gold · ${r.dice.length} dice · ${r.charms.length}/${MAX_CHARMS} relics`);
-  const b = bountyLine(r);
-  return b ? h("div", null, stats, h("p", { class: "rb-stat" }, b)) : stats;
+  return h("p", { class: "rb-stat" }, `HP ${r.hp}/${r.max} · ${r.gold} gold · ${r.dice.length} dice · ${r.charms.length}/${MAX_CHARMS} relics`);
 }
 
 // ---- The run's screens ----
@@ -173,12 +170,13 @@ function statLine(r: Run): HTMLElement {
 export function rewardPanel(sh: Shell, r: Run, onTake: (i: number) => void, onSkip: () => void, onBag: () => void): void {
   const title = r.won === "boss" ? "Boss slain!" : r.won === "elite" ? "Elite slain!" : "Victory!";
   showPanel(sh, {
+    modal: { kind: "reward" },
     kicker: "Choose your loot",
     title,
     body: [statLine(r)],
     actions: [
       ...r.offers.map((o, i) => ({ ...offerAction(r, o, () => onTake(i)), primary: false })),
-      { label: "Skip", sub: "+8 gold instead", onClick: onSkip },
+      { label: "Skip", glyph: "flag", sub: "+8 gold instead", onClick: onSkip },
       { label: "Inventory", onClick: onBag },
     ],
   });
@@ -186,21 +184,22 @@ export function rewardPanel(sh: Shell, r: Run, onTake: (i: number) => void, onSk
 
 export function shopPanel(sh: Shell, r: Run, onBuy: (i: number) => void, onLeave: () => void, onBag: () => void): void {
   showPanel(sh, {
+    modal: {
+      kind: "shop", scroll: true,
+      footer: [{ label: "Inventory", glyph: "bag", onClick: onBag }, { label: "Leave", primary: true, glyph: "play", onClick: onLeave }],
+    },
     kicker: `${actName(r)} · Shop`,
     title: `${r.gold} gold`,
     body: [statLine(r)],
-    actions: [
-      ...r.offers.map((o, i) => offerAction(r, o, () => onBuy(i))),
-      { label: "Inventory", onClick: onBag },
-      { label: "Leave", primary: true, onClick: onLeave },
-    ],
+    actions: r.offers.map((o, i) => offerAction(r, o, () => onBuy(i))),
   });
 }
 
 export function restPanel(sh: Shell, r: Run, onHeal: () => void, onForge: () => void, onStudy: () => void): void {
   const heal = Math.round(r.max * restHeal(r));
   showPanel(sh, {
-    kicker: `${actName(r)} · Rest Site`,
+    modal: { kind: "rest" },
+    kicker: actName(r),
     title: "Rest Site",
     body: [statLine(r)],
     actions: [
@@ -226,9 +225,10 @@ export function shrinePanel(sh: Shell, r: Run, onChoose: (yes: boolean) => void)
   const [yl, ys, ok] = yes[s.id] ?? ["Accept", "", true];
   const [nl, ns] = no[s.id] ?? ["Walk on", "Nothing happens"];
   showPanel(sh, {
+    modal: { kind: "event" },
     kicker: `${actName(r)} · Event`,
     title: s.name,
-    body: [h("p", null, s.text), statLine(r)],
+    body: [h("p", { class: "gx-blurb" }, s.text), statLine(r)],
     actions: [
       { label: yl, sub: ys, primary: true, disabled: !ok, onClick: () => onChoose(true) },
       { label: nl, sub: ns, onClick: () => onChoose(false) },
@@ -238,9 +238,10 @@ export function shrinePanel(sh: Shell, r: Run, onChoose: (yes: boolean) => void)
 
 export function wonPanel(sh: Shell, r: Run, onEndless: () => void, onEnd: () => void): void {
   showPanel(sh, {
+    modal: { kind: "victory" },
     kicker: `Ascension ${r.peril} · Score ${r.score}`,
     title: "The Hollow King falls!",
-    body: [h("p", null, "Run cleared and scored. Keep your build and push into the Endless: every loop enemies scale up, and bosses can roll a different passive.")],
+    body: [h("p", { class: "gx-blurb" }, "Run cleared and scored. Keep your build and push into the Endless: every loop enemies scale up, and bosses can roll a different passive.")],
     actions: [
       { label: "Go Endless", sub: "Enemies gain HP and DMG each loop", primary: true, onClick: onEndless },
       { label: "End the run", sub: "Bank the win", onClick: onEnd },
@@ -270,11 +271,12 @@ export function facePicker(sh: Shell, r: Run, title: string, sub: string, value:
       }),
     ),
   );
-  showPanel(sh, { kicker: sub, title, body: [h("div", { class: "rb-dice" }, ...rows)], actions: [{ label: "Back", onClick: onBack }] });
+  showPanel(sh, { modal: { kind: "face", scroll: true }, kicker: sub, title, body: [h("div", { class: "rb-dice" }, ...rows)], actions: [{ label: "Back", onClick: onBack }] });
 }
 
 function valuePicker(sh: Shell, now: number, onPick: (n: number) => void, onBack: () => void): void {
   showPanel(sh, {
+    modal: { kind: "value", scroll: true },
     kicker: `This face shows ${now}`,
     title: "Set it to",
     grid: true,
@@ -287,6 +289,7 @@ function valuePicker(sh: Shell, now: number, onPick: (n: number) => void, onBack
 
 export function handPicker(sh: Shell, r: Run, title: string, levels: number, onPick: (id: HandId) => void, onBack: () => void): void {
   showPanel(sh, {
+    modal: { kind: "hand", scroll: true },
     kicker: `+${levels} hand ${levels === 1 ? "level" : "levels"}`,
     title,
     actions: [
@@ -417,7 +420,7 @@ export function bagPanel(sh: Shell, r: Run, onBack: () => void, hooks?: BagHooks
       show(kind, i);
       // On a short screen the card may have scrolled away: bring it back so the details show.
       const top = inspect.getBoundingClientRect().top;
-      if (top < sh.panel.getBoundingClientRect().top) inspect.scrollIntoView({ block: "nearest" });
+      if (top < inspect.parentElement!.getBoundingClientRect().top) inspect.scrollIntoView({ block: "nearest" });
       // A key press (detail 0) moves focus to the new actions, which sit before the grid in tab order.
       if (e.detail === 0) inspect.querySelector<HTMLButtonElement>(".rb-acts button:not(:disabled)")?.focus();
     });
@@ -425,7 +428,7 @@ export function bagPanel(sh: Shell, r: Run, onBack: () => void, hooks?: BagHooks
     b.addEventListener("focus", () => {
       const cover = inspect.getBoundingClientRect().bottom + 8;
       const top = b.getBoundingClientRect().top;
-      if (top < cover) sh.panel.scrollTop -= cover - top;
+      if (top < cover) inspect.parentElement!.scrollTop -= cover - top;
     });
     tiles.push(b);
     return b;
@@ -437,6 +440,7 @@ export function bagPanel(sh: Shell, r: Run, onBack: () => void, hooks?: BagHooks
   else if (r.charms.length) show("charm", 0);
   else inspect.replaceChildren(h("p", { class: "rb-stat" }, "Tap an item to inspect it."));
   showPanel(sh, {
+    modal: { kind: "inventory", scroll: true, closeKeys: ["KeyB"] },
     kicker: `${r.crit > 0 ? `Crit ${Math.round(r.crit * 100)}% · ` : ""}${baseRerolls(r)} rerolls${tomes.length ? ` · ${tomes.length} hands trained` : ""}`,
     title: "Inventory",
     body: [
@@ -462,6 +466,7 @@ export function foePanel(sh: Shell, r: Run, onBack: () => void): void {
   const rule = f.rule ? BOSS_RULES.find((x) => x.id === f.rule) : null;
   const trait = affixById(f.affix);
   showPanel(sh, {
+    modal: { kind: "foe", scroll: true, closeKeys: ["KeyI"] },
     kicker: `${f.hp}/${f.max} HP${f.armor ? ` · Armor ${f.armor} (cut from each hit)` : ""}`,
     title: f.name,
     body: [
@@ -480,11 +485,12 @@ function moveSize(r: Run, m: Intent): number {
   return resolveMove(r, m).n;
 }
 
-export function howPanel(sh: Shell, onBack: () => void): void {
+export function howPanel(sh: Shell, onBack: () => void, paused = false): void {
   const rows: [string, string][] = HANDS.slice()
     .reverse()
     .map((x) => [x.name, `Base ${x.base} × Multiplier ${x.mult} · ${x.text}`]);
   showPanel(sh, {
+    modal: paused ? { kind: "help", scroll: true } : undefined,
     kicker: "How to play",
     title: "Roll, lock, attack",
     body: [

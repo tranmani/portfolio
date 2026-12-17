@@ -5,7 +5,7 @@
  */
 import { load, save } from "./store";
 import { chime } from "./audio";
-import { h, showPanel, toast, type Shell } from "./ui";
+import { h, showPanel, toast, type PanelOpts, type Shell } from "./ui";
 import { track } from "./telemetry";
 import { muted } from "./demo";
 
@@ -110,7 +110,7 @@ export class Journal<C> {
   }
 
   /** The feats and records panel. */
-  panel(sh: Shell, back: () => void, extra: Node[] = []): void {
+  panel(sh: Shell, back: () => void, extra: Node[] = [], modal?: PanelOpts["modal"]): void {
     const rec = this.records.filter((r) => this.stat(r.key) > 0);
     const facts = rec.length
       ? h("dl", { class: "gx-facts" }, ...rec.flatMap((r) => [h("dt", null, r.label), h("dd", null, (r.show ?? String)(this.stat(r.key)))]))
@@ -121,6 +121,7 @@ export class Journal<C> {
       return h("li", { class: done ? "ln-done" : "" }, h("b", null, `${done ? "✓ " : ""}${f.name}`), ` ${f.text}${opens}`);
     });
     showPanel(sh, {
+      modal,
       kicker: `${this.earned}/${this.feats.length} unlocked`,
       title: "Achievements",
       body: [...(facts ? [facts] : []), ...extra, h("ul", { class: "ln-list" }, ...items)],

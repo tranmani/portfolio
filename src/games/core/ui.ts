@@ -7,6 +7,9 @@ import { todayKey, weekKey } from "./rng";
 import { startTelemetry, track } from "./telemetry";
 import { bindHelp } from "./help";
 import { actGroups } from "./acts";
+import { cancelPointer } from "./input";
+import type { Loop } from "./loop";
+import { dialogContent, type Modal } from "./dialog";
 import { fitUnderHeader } from "./stage-fit";
 import type { Glyph } from "./glyphs";
 import { muted } from "./demo";
@@ -32,6 +35,8 @@ export interface Shell {
   panel: HTMLElement;
   pause: HTMLButtonElement;
   toastEl: HTMLElement;
+  /** Games with a shared simulation and animation clock hold it during decisions. */
+  loop?: Loop;
   /** Set by a game whose clock keeps going under some of its panels, such as Merge Isle's shop in a rush. */
   clockRuns?: () => boolean;
 }
@@ -423,14 +428,16 @@ export interface PanelOpts {
   /** Painted banner across the top of the panel. */
   hero?: string;
   /** Brief interruption above a still playfield. Without cancel or Back a choice is required. */
-  modal?: { kind: string; cancel?: () => void; pauseKey?: boolean };
+  modal?: Modal;
 }
 
 // Keep one native dialog through a sequence of choices. The browser makes the page,
 // toolbar and canvas inert. Ordinary menus still share the page with those controls.
 function panelHost(sh: Shell, modal?: PanelOpts["modal"]): HTMLDialogElement | undefined {
+  sh.loop?.hold(!!modal && !sh.clockRuns?.());
   if (modal) {
     if (sh.panel instanceof HTMLDialogElement) return sh.panel;
+    cancelPointer(sh.canvas);
     const dialog = h("dialog", { class: "gx-panel", "aria-modal": "true" });
     sh.panel.replaceWith(dialog);
     sh.panel = dialog;
@@ -454,13 +461,19 @@ function wrapDialogTab(dialog: HTMLDialogElement, e: KeyboardEvent): void {
   const last = controls.at(-1);
   if (!first || !last) return;
   const edge = e.shiftKey ? first : last;
-  if (e.target !== edge && e.target !== dialog) return;
+  if (e.target !== edge && e.target !== dialog && !(e.target instanceof HTMLElement && e.target.tabIndex < 0)) return;
   e.preventDefault();
   (e.shiftKey ? last : first).focus();
 }
 
 /** The way out of a panel: its last Back action, drawn as a close button in the corner instead of at the end of a long list. */
 const isBack = (a: Action) => !a.disabled && (a.label === "Back" || a.label.startsWith("Back to "));
+
+/** P follows the keyboard layout. Leave text entry and browser shortcuts alone. */
+function pauseKey(e: KeyboardEvent): boolean {
+  return e.key.toLowerCase() === "p" && !e.ctrlKey && !e.metaKey && !e.altKey && !e.isComposing &&
+    !(e.target instanceof Element && e.target.closest("input, textarea, select, [contenteditable]"));
+}
 
 export function showPanel(sh: Shell, o: PanelOpts): void {
   const id = `gx-p-${Math.random().toString(36).slice(2, 7)}`;
@@ -473,15 +486,13 @@ export function showPanel(sh: Shell, o: PanelOpts): void {
       back.onClick();
     });
   }
-  const kids: Child[] = [
-    x,
-    o.hero ? artImg(h("img", { class: "gx-hero", alt: "", width: "600", height: "400", decoding: "async" }), o.hero) : null,
-    o.kicker ? h("p", { class: "gx-kicker" }, o.kicker) : null,
-    h("h2", { id, class: "gx-h" }, o.title),
-    ...(o.body ?? []),
-    ...actGroups(o.actions.filter((a) => a !== back), !!o.grid),
-  ];
+  const heading = h("h2", { id, class: "gx-h" }, o.title);
+  const kicker = o.kicker ? h("p", { class: "gx-kicker" }, o.kicker) : null;
+  const body = [...(o.body ?? []), ...actGroups(o.actions.filter((a) => a !== back), !!o.grid)];
   const dialog = panelHost(sh, o.modal);
+  const kids: Child[] = o.modal?.scroll
+    ? dialogContent(sh, o.modal, heading, kicker, x, body)
+    : [x, o.hero ? artImg(h("img", { class: "gx-hero", alt: "", width: "600", height: "400", decoding: "async" }), o.hero) : null, kicker, heading, ...body];
   sh.panel.classList.remove("gx-loading", "gx-lobby");
   sh.overlay.classList.remove("gx-lobby-on");
   sh.panel.replaceChildren(...kids.filter((k): k is Node | string => !!k));
@@ -510,19 +521,22 @@ export function showPanel(sh: Shell, o: PanelOpts): void {
     // Escape goes back, and stops here so the game's own Escape (Pause) does not also fire.
     // An input method's Escape only closes its candidate list.
     else if (!e.isComposing && ((e.key === "Escape" && (dialog || x)) ||
-      (o.modal?.pauseKey && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === "p"))) {
+      (o.modal?.closeKeys?.includes(e.code) && !e.ctrlKey && !e.metaKey && !e.altKey))) {
       e.preventDefault();
       e.stopPropagation();
       if (!e.repeat) cancel?.();
+    } else if (dialog && !e.repeat && pauseKey(e)) {
+      if (o.modal?.kind === "pause") cancel?.();
+      else if (sh.clockRuns?.()) sh.pause.click();
     }
   };
   if (quiet) return;
   const first = sh.panel.querySelector<HTMLButtonElement>(".gx-primary:not(:disabled, [data-nofocus]), .gx-act:not(:disabled, [data-nofocus])");
-  const box = sh.panel.getBoundingClientRect();
+  const box = (first?.closest(".gx-modal-scroll") ?? sh.panel).getBoundingClientRect();
   const r = first?.getBoundingClientRect();
-  if (first && r && r.bottom <= box.bottom) first.focus({ preventScroll: true });
+  if (first && r && r.top >= box.top && r.bottom <= box.bottom) first.focus({ preventScroll: true });
   // Close is the only button (an inventory, a bestiary): start on it, since it sits before the heading.
-  else if (!first && x) x.focus({ preventScroll: true });
+  else if (x && (!first || dialog)) x.focus({ preventScroll: true });
   else {
     // A long panel: start at the heading so focus never sits on a button out of sight.
     const head = sh.panel.querySelector<HTMLElement>(".gx-h")!;
@@ -547,22 +561,26 @@ export function panelOpen(sh: Shell): boolean {
 let toastTimer = 0;
 export function toast(sh: Shell, text: string, ms = 1600): void {
   if (muted()) return;
-  sh.toastEl.textContent = text;
-  sh.toastEl.classList.add("on");
+  // A purchase may dismiss its dialog in the same frame. Keep the stage's copy
+  // ready for the time left on the message. Native modality hides it until then.
+  const note = sh.panel.querySelector<HTMLElement>(".gx-modal-note");
+  const targets = note ? [sh.toastEl, note] : [sh.toastEl];
+  for (const node of targets) {
+    node.textContent = text;
+    node.classList.add("on");
+  }
   clearTimeout(toastTimer);
-  toastTimer = window.setTimeout(() => sh.toastEl.classList.remove("on"), ms);
+  toastTimer = window.setTimeout(() => targets.forEach((node) => node.classList.remove("on")), ms);
 }
 
 /** Shows the pause button while a run is live; Escape and P pause from the keyboard. */
-export function bindPause(sh: Shell, onPause: () => void): (live: boolean) => void {
+export function bindPause(sh: Shell, onPause: () => void, loop?: Loop): (live: boolean) => void {
+  sh.loop = loop;
   sh.pause.addEventListener("click", onPause);
   window.addEventListener("keydown", (e) => {
-    const t = e.target as HTMLElement | null;
-    // P is a letter in a text field, such as a nickname on a panel shown during play.
-    const typing = !!t && (t.isContentEditable || t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.tagName === "SELECT");
     // A held key repeats: the press that closed a panel must not open Pause on its echo.
-    if (e.repeat) return;
-    if ((e.key === "Escape" || ((e.key === "p" || e.key === "P") && !typing)) && !sh.pause.hidden) {
+    if (e.repeat || e.isComposing) return;
+    if ((e.key === "Escape" || pauseKey(e)) && !sh.pause.hidden) {
       e.preventDefault();
       onPause();
     }

@@ -11,6 +11,7 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname, join } from "node:path";
 import { createRequire } from "node:module";
+import { gameDialogs } from "./game-dialogs.mjs";
 import { lanternDialogs } from "./lantern-dialogs.mjs";
 
 const require = createRequire(import.meta.url);
@@ -75,6 +76,7 @@ for (const scheme of ["light", "dark"]) {
 }
 
 await lanternDialogs(browser, "http://localhost:4322", audit);
+await gameDialogs(browser, "http://localhost:4322", audit);
 await browser.close();
 server.close();
 

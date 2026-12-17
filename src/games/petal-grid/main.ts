@@ -7,6 +7,7 @@ import { Rand, dailySeed, dailyStillOpen, dayOf, hashString, randomSeed, todayKe
 import { load, save, remove, buzz } from "../core/store";
 import { tone, chime, noise } from "../core/audio";
 import { best } from "../core/scores";
+import { showPause, showRescue } from "../core/pause";
 import { forControl, pointer } from "../core/input";
 import { demo, fitDemo, setDemo } from "../core/demo";
 import { PetalBot, sampleGarden } from "./demo-bot";
@@ -71,6 +72,7 @@ let milestone = 0;
 let charges: Charges = { rotate: 0, refresh: 0, undo: 0 };
 let history: Snap[] = [];
 let live = false;
+let lossDelay = 0;
 let seconds = 0;
 let sel: number | null = null;
 let cursor: [number, number] = [0, 0];
@@ -203,6 +205,7 @@ function fresh(m: Mode, n = 0, show = false): void {
 function start(): void {
   live = true;
   runId++;
+  lossDelay = 0;
   sel = null;
   drag = null;
   ghost = null;
@@ -329,7 +332,7 @@ function showMenu(): void {
     saved: (m) => {
       const s = savedRun(m.id);
       if (!s) return null;
-      if (m.id === "trail") return `Level ${s.level ?? 1} · ${goldLeft(s.grid)} gold tiles left`;
+      if (m.id === "trail") return `Level ${s.level ?? 1} · ${goldLeft(s.grid)} gold left`;
       return `${shortNum(s.score)} points · ${s.lines} lines`;
     },
     extra: [{ label: "Achievements", sub: `${journal.earned}/${FEATS.length} unlocked`, onClick: () => journal.panel(sh, showMenu) }],
@@ -411,17 +414,20 @@ function trailEnd(won: boolean, delay = 0): void {
   else show(false);
 }
 
+const moves = () => `${placed} ${placed === 1 ? "move" : "moves"}`;
+
 function trailPanel(won: boolean, n: number, stars: number): void {
   const acts: Action[] = [];
   if (won && n < GARDENS) acts.push({ label: `Level ${n + 1}`, primary: true, onClick: () => fresh(mode, n + 1) });
   acts.push({ label: won ? "Replay" : "Retry", primary: !won, sub: won && stars < 3 ? `${par} blocks or fewer for three stars` : undefined, onClick: () => fresh(mode, n) });
   acts.push({ label: "Level select", onClick: () => trailMap() });
   showPanel(sh, {
+    modal: { kind: "level" },
     kicker: `Level ${n}`,
     title: won ? "Level Complete!" : "Level Failed",
     body: [
       h("p", { class: "gx-big" }, won ? "★".repeat(stars) + "☆".repeat(3 - stars) : `${goldLeft(grid)} left`),
-      h("p", { class: "gx-blurb" }, won ? `${placed} blocks, par ${par}.` : "No moves left. Retry and plan a different route."),
+      h("p", { class: "gx-blurb" }, won ? `${moves()}, par ${par}.` : "No moves left. Retry and plan a different route."),
     ],
     actions: acts,
   });
@@ -444,16 +450,13 @@ function check(burst: number): void {
 
 const setLive = bindPause(sh, () => {
   if (!live || panelOpen(sh)) return;
-  showPanel(sh, {
-    kicker: mode.label,
-    title: "Paused",
-    actions: [
-      { label: "Resume", primary: true, onClick: () => { hidePanel(sh); loop.wake(); } },
-      { label: level ? "Restart level" : "New Game", onClick: () => fresh(mode, level) },
-      { label: "Menu", onClick: () => { persist(); showMenu(); } },
-    ],
+  showPause(sh, {
+    kicker: level ? `Level ${level} · ${goldLeft(grid)} gold left` : `${mode.label} · ${shortNum(score)} points`,
+    resume: () => hidePanel(sh),
+    restart: { label: level ? "Restart level" : "New game", onClick: () => fresh(mode, level) },
+    menu: () => { persist(); showMenu(); },
   });
-});
+}, loop);
 onLeave(() => {
   if (live && !panelOpen(sh)) sh.pause.click();
 });
@@ -548,20 +551,14 @@ function checkStuck(): void {
     return;
   }
   if (charges.refresh > 0 || (charges.undo > 0 && history.length)) offerRescue();
-  else {
-    const id = runId;
-    setTimeout(() => {
-      if (live && id === runId) finish();
-    }, 500);
-  }
+  else lossDelay = 0.5;
 }
 
 function offerRescue(): void {
   const acts: Action[] = [];
-  if (charges.refresh > 0) acts.push({ label: `Refresh blocks (${charges.refresh} left)`, primary: true, onClick: () => { hidePanel(sh); useCharge("refresh"); } });
-  if (charges.undo > 0 && history.length) acts.push({ label: `Undo last move (${charges.undo >= FREE ? "free" : `${charges.undo} left`})`, onClick: () => { hidePanel(sh); useCharge("undo"); } });
-  acts.push({ label: "End game", onClick: finish });
-  showPanel(sh, { kicker: mode.label, title: "No moves left!", actions: acts });
+  if (charges.refresh > 0) acts.push({ label: "Refresh", glyph: "refresh", sub: `New blocks · ${charges.refresh} left`, onClick: () => { hidePanel(sh); useCharge("refresh"); } });
+  if (charges.undo > 0 && history.length) acts.push({ label: "Undo", glyph: "undo", sub: charges.undo >= FREE ? "Free" : `${charges.undo} left`, onClick: () => { hidePanel(sh); useCharge("undo"); } });
+  showRescue(sh, level ? `Level ${level}` : mode.label, "No moves left!", acts, finish);
 }
 
 function useCharge(k: keyof Charges): void {
@@ -789,6 +786,7 @@ setInterval(() => {
 // ---- Frame ----
 function update(dt: number): void {
   if (demo() && live) robot.step(dt);
+  if (live && lossDelay > 0 && (lossDelay -= dt) <= 0) finish();
   for (let i = 0; i < pop.length; i++) if (pop[i]! > 0) pop[i] = Math.max(0, pop[i]! - dt * 5);
   for (const d of dying) d.t += dt * 3.2;
   dying = dying.filter((d) => d.t < 1);
@@ -915,7 +913,7 @@ function render(): boolean {
   }
   c.globalAlpha = 1;
   c.restore();
-  return busy() || demo();
+  return busy() || demo() || (live && lossDelay > 0);
 }
 
 function drawControls(c: CanvasRenderingContext2D): void {
@@ -925,7 +923,7 @@ function drawControls(c: CanvasRenderingContext2D): void {
   const pill = { bg: "rgba(255,250,242,0.92)", ink: "#3a2f2a", discInk: "#ffffff", disc: "#c0566a" };
   const lw = statPill(c, 10, 8, ph, { ...pill, glyph: level ? "flag" : "star", label: level ? `LEVEL ${level}` : "SCORE", value: level ? `\u273f ${goldLeft(grid)}` : shortNum(shown) });
   const bestPill = { glyph: "trophy" as const, label: "BEST", value: shortNum(Math.max(best(GAME, mode.id), score)) };
-  const rw = statPill(c, L.w - 10, 8, ph, { ...pill, ...(level ? { glyph: "hourglass" as const, label: `PAR ${par}`, value: `${placed} moves` } : bestPill), disc: "#8a6bb8" }, "right");
+  const rw = statPill(c, L.w - 10, 8, ph, { ...pill, ...(level ? { glyph: "hourglass" as const, label: `PAR ${par}`, value: moves() } : bestPill), disc: "#8a6bb8" }, "right");
   if (streak > 0) comboHud(c, { streak, miss, left: 10 + lw + 6, right: L.w - 10 - rw - 6, w: L.w, hud: L.hud, ph, big });
 
   // Charges: icon buttons with the number left in a badge.

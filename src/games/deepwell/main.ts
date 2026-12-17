@@ -5,8 +5,9 @@ import { Rand, dailySeed, dailyStillOpen, dayOf, randomSeed, todayKey } from "..
 import { load, save, remove, buzz } from "../core/store";
 import { tone, chime, noise } from "../core/audio";
 import { best } from "../core/scores";
+import { showPause } from "../core/pause";
 import { forControl, pointer } from "../core/input";
-import { shell, boot, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, recordRun, renderPageBoards, toast, focusStage, runStart, type EndOpts, type Mode } from "../core/ui";
+import { shell, boot, menu, setImmersive, hidePanel, panelOpen, bindPause, endRun, recordRun, renderPageBoards, toast, focusStage, runStart, type EndOpts, type Mode } from "../core/ui";
 import type { Result } from "../core/scores";
 import { FEATS, HEROES, MAX_PRESSURE, MONS, OMENS } from "./content";
 import { DIRS, GH, GW, bfs, hidden, idx, monAt, type Ev, type Phase, type Run } from "./state";
@@ -185,6 +186,12 @@ function resume(s: Saved): void {
   live = true;
   hold = false;
   shownDepth = 0;
+  if (run.phase !== "play") {
+    // A pending choice still shows its own floor when restored from the lobby.
+    resetFx(run);
+    void loadArt(run.hero).then(kick);
+    setImmersive(true);
+  }
   relayout();
   sync();
   focusStage(sh);
@@ -386,17 +393,14 @@ const setLive = bindPause(sh, () => {
   // No pausing mid-transition: the stairs or the fall finish first.
   if (!live || hold || panelOpen(sh) || !run) return;
   const r = run;
-  showPanel(sh, {
-    kicker: mode.label,
-    title: "Paused",
-    actions: [
-      { label: "Resume", primary: true, onClick: () => { hidePanel(sh); kick(); } },
-      { label: "Inventory", onClick: () => buildPanel(sh, r, () => { hidePanel(sh); kick(); }) },
-      { label: "New Game", sub: "Overwrites the saved run", onClick: () => { persist(); live = false; play(mode); } },
-      { label: "Menu", onClick: () => { persist(); showMenu(); } },
-    ],
+  showPause(sh, {
+    kicker: `${mode.label} · Floor ${r.depth}`,
+    resume: () => { hidePanel(sh); kick(); },
+    links: [{ label: "Inventory", sub: `${r.p.items.length}/${r.p.slots} items`, open: (back) => buildPanel(sh, r, back) }],
+    restart: { label: "New game", onClick: () => { persist(); live = false; setLive(false); play(mode); } },
+    menu: () => { persist(); showMenu(); },
   });
-});
+}, loop);
 onLeave(() => {
   if (live && !panelOpen(sh)) sh.pause.click();
 });
@@ -734,16 +738,7 @@ const MOVES: Record<string, [number, number]> = {
 
 window.addEventListener("keydown", (e) => {
   if (!run || !live || e.metaKey || e.ctrlKey || e.altKey) return;
-  if (panelOpen(sh)) {
-    // The inventory closes with the key that opened it, or Escape, even while its close button has focus.
-    const back = sh.panel.querySelector(".dw-inv") ? sh.panel.querySelector<HTMLButtonElement>(".gx-x, .gx-acts button") : null;
-    if (back && !e.repeat && (e.code === "KeyI" || e.code === "KeyB" || e.code === "Escape")) {
-      e.preventDefault();
-      back.click();
-    }
-    return;
-  }
-  if (forControl(e)) return;
+  if (panelOpen(sh) || forControl(e)) return;
   const mv = MOVES[e.code];
   if (mv || e.code === "Space") e.preventDefault();
   if (e.repeat && !mv) return;

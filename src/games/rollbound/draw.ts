@@ -898,7 +898,8 @@ export function draw(c: CanvasRenderingContext2D, r: Run | null): void {
     heroBlock(c, r);
     foeBlock(c, r);
   }
-  if (r.phase === "doors" && !onStage) drawMap(c, r);
+  // Between rooms a decision sits over the route, including a reward restored from a save.
+  if (!onStage && (r.phase === "doors" || (!demo() && r.phase !== "dead"))) drawMap(c, r);
   drawWorldVfx(c, L.w, L.h);
   if (!demo()) hud(c, r);
   // The tray stays up (frozen) through a finishing swing so the orbs fly from real dice.

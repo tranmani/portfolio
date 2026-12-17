@@ -54,6 +54,7 @@ export class Hud {
   readonly bottom: HTMLElement;
   private where = h("span", { class: "mi-where" });
   private clock = h("span", { class: "mi-clock" });
+  readonly panelClock = h("span", { class: "mi-clock", role: "timer", "aria-label": "Time left in Island Rush" });
   private coins = h("span", { class: "mi-coins" });
   private rate = h("span", { class: "mi-rate" });
   private pearlsN = h("span", null);
@@ -193,8 +194,11 @@ export class Hud {
     this.clock.hidden = rushLeft === null;
     if (rushLeft !== null) {
       const s = Math.max(0, Math.ceil(rushLeft));
-      set(this.clock, `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`);
-      this.clock.classList.toggle("mi-late", s <= 30);
+      const time = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+      for (const clock of [this.clock, this.panelClock]) {
+        set(clock, time);
+        clock.classList.toggle("mi-late", s <= 30);
+      }
     }
     this.pearls.hidden = g.mode !== "run";
     set(this.pearlsN, shortCoins(g.pearls));

@@ -624,7 +624,7 @@ export function drawMap(c: C, r: Run): void {
   drawHero(c, r.kit, hr, t, { atk: 0, hurt: 0, die: 0, blink: A.blink > 0 });
   c.restore();
   c.restore();
-  if (demo()) return;
+  if (demo() || r.phase !== "doors") return;
   edges(c, r, g, reach, t);
   card(c, r, g, reach);
 }

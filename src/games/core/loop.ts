@@ -10,6 +10,7 @@ export class Loop {
   private raf = 0;
   private last = 0;
   private acc = 0;
+  private held = false;
   running = false;
   readonly dt: number;
   /**
@@ -43,6 +44,16 @@ export class Loop {
     cancelAnimationFrame(this.raf);
   }
 
+  /** Freeze a decision in place, even when it opens halfway through a multi-step
+   * frame. A resize may still repaint the field. Time spent reading never accrues. */
+  hold(value: boolean): void {
+    if (this.held === value) return;
+    this.held = value;
+    this.acc = 0;
+    this.last = performance.now();
+    this.wake();
+  }
+
   private tick = (t: number): void => {
     if (!this.running) return;
     if (offscreen()) {
@@ -59,22 +70,22 @@ export class Loop {
     // play keeps real time down to 10 fps; slower than that, time slows rather than spiralling.
     const most = Math.ceil(0.1 / this.dt - 1e-9);
     // Paused by the player or the system. Redraw once, then wait for a resize or resume.
-    if (stilled()) {
+    if (this.held || stilled()) {
       this.acc = 0;
       frame(() => this.render(0));
       this.running = false;
       return;
     }
     const keep = frame(() => {
-      while (this.acc >= this.dt && steps < most) {
-        this.step(this.dt);
+      while (!this.held && this.acc >= this.dt && steps < most) {
         this.acc -= this.dt;
+        this.step(this.dt);
         steps++;
       }
       if (steps === most) this.acc = Math.min(this.acc, this.dt);
       return this.render(this.acc / this.dt);
     });
-    if (keep === false) {
+    if (this.held || keep === false) {
       this.running = false;
       return;
     }

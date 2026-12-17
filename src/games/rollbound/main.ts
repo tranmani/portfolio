@@ -5,8 +5,9 @@ import { Rand, dailySeed, dailyStillOpen, dayOf, randomSeed, todayKey } from "..
 import { load, save, remove, buzz } from "../core/store";
 import { tone, chime, noise } from "../core/audio";
 import { best, type Result } from "../core/scores";
+import { showPause } from "../core/pause";
 import { forControl, pointer } from "../core/input";
-import { shell, boot, menu, showPanel, hidePanel, panelOpen, bindPause, endRun, recordRun, renderPageBoards, toast, focusStage, runStart, type EndOpts, type Mode } from "../core/ui";
+import { shell, boot, menu, setImmersive, hidePanel, panelOpen, bindPause, endRun, recordRun, renderPageBoards, toast, focusStage, runStart, type EndOpts, type Mode } from "../core/ui";
 import { ACTS, CHARMS, KITS, POTIONS, ROOM_INFO, ROOMS_PER_ACT, handById, modInfo, type HandId } from "./content";
 import { dailyRules, bestScore, faceOf, intentOf, enter, ensureMap, isChained, nextNodes, goEndless, moveOn, newRun, reroll, rest, skip, strike, take, toggleHold, usePotion, actName, type Ev, type Pick, type Run } from "./logic";
 import { shrine } from "./events";
@@ -322,6 +323,7 @@ function resume(s: Saved): void {
   srNote = "";
   resetAnim();
   resetMap();
+  if (run.phase !== "fight" && run.phase !== "doors") setImmersive(true);
   relayout();
   sync();
   focusStage(sh);
@@ -429,7 +431,7 @@ function openBag(onBack: () => void, pick?: { kind: "potion" | "charm"; i: numbe
         if (r.phase === "fight" && r.fight) {
           if (!fightReady()) return toast(sh, "Wait for the roll", 1000);
           // Back to the fight, then the bottle flies from the belt like a belt tap.
-          onBack();
+          toFight();
           if (canAct()) drink(i);
           return;
         }
@@ -647,23 +649,18 @@ function bountyPara(r: Run): HTMLElement[] {
 const setLive = bindPause(sh, () => {
   if (!live || hold || panelOpen(sh) || !run) return;
   const r = run;
-  const resumeFight = () => {
-    hidePanel(sh);
-    kick();
-  };
-  showPanel(sh, {
+  showPause(sh, {
     kicker: `${mode.label} · ${actName(r)}`,
-    title: "Paused",
     body: bountyPara(r),
-    actions: [
-      { label: "Resume", primary: true, onClick: resumeFight },
-      { label: "Inventory", onClick: () => openBag(resumeFight) },
-      { label: "How to play", onClick: () => howPanel(sh, resumeFight) },
-      { label: "New Game", sub: "Overwrites the saved run", onClick: () => { persist(); live = false; play(mode); } },
-      { label: "Menu", onClick: () => { persist(); showMenu(); } },
+    resume: toFight,
+    links: [
+      { label: "Inventory", open: (close) => openBag(close) },
+      { label: "How to play", open: (close) => howPanel(sh, close, true) },
     ],
+    restart: { label: "New game", onClick: () => { persist(); live = false; setLive(false); play(mode); } },
+    menu: () => { persist(); showMenu(); },
   });
-});
+}, loop);
 onLeave(() => {
   if (live && !panelOpen(sh) && (run?.phase === "fight" || run?.phase === "doors")) sh.pause.click();
 });

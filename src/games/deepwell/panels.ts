@@ -132,10 +132,11 @@ export function perkPanel(sh: Shell, r: Run, onChoose: (id: string | null) => vo
   const offers = offeredPerks(r);
   const actions: Action[] = offers.map((x) => {
     const lv = (r.p.perks[x.id] ?? 0) + 1;
-    return { label: `${x.name}${x.max > 1 ? ` ${roman[lv] ?? lv}` : ""}`, sub: x.text, onClick: () => onChoose(x.id) };
+    return { label: `${x.name}${x.max > 1 ? ` ${roman[lv] ?? lv}` : ""}`, sub: x.text, ref: award(x.name, false), onClick: () => onChoose(x.id) };
   });
   if (!actions.length) actions.push({ label: "Continue", primary: true, onClick: () => onChoose(null) });
   showPanel(sh, {
+    modal: { kind: "perk" },
     kicker: `Floor ${r.depth} cleared`,
     title: offers.length ? "Choose a perk" : "All perks maxed",
     body: [h("p", { class: "gx-blurb" }, `HP ${Math.max(0, r.p.hp)}/${r.p.max} · ${r.p.coins} gold`)],
@@ -145,9 +146,10 @@ export function perkPanel(sh: Shell, r: Run, onChoose: (id: string | null) => vo
 
 export function relicPanel(sh: Shell, r: Run, onChoose: (id: string | null) => void): void {
   const offers = offeredRelics(r);
-  const actions: Action[] = offers.map((x) => ({ label: x.name, sub: x.text, onClick: () => onChoose(x.id) }));
+  const actions: Action[] = offers.map((x) => ({ label: x.name, sub: x.text, ref: award(x.name, true), onClick: () => onChoose(x.id) }));
   if (!actions.length) actions.push({ label: "Continue", primary: true, onClick: () => onChoose(null) });
   showPanel(sh, {
+    modal: { kind: "relic" },
     kicker: r.abyss && r.depth === 25 ? "Into the Abyss" : "Boss defeated",
     title: offers.length ? "Choose a relic" : "All relics owned",
     body: [h("p", { class: "gx-blurb" }, "Relics are passive items that last the whole run.")],
@@ -172,8 +174,9 @@ export function shopPanel(sh: Shell, r: Run, onBuy: (i: number) => void, onLeave
       onBuy(i);
     },
   }));
-  actions.push({ label: "Next floor", primary: true, onClick: () => { shopPick = -1; onLeave(); } });
+  const exit: Action = { label: "Next floor", glyph: "play", primary: true, onClick: () => { shopPick = -1; onLeave(); } };
   showPanel(sh, {
+    modal: { kind: "shop", scroll: true, footer: [exit] },
     kicker: `Shop · floor ${r.depth}`,
     title: `${r.p.coins} gold`,
     body: [h("p", { class: "gx-blurb" }, `HP ${Math.max(0, r.p.hp)}/${r.p.max} · Inventory ${r.p.items.length}/${r.p.slots}`)],
@@ -208,6 +211,7 @@ export function shrinePanel(sh: Shell, r: Run, onChoose: (id: string | null) => 
   });
   actions.push({ label: "Leave it", primary: true, sub: "The shrine stays; step on it again later.", onClick: () => onChoose(null) });
   showPanel(sh, {
+    modal: { kind: "shrine", cancel: () => onChoose(null) },
     kicker: `Shrine · floor ${r.depth}`,
     title: "Make an offering",
     body: [h("p", { class: "gx-blurb" }, `HP ${Math.max(0, r.p.hp)}/${r.p.max} · ${r.p.coins} gold. One bargain per shrine.`)],
@@ -218,6 +222,7 @@ let shopAt = 0;
 
 export function wonPanel(sh: Shell, r: Run, onAbyss: () => void, onEnd: () => void): void {
   showPanel(sh, {
+    modal: { kind: "victory" },
     kicker: "Victory",
     title: "Final boss defeated",
     body: [
@@ -264,6 +269,16 @@ function badge(name: string, relic: boolean): HTMLCanvasElement {
   });
 }
 
+/** Show the same seal here and beside its entry in Inventory. */
+function award(name: string, relic: boolean) {
+  return (button: HTMLButtonElement) => {
+    const seal = badge(name, relic);
+    seal.className = "gx-ico";
+    button.classList.add("gx-has-ico");
+    button.prepend(seal);
+  };
+}
+
 function cell(icon: HTMLCanvasElement | null, name: string, text: string, cls = "dw-cell"): HTMLElement {
   return h("li", { class: cls }, icon ?? h("span", { class: "dw-slot", "aria-hidden": "true" }), h("b", null, name), h("span", null, text));
 }
@@ -300,6 +315,7 @@ export function buildPanel(sh: Shell, r: Run, onBack: () => void): void {
   body.push(h("h3", { class: "dw-sub" }, `Perks ${perks.length}`));
   body.push(perks.length ? h("ul", { class: "dw-grid" }, ...perks.map(([x, n]) => cell(badge(x!.name, false), `${x!.name}${n > 1 ? ` ×${n}` : ""}`, x!.text))) : h("p", { class: "gx-blurb" }, "No perks yet. Each stairs you reach offers one."));
   showPanel(sh, {
+    modal: { kind: "inventory", scroll: true, closeKeys: ["KeyI", "KeyB"] },
     kicker: `Floor ${r.depth}`,
     title: "Inventory",
     body,

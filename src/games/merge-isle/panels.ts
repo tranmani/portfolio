@@ -3,6 +3,7 @@
  * coming in and updates in place), the Pearl perks, the building book, the
  * sail screen, earnings while away and How to play.
  */
+import { demo } from "../core/demo";
 import { unlock } from "../core/audio";
 import { h, showPanel, toast, type Action, type Shell } from "../core/ui";
 import { BUILDINGS, NAMED, PERKS, SHOP, buildingName, islandDef, perkDef, shopDef, shortCoins, type PerkId, type ShopId } from "./content";
@@ -50,6 +51,7 @@ export function setSub(b: HTMLButtonElement | undefined, label: string, sub: str
 /** The island shop. Buying keeps the panel open; prices update every second while it is. */
 export function shopPanel(sh: Shell, g: Game, onBuy: (id: ShopId) => void, back: () => void): void {
   const ids = SHOP.map((s) => s.id);
+  const balance = () => `${shortCoins(g.isle.coins)} ${Math.floor(g.isle.coins) === 1 ? "coin" : "coins"}`;
   const label = (id: ShopId) => `${shopDef(id).name} · Lv ${g.isle.shop[id]}`;
   const sub = (id: ShopId) => {
     const lv = g.isle.shop[id];
@@ -77,16 +79,18 @@ export function shopPanel(sh: Shell, g: Game, onBuy: (id: ShopId) => void, back:
   const actions: Action[] = ids.map((id) => ({ label: label(id), sub: sub(id), onClick: () => buy(id) }));
   actions.push({ label: "Back to the island", primary: true, onClick: back });
   showPanel(sh, {
-    kicker: `${shortCoins(g.isle.coins)} coins`,
+    modal: { kind: "shop", scroll: true },
+    kicker: balance(),
     title: "Island shop",
     body: [blurb("Upgrades last until you sail to the next island. Coins keep coming in while you shop.")],
     actions,
   });
   // Only the action row: a world-board Post button in the body is a .gx-act too.
   const btns = [...sh.panel.querySelectorAll<HTMLButtonElement>(".gx-acts > .gx-act")];
-  const kick = sh.panel.querySelector(".gx-kicker");
+  // Only update the balance. The Rush timer shares this line.
+  const kick = sh.panel.querySelector(".gx-kicker")?.firstChild;
   const refresh = () => {
-    if (kick) kick.textContent = `${shortCoins(g.isle.coins)} coins`;
+    if (kick && kick.textContent !== balance()) kick.textContent = balance();
     ids.forEach((id, k) => setSub(btns[k], label(id), sub(id), poor(id)));
   };
   refresh();
@@ -128,18 +132,13 @@ export function perksPanel(sh: Shell, g: Game, onBuy: (id: PerkId) => void, back
     note ? h("small", null, note) : null,
   );
   showPanel(sh, {
+    modal: { kind: "perks", scroll: true },
     title: "Pearl perks",
-    body: [purse, blurb("Perks are permanent. They make every island faster, so the far islands come within reach. Sail on to earn Pearls: the more coins you made on an island, the more it pays.")],
+    body: [purse, blurb("Perks last across islands. Earn more Pearls by collecting coins before you sail."), extra],
     actions: [...ids.map<Action>((id) => ({ label: label(id), sub: sub(id), onClick: () => buy(id) })), { label: "Back", primary: true, onClick: back }],
   });
   // Only the action row: a world-board Post button is a .gx-act too. It goes below the perks.
   const btns = [...sh.panel.querySelectorAll<HTMLButtonElement>(".gx-acts > .gx-act")];
-  // The world-board offer goes above the perks: Back is the close button at the top, so an offer
-  // below a long list could be closed without ever being seen.
-  if (extra) {
-    extra.style.minWidth = "0";
-    sh.panel.querySelector(".gx-acts")?.before(extra);
-  }
   // Keyboard focus scrolls a perk clear of the sticky balance, however tall it wraps.
   new ResizeObserver(() => {
     if (purse.isConnected) sh.panel.style.setProperty("--mi-purse-h", `${purse.offsetHeight}px`);
@@ -172,6 +171,7 @@ export function bookPanel(sh: Shell, found: number, thumb: (lv: number) => strin
   }
   const stars = mastery.reduce((n, m) => n + starsFor(m), 0);
   showPanel(sh, {
+    modal: demo() ? undefined : { kind: "book", scroll: true },
     kicker: `${Math.min(found, NAMED)} of ${BUILDINGS.length} found${found > NAMED ? ` · ${found - NAMED} Wonders` : ""}`,
     title: "Building book",
     body: [
@@ -198,6 +198,7 @@ function starRow(merges: number): HTMLElement {
 export function sailPanel(sh: Shell, g: Game, onSail: () => void, back: () => void): void {
   const next = islandDef(g.isle.idx + 1);
   showPanel(sh, {
+    modal: { kind: "sail", scroll: true, cancel: back },
     kicker: `${islandDef(g.isle.idx).name} · goal reached`,
     title: `Sail on for ${sailPearls(g)} Pearls?`,
     body: [
@@ -227,6 +228,7 @@ export function awayPanel(sh: Shell, coins: number, seconds: number, back: () =>
   const hrs = Math.floor(seconds / 3600);
   const mins = Math.floor((seconds % 3600) / 60);
   showPanel(sh, {
+    modal: { kind: "away" },
     kicker: "While you were away",
     title: `+${shortCoins(coins)} coins`,
     body: [blurb(`Your island kept working for ${hrs ? `${hrs} h ` : ""}${mins} min at ${share === 0.5 ? "half" : `${Math.round(share * 100)}%`} speed. The Long Nap perk lets it work longer.`)],
@@ -250,6 +252,7 @@ export function howPanel(sh: Shell, back: () => void): void {
     ["Rush", "Island Rush is the daily: five minutes, one island, no perks. Earn as many coins as you can."],
   ];
   showPanel(sh, {
+    modal: demo() ? undefined : { kind: "help", scroll: true },
     title: "How to play",
     body: [h("dl", { class: "gx-facts mi-how" }, ...rows.flatMap(([k, v]) => [h("dt", null, k), h("dd", null, v)]))],
     actions: [{ label: "Back", primary: true, onClick: back }],

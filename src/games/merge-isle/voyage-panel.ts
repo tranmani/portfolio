@@ -112,7 +112,7 @@ function harborPanel(host: BoatHost, g: Game, chosen: number, keepFocus = false)
     ) as HTMLButtonElement;
     if (!open) {
       b.disabled = true;
-      b.setAttribute("aria-label", `${s.name}: not reached yet, opens on island ${k + 1}`);
+      b.setAttribute("aria-description", `${s.name} opens on island ${k + 1}.`);
     }
     b.addEventListener("click", () => harborPanel(host, g, k, true));
     return b;
@@ -125,6 +125,7 @@ function harborPanel(host: BoatHost, g: Game, chosen: number, keepFocus = false)
     onClick: () => sendBoat(host, chosen, k),
   }));
   showPanel(host.sh, {
+    modal: { kind: "boat", scroll: true },
     kicker: "Boat",
     title: "Send the boat",
     body: [
@@ -145,6 +146,7 @@ function seaPanel(host: BoatHost, g: Game): void {
   const fill = h("span", { class: "mi-task-fill" });
   const left = blurb("", "mi-sea-left");
   showPanel(host.sh, {
+    modal: { kind: "boat", scroll: true },
     kicker: "Boat",
     title: "The boat is away",
     body: [
@@ -168,6 +170,7 @@ function homePanel(host: BoatHost, g: Game): void {
   forgetPanel();
   const v = g.voyage!;
   showPanel(host.sh, {
+    modal: { kind: "boat", scroll: true },
     kicker: "Boat",
     title: "The boat is back",
     body: [
@@ -209,6 +212,7 @@ function haulPanel(host: BoatHost, haul: Haul): void {
   const cards = haul.got.map((x) => curioCard(g, x.n, x.fresh ? "New!" : x.spare ? `+${haul.share} P` : `Lv ${x.lv}`, x.lv));
   const fresh = haul.got.filter((x) => x.fresh).length;
   showPanel(host.sh, {
+    modal: { kind: "boat", scroll: true },
     kicker: "Boat",
     title: fresh ? `${fresh} new treasure${fresh > 1 ? "s" : ""}!` : `It found ${treasures(haul.got.length)}`,
     body: [
@@ -238,6 +242,7 @@ export function cabinetPanel(host: BoatHost): void {
   );
   let boatBtn: HTMLButtonElement | undefined;
   showPanel(host.sh, {
+    modal: { kind: "treasures", scroll: true },
     kicker: "Treasures",
     title: "Your treasures",
     body: [

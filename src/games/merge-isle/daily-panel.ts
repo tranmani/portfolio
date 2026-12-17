@@ -97,6 +97,7 @@ export function dailyPanel(sh: Shell, g: Game, onCollect: () => void, back: () =
   const actions: Action[] = [{ label: "Back", onClick: back }];
 
   showPanel(sh, {
+    modal: { kind: "daily", scroll: true },
     kicker: "Daily",
     title: ready ? "Your daily gift is here" : "Daily tasks",
     body: [
