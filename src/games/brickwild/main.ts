@@ -1,6 +1,7 @@
 import { gameBySlug } from "../catalog";
 import { adaptive, fitCanvas, onArt, roundRect, shortNum, type View } from "../core/canvas";
 import { COLORS, spriteFor, ballSprite, setArtScale } from "./art";
+import { pillWidth, statPill } from "../core/hudkit";
 import { Loop, onLeave } from "../core/loop";
 import { Rand, dailySeed, dailyStillOpen, dayOf, hashString, randomSeed, todayKey } from "../core/rng";
 import { load, save, remove, buzz } from "../core/store";
@@ -836,20 +837,18 @@ function render(): boolean {
   c.setTransform(px, 0, 0, px, L.dpr * (L.ox + sx * L.s), L.dpr * (L.oy + sy * L.s));
   backdrop(c, W, FH, stage, px);
 
-  // HUD
-  c.fillStyle = "#fff4e6";
-  c.font = `700 22px Fraunces, Georgia, serif`;
-  c.textBaseline = "middle";
-  c.textAlign = "left";
-  c.fillText(shortNum(shownScore), 12, 22);
-  c.font = `700 12px Nunito, system-ui, sans-serif`;
-  c.textAlign = "center";
-  c.fillStyle = "rgba(255,244,230,0.8)";
-  c.fillText(`${heat ? `D${heat} · ` : ""}Stage ${stage}${isBoss(stage) ? " · Boss" : ""}${combo > 2 ? ` · combo ${combo}` : ""}`, W / 2, 22);
-  c.textAlign = "right";
-  c.fillStyle = "#ff8a8a";
-  c.font = `700 15px Nunito, system-ui, sans-serif`;
-  c.fillText(hearts > 5 ? `♥ x${hearts}` : "♥".repeat(Math.max(0, hearts)), W - 12, 22);
+  // HUD: score, stage and lives as pills.
+  const pill = { bg: "rgba(255,244,230,0.13)", ink: "#fff4e6", discInk: "#ffffff", label: "", size: 14 };
+  const sw = statPill(c, 8, 8, 28, { ...pill, glyph: "star", value: shortNum(shownScore), disc: "#d98a2b", size: 16 });
+  const hw = statPill(c, W - 8, 8, 28, { ...pill, glyph: "heart", value: String(Math.max(0, hearts)), disc: "#e0505c" }, "right");
+  // The stage pill goes in the gap between the other two, in smaller type when its label is long.
+  const gl = 8 + sw + 6;
+  const gap = W - 8 - hw - 6 - gl;
+  const st = `${heat ? `D${heat} \u00b7 ` : ""}Stage ${stage}${combo > 2 ? ` \u00b7 x${combo}` : ""}`;
+  const look = { ...pill, glyph: isBoss(stage) ? ("skull" as const) : ("flag" as const), value: st, disc: isBoss(stage) ? "#b8392f" : "#4f7fc4" };
+  while (look.size > 10 && pillWidth(c, 28, look) > gap) look.size--;
+  if (pillWidth(c, 28, look) > gap) look.value = `${stage}${combo > 2 ? ` \u00b7 x${combo}` : ""}`;
+  statPill(c, Math.min(Math.max(W / 2, gl + pillWidth(c, 28, look) / 2), gl + gap - pillWidth(c, 28, look) / 2), 8, 28, look, "center");
   c.fillStyle = "rgba(255,255,255,0.14)";
   c.fillRect(0, WALL_TOP - 2, W, 2);
 

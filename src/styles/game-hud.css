@@ -1,0 +1,162 @@
+/* Menus laid out like a phone game (src/games/core/acts.ts): one big Play button, game modes
+   as picture cards, and the extras as a row of icon tiles. Colours come from each game's skin. */
+.gx-glyph {
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.gx-glyph .gx-glyph-fill {
+  fill: currentColor;
+}
+
+/* A full-width button with a line icon: the icon on the left, the text beside it. */
+.gx[data-game] .gx-act.gx-glyphed:not(.gx-tile) {
+  display: grid;
+  grid-template-columns: auto auto;
+  justify-content: center;
+  align-items: center;
+  column-gap: 0.65rem;
+  text-align: left;
+}
+.gx-act.gx-glyphed:not(.gx-tile) > .gx-glyph {
+  grid-row: 1 / span 2;
+  width: 1.5rem;
+  height: 1.5rem;
+}
+.gx-act.gx-glyphed:not(.gx-tile) > span {
+  align-self: end;
+}
+.gx-act.gx-glyphed:not(.gx-tile) > small {
+  align-self: start;
+  grid-column: 2;
+}
+.gx-act.gx-glyphed:not(.gx-tile) > span:last-child {
+  grid-row: 1 / span 2;
+  align-self: center;
+}
+
+/* The main action: taller, bigger type, and a pressed-in lower edge like a game button.
+   Only in an action list: tabs also use gx-primary to show the selected one. */
+.gx[data-game] .gx-acts > .gx-act.gx-primary {
+  min-height: 3.7rem;
+  font-size: 1.25rem;
+  box-shadow: inset 0 -4px 0 rgb(0 0 0 / 0.2), var(--sk-pri-shadow, 0 0 0 transparent);
+}
+.gx[data-game] .gx-acts > .gx-act.gx-primary > .gx-glyph {
+  width: 1.9rem;
+  height: 1.9rem;
+}
+.gx[data-game] .gx-act.gx-primary > small {
+  font-size: 0.8rem;
+}
+
+/* Cards and tiles. */
+.gx-acts.gx-tiles {
+  margin-top: 0.55rem;
+  gap: 0.5rem;
+}
+.gx-acts.gx-cards {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8.5rem), 1fr));
+}
+.gx-acts.gx-icons {
+  grid-template-columns: repeat(auto-fit, minmax(4.9rem, 1fr));
+}
+/* Four extras on a phone: two rows of two, so "Achievements" is not split across lines. */
+@media (max-width: 34rem) {
+  .gx-acts.gx-icons[data-n="4"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.gx[data-game] .gx-act.gx-tile {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: center;
+  align-content: start;
+  gap: 0.25rem;
+  min-height: 0;
+  padding: 0.6rem 0.35rem 0.55rem;
+  text-align: center;
+  font-size: 0.92rem;
+  line-height: 1.15;
+  box-shadow: inset 0 -3px 0 rgb(0 0 0 / 0.1), var(--sk-btn-shadow, 0 0 0 transparent);
+}
+.gx-act.gx-tile > span {
+  max-width: 100%;
+  hyphens: auto;
+}
+.gx-act.gx-tile > small {
+  font-size: 0.72rem;
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+/* The icon sits in a round badge in the game's own accent colour. */
+.gx-act.gx-tile > .gx-glyph {
+  width: 2.5rem;
+  height: 2.5rem;
+  padding: 0.5rem;
+  border-radius: 50%;
+  background: var(--sk-accent, var(--sea));
+  color: var(--sk-accent-ink, #fff);
+  box-shadow: inset 0 -3px 0 rgb(0 0 0 / 0.22);
+}
+.gx-act.gx-card-tile {
+  padding-block: 0.75rem 0.7rem;
+}
+.gx-act.gx-card-tile > .gx-glyph {
+  width: 2.9rem;
+  height: 2.9rem;
+  padding: 0.6rem;
+}
+.gx-act.gx-card-tile > span {
+  font-size: 1.02rem;
+}
+.gx-act.gx-icon-tile > span {
+  font-size: 0.85rem;
+}
+.gx-act.gx-icon-tile > small {
+  font-size: 0.68rem;
+}
+.gx-act.gx-tile:disabled > .gx-glyph {
+  filter: grayscale(1);
+}
+
+/* Short landscape screens: mode cards lay their icon beside the text to save height. Icon
+   tiles keep the icon above the word, smaller, since four of them share one row. */
+@media (max-height: 30rem) {
+  .gx[data-game] .gx-act.gx-icon-tile {
+    padding: 0.35rem 0.3rem;
+    row-gap: 0.2rem;
+  }
+  .gx-act.gx-icon-tile > small {
+    font-size: 0.62rem;
+    line-height: 1.15;
+  }
+  .gx-act.gx-icon-tile > .gx-glyph {
+    width: 1.7rem;
+    height: 1.7rem;
+    padding: 0.32rem;
+  }
+  .gx[data-game] .gx-act.gx-card-tile {
+    grid-template-columns: auto minmax(0, 1fr);
+    justify-items: start;
+    align-items: center;
+    text-align: left;
+    column-gap: 0.5rem;
+    padding: 0.4rem 0.5rem;
+  }
+  .gx-act.gx-card-tile > .gx-glyph {
+    grid-row: 1 / span 2;
+    width: 2rem;
+    height: 2rem;
+    padding: 0.38rem;
+  }
+  .gx-act.gx-card-tile > small {
+    grid-column: 2;
+  }
+  .gx-act.gx-card-tile > span:last-child {
+    grid-row: 1 / span 2;
+  }
+}

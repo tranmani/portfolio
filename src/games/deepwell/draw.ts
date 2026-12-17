@@ -1,4 +1,6 @@
 import { roundRect, shortNum, type View } from "../core/canvas";
+import { drawGlyph, type Glyph } from "../core/glyphs";
+import { pillWidth, statPill } from "../core/hudkit";
 import { ACTS, HEROES, ITEMS, MONS, OMENS, PERKS, RELICS, type ItemId } from "./content";
 import { FOUNTAIN, GH, GW, SHRINE, WALL, abyssTier, actIndex, hidden, idx, monDmg, type Mon, type Pt, type Run } from "./state";
 import { abilityCd, abilityText, itemText, kegDmg } from "./logic";
@@ -352,9 +354,26 @@ function text(c: CanvasRenderingContext2D, s: string, x: number, y: number, size
 
 function hud(c: CanvasRenderingContext2D, r: Run, accent: string): void {
   const p = r.p;
-  const x0 = Math.max(10, L.ox);
-  const x1 = Math.min(L.w - 10, L.ox + L.T * GW);
-  const bw = Math.min(140, (x1 - x0) * 0.36);
+  let x0 = Math.max(10, L.ox);
+  let x1 = Math.min(L.w - 10, L.ox + L.T * GW);
+  // The score pill sits at the right. Measure it and the stats first, so on a narrow board the
+  // stats shrink, and then the health bar, before anything runs into the pill.
+  const scoreLook = { glyph: "star" as const, label: "", value: shortNum(r.score), bg: "rgba(255,244,230,0.1)", ink: "#fff4e6", disc: "#c98a2b", discInk: "#ffffff", size: 15 };
+  const stats: [Glyph, number, string][] = [["sword", p.atk, "#f3ead8"]];
+  if (p.ward > 0) stats.push(["shield", p.ward, "#9fd0ff"]);
+  stats.push(["pearl", p.coins, "#f2c35c"]);
+  const need = (size: number, gap: number) => {
+    c.font = `800 ${size}px ${FONT}`;
+    return stats.reduce((n, [, v]) => n + size + 3 + c.measureText(String(v)).width + gap, 0);
+  };
+  const pillW = pillWidth(c, 24, scoreLook);
+  // A board too narrow for even the compact bar spreads the HUD over the free canvas beside it.
+  if (x1 - x0 - pillW - 6 < need(12, 6) + 58 && !L.side) [x0, x1] = [10, L.w - 10];
+  const room = x1 - pillW - 6 - x0;
+  const big = need(14, 10) + 10;
+  const sz = big + Math.min(140, (x1 - x0) * 0.36) <= room ? 14 : 12;
+  const gap = sz === 14 ? 10 : 6;
+  const bw = Math.max(48, Math.min(140, (x1 - x0) * 0.36, room - need(sz, gap) - 10));
   c.fillStyle = "rgba(0,0,0,0.45)";
   roundRect(c, x0, 9, bw, 16, 8);
   c.fill();
@@ -363,10 +382,12 @@ function hud(c: CanvasRenderingContext2D, r: Run, accent: string): void {
   c.fill();
   text(c, `${Math.max(0, p.hp)} / ${p.max}`, x0 + bw / 2, 17.5, 12, "#fff", "center", 900);
   let x = x0 + bw + 10;
-  x += text(c, `⚔ ${p.atk}`, x, 17, 14, "#f3ead8") + 10;
-  if (p.ward > 0) x += text(c, `◈ ${p.ward}`, x, 17, 14, "#9fd0ff") + 10;
-  text(c, `● ${p.coins}`, x, 17, 14, "#f2c35c");
-  text(c, shortNum(r.score), x1, 17, 17, "#fff4e6", "right", 900);
+  // Attack, ward and coins: an icon then the number, like a phone game's top bar.
+  for (const [g, v, color] of stats) {
+    drawGlyph(c, g, x + sz / 2, 17, sz + 1, color);
+    x += sz + 3 + text(c, String(v), x + sz + 3, 17, sz, color) + gap;
+  }
+  statPill(c, x1, 5, 24, scoreLook, "right");
 
   const boss = r.mons.find((m) => MONS[m.kind].boss);
   const tier = abyssTier(r.depth);
@@ -480,7 +501,8 @@ function bar(c: CanvasRenderingContext2D, r: Run): void {
   c.fillStyle = "#2a2530";
   roundRect(c, slotX(0), y, b, b, 10);
   c.fill();
-  text(c, "Wait", slotX(0) + b / 2, y + b / 2, Math.round(b * 0.24), "#cfc4b8", "center", 800);
+  drawGlyph(c, "hourglass", slotX(0) + b / 2, y + b * 0.4, Math.round(b * 0.36), "#cfc4b8");
+  text(c, "Wait", slotX(0) + b / 2, y + b * 0.76, Math.round(b * 0.2), "#cfc4b8", "center", 800);
   // Ability.
   const h = HEROES.find((x) => x.id === r.hero)!;
   const ready = p.cd <= 0;

@@ -4,6 +4,7 @@ import { AFFIXES, BOONS, BOON_TIME, SHRINE_R, boonText, fresh } from "./omens";
 import { bossAlive, type Enemy, type World } from "./world";
 import { BOSS_EVERY } from "./content";
 import type { Screen } from "./draw";
+import { countersWidth } from "./hud-counters";
 
 /**
  * Drawing for the omens: shrines, ember rain warnings, the marks on elites and
@@ -126,7 +127,11 @@ export function drawOmens(c: CanvasRenderingContext2D, w: World): void {
 }
 
 /** The blessing and its time left, and an arrow to a shrine off the screen. */
+// The lower edge of the blessing pill drawn last frame (0 when none), so the boss banner keeps clear of it.
+let boonBottom = 0;
+
 export function omenHud(c: CanvasRenderingContext2D, w: World, S: Screen): void {
+  boonBottom = 0;
   if (!fresh(w)) return;
   const o = w.om;
   c.setTransform(S.dpr, 0, 0, S.dpr, 0, 0);
@@ -144,10 +149,12 @@ export function omenHud(c: CanvasRenderingContext2D, w: World, S: Screen): void 
     // Kept right of the slot rows: five slots run to x=127, and a constellation can add a sixth weapon.
     const slots = Math.max(5, Object.values(w.weapons).filter((l) => (l ?? 0) > 0).length);
     const right = Math.max(S.w / 2 - tw / 2, 16 + 24 * slots);
-    // On a narrow screen with no room right of the slots, the pill drops below them (they end at y=80).
-    const fits = right + tw <= S.w - 8;
+    // On a narrow screen with no room between the slots and the kill and gold counters, the
+    // pill drops below the slots (they end at y=80).
+    const fits = right + tw <= S.w - 14 - countersWidth(c, w);
     const x = fits ? right : Math.max(8, S.w / 2 - tw / 2);
     const y = fits ? 50 : 86;
+    boonBottom = y + 28;
     c.fillStyle = "rgba(10,8,26,0.75)";
     roundRect(c, x, y, tw, 28, 9);
     c.fill();
@@ -167,11 +174,15 @@ export function omenHud(c: CanvasRenderingContext2D, w: World, S: Screen): void 
 
 /**
  * Where the boss countdown and name card sit: about a quarter down, but never over
- * the blessing pill (y 50 to 78, or 86 to 114 below the slots on a narrow screen)
- * on a short landscape screen.
+ * the blessing pill (y 50 to 78, or 86 to 114 below the slots on a narrow screen):
+ * the countdown reaches 34 above this line.
  */
 export function bannerY(S: Screen): number {
-  return Math.max(Math.round(S.h * 0.27), 122);
+  const y = Math.max(Math.round(S.h * 0.27), 122);
+  // Below a dropped blessing only while the countdown (38 below the line) still ends above the
+  // keeper; a short screen keeps the usual place rather than cover the keeper.
+  const low = boonBottom + 40;
+  return low > y && low + 38 <= S.h / 2 - 24 ? low : y;
 }
 
 /**
@@ -196,7 +207,10 @@ export function pointTo(c: CanvasRenderingContext2D, w: World, S: Screen, x: num
   if (Math.abs(dx) < hw && Math.abs(dy) < hh) return;
   // Arrows along the top sit below the HUD: the charm slots and the blessing pill
   // both end near y 79, under the kill and score pills.
-  const hy = dy < 0 ? S.h / 2 - 92 : hh;
+  // A blessing pill that dropped below the slots (boonBottom) pushes them lower still.
+  // Only when there is still room above the keeper; else the usual line.
+  const top = boonBottom + 14 > 92 && boonBottom + 14 < S.h / 2 - 20 ? boonBottom + 14 : 92;
+  const hy = dy < 0 ? S.h / 2 - top : hh;
   const k = Math.min(hw / Math.abs(dx || 1e-6), hy / Math.abs(dy || 1e-6));
   let ax = S.w / 2 + dx * k;
   let ay = S.h / 2 + dy * k;

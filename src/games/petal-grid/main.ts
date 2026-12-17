@@ -1,5 +1,7 @@
 import { gameBySlug } from "../catalog";
 import { adaptive, fitCanvas, roundRect, shortNum, sprite, type View } from "../core/canvas";
+import { comboHud } from "./combo-hud";
+import { statPill, toolButton } from "../core/hudkit";
 import { Loop, onLeave } from "../core/loop";
 import { Rand, dailySeed, dailyStillOpen, dayOf, hashString, randomSeed, todayKey } from "../core/rng";
 import { load, save, remove, buzz } from "../core/store";
@@ -127,7 +129,7 @@ function layout(v: View): void {
   L.w = v.w;
   L.h = v.h;
   L.hud = Math.min(76, Math.max(58, v.h * 0.09));
-  L.toolH = 44;
+  L.toolH = v.h < 520 ? 44 : 54;
   const trayH = Math.min(150, Math.max(96, v.h * 0.17));
   const avail = v.h - L.hud - L.toolH - trayH - 28;
   const tall = Math.floor(Math.min((v.w - 20) / N, avail / N, 64));
@@ -750,8 +752,8 @@ pointer(sh.canvas, {
       loop.wake();
       return;
     }
-    if (y >= L.toolY && y <= L.toolY + L.toolH) {
-      const t = L.tools.find((b) => x >= b.x && x <= b.x + b.w);
+    if (y >= L.toolY - 6 && y <= L.toolY + L.toolH) {
+      const t = L.tools.find((b) => x >= b.x && x <= b.x + b.w + 4); // + the badge's overhang
       if (t) {
         useCharge(t.k);
         return;
@@ -910,51 +912,29 @@ function render(): boolean {
   }
   c.restore();
 
-  // HUD
-  c.textBaseline = "alphabetic";
-  c.textAlign = "left";
-  c.fillStyle = "#7a4652";
-  c.font = "800 12px Nunito, system-ui, sans-serif";
-  c.fillText(level ? `LEVEL ${level}` : "SCORE", 14, 20);
-  c.fillStyle = "#3a2f2a";
+  // HUD: score and best as pills; the combo sits between them.
+  const ph = Math.round(Math.min(40, L.hud * 0.56));
   const big = Math.round(Math.min(32, L.hud * 0.46));
-  c.font = `800 ${big}px Fraunces, Georgia, serif`;
-  c.fillText(level ? `✿ ${goldLeft(grid)}` : shortNum(shown), 14, 20 + big);
-  c.textAlign = "right";
-  c.fillStyle = "#7a4652";
-  c.font = "800 12px Nunito, system-ui, sans-serif";
-  c.fillText(level ? `MOVES ${placed} · PAR ${par}` : `BEST ${shortNum(Math.max(best(GAME, mode.id), score))}`, L.w - 14, 20);
-  if (streak > 0) {
-    c.fillStyle = "#a3434b";
-    c.font = `800 ${Math.round(big * 0.7)}px Nunito, system-ui, sans-serif`;
-    c.fillText(`Combo x${streak}`, L.w - 14, 20 + big * 0.85);
-    // Grace pips: placements left before the streak fades.
-    for (let i = 0; i < 3; i++) {
-      c.fillStyle = i < 3 - miss ? "#a3434b" : "#e5c3ca";
-      c.beginPath();
-      c.arc(L.w - 18 - i * 12, 20 + big * 0.85 + 10, 4, 0, Math.PI * 2);
-      c.fill();
-    }
-  }
+  const pill = { bg: "rgba(255,250,242,0.92)", ink: "#3a2f2a", discInk: "#ffffff", disc: "#c0566a" };
+  const lw = statPill(c, 10, 8, ph, { ...pill, glyph: level ? "flag" : "star", label: level ? `LEVEL ${level}` : "SCORE", value: level ? `\u273f ${goldLeft(grid)}` : shortNum(shown) });
+  const bestPill = { glyph: "trophy" as const, label: "BEST", value: shortNum(Math.max(best(GAME, mode.id), score)) };
+  const rw = statPill(c, L.w - 10, 8, ph, { ...pill, ...(level ? { glyph: "hourglass" as const, label: `PAR ${par}`, value: `${placed} moves` } : bestPill), disc: "#8a6bb8" }, "right");
+  if (streak > 0) comboHud(c, { streak, miss, left: 10 + lw + 6, right: L.w - 10 - rw - 6, w: L.w, hud: L.hud, ph, big });
 
-  // Charges
+  // Charges: icon buttons with the number left in a badge.
   for (const t of L.tools) {
     const n = charges[t.k];
-    c.fillStyle = n > 0 ? "#fffaf2" : "#efe3e5";
-    roundRect(c, t.x, L.toolY, t.w, L.toolH, 12);
-    c.fill();
-    c.strokeStyle = t.k === "rotate" && sel != null ? "#a3434b" : "#e3c9cf";
-    c.lineWidth = t.k === "rotate" && sel != null ? 2.5 : 1.5;
-    c.stroke();
-    c.fillStyle = n > 0 ? "#3a2f2a" : "#8a7072";
-    c.textAlign = "center";
-    c.textBaseline = "middle";
-    const name = t.k === "rotate" ? "Rotate" : t.k === "refresh" ? "Refresh" : "Undo";
-    const label = `${name} · ${n >= FREE ? "free" : n}`;
-    c.font = "800 14px Nunito, system-ui, sans-serif";
-    const fit = (t.w - 10) / c.measureText(label).width;
-    if (fit < 1) c.font = `800 ${Math.max(10, Math.floor(14 * fit))}px Nunito, system-ui, sans-serif`;
-    c.fillText(label, t.x + t.w / 2, L.toolY + L.toolH / 2 + 1);
+    toolButton(c, t.x, L.toolY, t.w, L.toolH, {
+      glyph: t.k,
+      label: t.k === "rotate" ? "Rotate" : t.k === "refresh" ? "Refresh" : "Undo",
+      badge: n >= FREE ? "\u221e" : String(n),
+      on: t.k === "rotate" && sel != null && n > 0,
+      empty: n <= 0,
+      face: "#fffaf2",
+      ink: "#3a2f2a",
+      accent: "#c0566a",
+      edge: "#e3c4cb",
+    });
   }
 
   // Tray

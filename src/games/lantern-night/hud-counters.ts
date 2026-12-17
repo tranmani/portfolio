@@ -31,7 +31,7 @@ function skullIcon(): HTMLCanvasElement {
     c.fillRect(5.6, 7.4, 0.8, 1.4);
     c.fillRect(4.6, 9.6, 0.6, 1.4);
     c.fillRect(6.8, 9.6, 0.6, 1.4);
-  }));
+  }, 3));
 }
 
 /** A gold coin with a stamped rim, drawn once. The night's ember coins use it too. */
@@ -54,7 +54,7 @@ export function coinIcon(): HTMLCanvasElement {
     c.beginPath();
     c.arc(4.4, 4.2, 1.1, 0, Math.PI * 2);
     c.fill();
-  }));
+  }, 3));
 }
 
 // The gold counter swells for a moment each time it goes up.
@@ -70,21 +70,36 @@ export function counters(c: CanvasRenderingContext2D, w: World, S: Screen, now: 
   c.setTransform(S.dpr, 0, 0, S.dpr, 0, 0);
   c.textBaseline = "middle";
   c.textAlign = "right";
-  row(c, S.w - 8, 21, shortNum(w.kills), skullIcon(), "#fff4e0", 0);
-  row(c, S.w - 8, 39, shortNum(gold), coinIcon(), "#ffd77a", bump);
+  row(c, S.w - 8, 23, shortNum(w.kills), skullIcon(), "#fff4e0", 0);
+  row(c, S.w - 8, 49, shortNum(gold), coinIcon(), "#ffd77a", bump);
+}
+
+/** How far the counters reach in from the right edge, so the blessing pill can keep clear of them. */
+export function countersWidth(c: CanvasRenderingContext2D, w: World): number {
+  c.save();
+  c.font = "900 15px Nunito, system-ui, sans-serif";
+  const tw = Math.max(c.measureText(shortNum(w.kills)).width, c.measureText(shortNum(runGold(w))).width);
+  c.restore();
+  return tw + 38;
 }
 
 function row(c: CanvasRenderingContext2D, right: number, y: number, text: string, icon: HTMLCanvasElement, color: string, bump: number): void {
-  c.font = "800 12px Nunito, system-ui, sans-serif";
+  // A phone-game counter: a rounded pill, the icon at its left, the number in bold.
+  c.font = "900 15px Nunito, system-ui, sans-serif";
   const tw = c.measureText(text).width;
-  const pw = tw + 26;
+  const pw = tw + 38;
   c.fillStyle = "rgba(10,8,26,0.62)";
-  roundRect(c, right - pw, y - 8, pw, 16, 8);
+  roundRect(c, right - pw, y - 11, pw, 22, 11);
   c.fill();
+  c.strokeStyle = "rgba(255,244,224,0.16)";
+  c.lineWidth = 1;
+  roundRect(c, right - pw + 0.5, y - 10.5, pw - 1, 21, 10.5);
+  c.stroke();
   const k = 1 + bump * 0.35;
-  c.drawImage(icon, right - pw + 4 - (12 * (k - 1)) / 2, y - 6 - (12 * (k - 1)) / 2, 12 * k, 12 * k);
+  const s = 18 * k;
+  c.drawImage(icon, right - pw + 4 - (s - 18) / 2, y - 9 - (s - 18) / 2, s, s);
   c.fillStyle = "rgba(10,8,26,0.85)";
-  c.fillText(text, right - 5.5, y + 0.5);
+  c.fillText(text, right - 7.5, y + 1.5);
   c.fillStyle = color;
-  c.fillText(text, right - 6, y);
+  c.fillText(text, right - 8, y + 1);
 }

@@ -1,4 +1,5 @@
 import { sprite, roundRect, shortNum, compact } from "../core/canvas";
+import { statPill } from "../core/hudkit";
 import { ENEMIES, WEAPONS, CHARMS, DAWN, xpNeed, lv, weaponById, type EnemyKind } from "./content";
 import { lightRadius, statsOf, bossAlive, watch, weaponNow, type World } from "./sim";
 import { art, glow, rgb, darkness, keeperArt, enemyArt, weaponIcon, awakeIcon, charmIcon, url } from "./art";
@@ -637,11 +638,9 @@ function hud(c: CanvasRenderingContext2D, w: World, S: Screen, stick: Stick): vo
   if (shadow) c.fillStyle = "#ffd36b";
   c.fillRect(0, 0, S.w * Math.min(1, shadow ? shadowDraftFill(w) : w.xp / need), 8);
 
+  // The keeper's level as a pill with a star, like the counters on the right.
+  statPill(c, 8, 11, 21, { glyph: "star", label: "", value: `Lv ${w.level}`, bg: "rgba(10,8,26,0.62)", ink: "#fff4e0", disc: "#8fe3ff", discInk: "#1b1530", size: 14 });
   c.textBaseline = "middle";
-  c.fillStyle = "#fff4e0";
-  c.font = "800 13px Nunito, system-ui, sans-serif";
-  c.textAlign = "left";
-  c.fillText(`Lv ${w.level}`, 10, 22);
   counters(c, w, S, performance.now());
   c.fillStyle = "#fff4e0";
   c.textAlign = "center";

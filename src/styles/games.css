@@ -226,7 +226,7 @@
 }
 .gx-stage {
   position: relative;
-  height: calc(100svh - 3rem);
+  height: calc(100svh - 3rem - var(--gx-top, 0px));
   min-height: max(27rem, var(--gx-min));
   max-height: 58rem;
   background: var(--hue, #222);

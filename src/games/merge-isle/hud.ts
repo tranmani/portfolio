@@ -1,10 +1,11 @@
 /**
  * The DOM layer over the island: coins and income on top with the goal
- * ladder, and the big Build button with Shop and Sail below. Real buttons,
+ * ladder, and the big Build button between Shop and Orders below. Real buttons,
  * so everything works with a keyboard and a screen reader. Coins earned by a
  * tap or the gull fly up into the counter.
  */
 import { h } from "../core/ui";
+import { glyphSvg } from "../core/glyphs";
 import { aBuilding, buildingName, islandDef, shortCoins, shortRate } from "./content";
 import { buildCost, buildLevel, canDeliver, emptyPlot, findPair, goalMet, income, sailPearls } from "./rules";
 import { DAILY_TASKS, gameDay, shellReady } from "./daily";
@@ -55,10 +56,11 @@ export class Hud {
   private clock = h("span", { class: "mi-clock" });
   private coins = h("span", { class: "mi-coins" });
   private rate = h("span", { class: "mi-rate" });
-  private pearls = h("button", { type: "button", class: "mi-chip mi-pearls" }) as HTMLButtonElement;
-  private bookBtn = h("button", { type: "button", class: "mi-chip" }, "Book") as HTMLButtonElement;
+  private pearlsN = h("span", null);
+  private pearls = h("button", { type: "button", class: "mi-chip mi-pearls" }, glyphSvg("pearl"), this.pearlsN) as HTMLButtonElement;
+  private bookBtn = h("button", { type: "button", class: "mi-chip" }, glyphSvg("book"), "Book") as HTMLButtonElement;
   private dailyN = h("span", { class: "mi-badge", "aria-hidden": "true" });
-  private dailyBtn = h("button", { type: "button", class: "mi-chip mi-daily", "aria-keyshortcuts": "L" }, "Daily", this.dailyN) as HTMLButtonElement;
+  private dailyBtn = h("button", { type: "button", class: "mi-chip mi-daily", "aria-keyshortcuts": "L" }, glyphSvg("gift"), "Daily", this.dailyN) as HTMLButtonElement;
   private ladder = h("div", { class: "mi-ladder", role: "img" });
   private goalPic = h("img", { class: "mi-goalpic", alt: "", width: "40", height: "40" }) as HTMLImageElement;
   private goalText = h("span", { class: "mi-goaltext" });
@@ -67,9 +69,9 @@ export class Hud {
   private buildName = h("span", { class: "mi-bname" });
   private buildCost = h("span", { class: "mi-bcost" });
   private buildBtn = h("button", { type: "button", class: "mi-btn mi-build", "aria-keyshortcuts": "B" }, this.buildPic, h("span", { class: "mi-bstack" }, this.buildName, this.buildCost)) as HTMLButtonElement;
-  private shopBtn = h("button", { type: "button", class: "mi-btn mi-shop", "aria-keyshortcuts": "U" }, "Shop") as HTMLButtonElement;
+  private shopBtn = h("button", { type: "button", class: "mi-btn mi-icobtn mi-shop", "aria-keyshortcuts": "U" }, glyphSvg("shop"), "Shop") as HTMLButtonElement;
   private ordersN = h("span", { class: "mi-badge", "aria-hidden": "true" });
-  private ordersBtn = h("button", { type: "button", class: "mi-btn mi-orders", "aria-keyshortcuts": "O", hidden: "" }, "Orders", this.ordersN) as HTMLButtonElement;
+  private ordersBtn = h("button", { type: "button", class: "mi-btn mi-icobtn mi-orders", "aria-keyshortcuts": "O", hidden: "" }, glyphSvg("ship"), "Orders", this.ordersN) as HTMLButtonElement;
   private sailBtn = h("button", { type: "button", class: "mi-chip mi-sail", "aria-keyshortcuts": "S", hidden: "" }) as HTMLButtonElement;
   // Off screen until it takes keyboard focus, so it never moves the island; screen readers and switch users still reach it.
   private gullBtn = h("button", { type: "button", class: "mi-gullbtn", "aria-keyshortcuts": "G", hidden: "" }, "Catch the golden gull") as HTMLButtonElement;
@@ -89,7 +91,7 @@ export class Hud {
       h("div", { class: "mi-goal" }, this.ladder, this.goalPic, this.goalText, this.sailBtn),
       this.gullBtn,
     );
-    this.bottom = h("div", { class: "mi-bottom" }, this.tip, h("div", { class: "mi-acts" }, this.shopBtn, this.ordersBtn, this.buildBtn));
+    this.bottom = h("div", { class: "mi-bottom" }, this.tip, h("div", { class: "mi-acts" }, this.shopBtn, this.buildBtn, this.ordersBtn));
     stage.insertBefore(this.top, before);
     stage.insertBefore(this.bottom, before);
     this.buildBtn.addEventListener("click", () => cb.build());
@@ -195,7 +197,7 @@ export class Hud {
       this.clock.classList.toggle("mi-late", s <= 30);
     }
     this.pearls.hidden = g.mode !== "run";
-    set(this.pearls, `Pearls ${shortCoins(g.pearls)}`);
+    set(this.pearlsN, shortCoins(g.pearls));
     attr(this.pearls, `${g.pearls} Pearls. Open the Pearl perks.`);
     set(this.coins, shortCoins(i.coins));
     const inc = income(g);

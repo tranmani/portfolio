@@ -30,6 +30,7 @@ import {
 } from "./logic";
 import { Journal } from "../core/journal";
 import { Fx } from "../core/fx";
+import { statPill, toolButton } from "../core/hudkit";
 import { backdrop, loadArt } from "./paint";
 import { PAL, T, drawTile } from "./tiles";
 import { FEATS, RECORDS, type Ctx } from "./feats";
@@ -652,8 +653,10 @@ pointer(sh.canvas, {
   up: (x, y) => {
     if (!live || panelOpen(sh)) return;
     if (Math.abs(y - downY) > 80 && Math.abs(x - downX) < 30) return;
-    if (y >= L.toolY - 4) {
-      const t = L.tools.find((b) => x >= b.x && x <= b.x + b.w);
+    // A tool's count badge pokes above its top-right corner; a tap on it counts as the tool.
+    const onBadge = y >= L.toolY - 10 && L.tools.some((b) => x >= b.x + b.w - 26 && x <= b.x + b.w + 4);
+    if (y >= L.toolY - 4 || onBadge) {
+      const t = L.tools.find((b) => x >= b.x && x <= b.x + b.w + 4);
       if (t) useTool(t.k);
       return;
     }
@@ -860,18 +863,12 @@ function render(): boolean {
   }
   c.globalAlpha = 1;
 
-  // HUD
-  c.textAlign = "left";
-  c.textBaseline = "alphabetic";
-  c.fillStyle = "#6b5a50";
-  c.font = "800 12px Nunito, system-ui, sans-serif";
-  c.fillText("SCORE", 16, 24);
-  c.fillStyle = "#3a2f2a";
-  c.font = `800 ${Math.round(Math.min(34, L.hud * 0.4))}px Fraunces, Georgia, serif`;
-  c.fillText(shortNum(shownScore), 16, 24 + Math.min(34, L.hud * 0.4));
-  c.fillStyle = "#6b5a50";
-  c.font = "700 12px Nunito, system-ui, sans-serif";
-  c.fillText(`Best ${shortNum(Math.max(shownBest(), score))}`, 16, Math.min(L.hud - 8, 24 + Math.min(34, L.hud * 0.4) + 18));
+  // HUD: score and best as pills, like the counters at the top of a phone game.
+  const ph = Math.round(Math.min(44, L.hud * 0.48));
+  const pill = { bg: "rgba(255,250,242,0.92)", ink: "#3a2f2a", discInk: "#ffffff" };
+  statPill(c, 12, 10, ph, { ...pill, glyph: "star", label: "SCORE", value: shortNum(shownScore), disc: "#d9822b" });
+  const bh = Math.round(ph * 0.66);
+  statPill(c, 12, 10 + ph + 5, bh, { ...pill, glyph: "trophy", label: "", value: shortNum(Math.max(shownBest(), score)), disc: "#8a6bb8", size: Math.round(bh * 0.5) });
 
   c.textAlign = "right";
   c.fillStyle = "#6b5a50";
@@ -892,27 +889,22 @@ function render(): boolean {
     c.fillText(left === 1 ? "Blocker next" : `Blocker in ${left}`, L.w - 16, 10 + L.cell * 0.7 + 16);
   }
 
-  // Tools
+  // Tools: chunky icon buttons with the number left in a badge.
   for (const t of L.tools) {
     const n = tools[t.k];
-    const on = (t.k === "shovel" && shovelMode) || (t.k === "shift" && shiftFrom > -2);
-    const rare = t.k === "shift" && n > 0;
-    c.fillStyle = on ? (t.k === "shift" ? "#7b4cc0" : "#2f6d78") : rare ? "#f1e6fb" : n > 0 ? "#fffaf2" : "#e6e2d6";
-    roundRect(c, t.x, L.toolY, t.w, L.toolH, 14);
-    c.fill();
-    c.strokeStyle = rare ? "#b48ad8" : "#d8cbb8";
-    c.lineWidth = rare ? 2.5 : 1.5;
-    c.stroke();
-    c.fillStyle = on ? "#ffffff" : n > 0 ? "#3a2f2a" : "#8a7d72";
-    c.textAlign = "center";
-    c.font = "800 15px Nunito, system-ui, sans-serif";
-    const name = t.k === "undo" ? "Undo" : t.k === "swap" ? "Swap" : t.k === "shovel" ? "Hammer" : "Columns";
-    c.textBaseline = "middle";
-    const fit = (t.w - 10) / c.measureText(name).width;
-    if (fit < 1) c.font = `800 ${Math.max(11, Math.floor(15 * fit))}px Nunito, system-ui, sans-serif`;
-    c.fillText(name, t.x + t.w / 2, L.toolY + L.toolH / 2 - 8);
-    c.font = "700 12px Nunito, system-ui, sans-serif";
-    c.fillText(n === ZEN_UNDO ? "free" : `${n} left`, t.x + t.w / 2, L.toolY + L.toolH / 2 + 10);
+    const shift = t.k === "shift";
+    toolButton(c, t.x, L.toolY, t.w, L.toolH, {
+      glyph: t.k === "shovel" ? "hammer" : t.k === "shift" ? "columns" : t.k,
+      label: t.k === "undo" ? "Undo" : t.k === "swap" ? "Swap" : t.k === "shovel" ? "Hammer" : "Columns",
+      badge: n === ZEN_UNDO ? "\u221e" : String(n),
+      on: (t.k === "shovel" && shovelMode) || (shift && shiftFrom > -2),
+      empty: n <= 0,
+      face: shift ? "#f4ebfc" : "#fffaf2",
+      ink: "#3a2f2a",
+      accent: shift ? "#7b4cc0" : "#2f6d78",
+      edge: shift ? "#c9b0e3" : "#dccab2",
+      ring: shift ? "#b48ad8" : undefined,
+    });
   }
 
   // The flowers sway gently while a run is open; a still screen lets the loop sleep.

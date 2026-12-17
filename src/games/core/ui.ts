@@ -6,6 +6,9 @@ import { artImg, preloadEach, shortNum } from "./canvas";
 import { todayKey, weekKey } from "./rng";
 import { startTelemetry, track } from "./telemetry";
 import { bindHelp } from "./help";
+import { actGroups } from "./acts";
+import { fitUnderHeader } from "./stage-fit";
+import { modeGlyph, type Glyph } from "./glyphs";
 import "./input-mode";
 export { track, runStart } from "./telemetry";
 
@@ -44,6 +47,10 @@ export interface Action {
   dim?: boolean;
   /** Handed the button once it is made, for an action that updates its own text in place. */
   ref?: (b: HTMLButtonElement) => void;
+  /** Line icon at the start of the button; common labels (Menu, Achievements...) get one by themselves. */
+  glyph?: Glyph;
+  /** Drawn as a picture card (game modes) or a small icon tile (extras) instead of a full-width button. */
+  tile?: "card" | "icon";
 }
 
 type Child = Node | string | null | undefined | false;
@@ -135,6 +142,7 @@ export function shell(): Shell {
   window.addEventListener("keydown", unlock, { once: true });
   bindFull(sh, q<HTMLButtonElement>(".gx-full"), q<HTMLButtonElement>(".gx-help"));
   guardTouch(root);
+  fitUnderHeader(root, () => immersive);
   startTelemetry(sh.game);
   return sh;
 }
@@ -402,23 +410,6 @@ function bindFull(sh: Shell, btn: HTMLButtonElement, helpBtn: HTMLButtonElement)
   apply();
 }
 
-function button(a: Action): HTMLButtonElement {
-  const b = h("button", { type: "button", class: a.primary ? "gx-act gx-primary" : "gx-act" }, h("span", null, a.label));
-  if (a.sub) b.append(h("small", null, a.sub));
-  if (a.icon) {
-    b.classList.add("gx-has-ico");
-    b.prepend(artImg(h("img", { class: "gx-ico", alt: "", width: "48", height: "48", decoding: "async" }), a.icon));
-  }
-  if (a.disabled) b.disabled = true;
-  if (a.dim) b.classList.add("gx-dim");
-  a.ref?.(b);
-  b.addEventListener("click", () => {
-    unlock();
-    a.onClick();
-  });
-  return b;
-}
-
 export interface PanelOpts {
   kicker?: string;
   title: string;
@@ -450,7 +441,7 @@ export function showPanel(sh: Shell, o: PanelOpts): void {
     o.kicker ? h("p", { class: "gx-kicker" }, o.kicker) : null,
     h("h2", { id, class: "gx-h" }, o.title),
     ...(o.body ?? []),
-    h("div", { class: o.grid ? "gx-acts gx-grid" : "gx-acts" }, ...o.actions.filter((a) => a !== back).map(button)),
+    ...actGroups(o.actions.filter((a) => a !== back), !!o.grid),
   ];
   sh.panel.classList.remove("gx-loading");
   sh.panel.replaceChildren(...kids.filter((k): k is Node | string => !!k));
@@ -957,16 +948,18 @@ export function menu(sh: Shell, o: MenuOpts): void {
     const b = o.best(m);
     const s = o.saved?.(m) ?? null;
     if (s && o.onResume) {
-      actions.push({ label: `Continue ${m.label}`, sub: s, primary: first, onClick: () => savedChoice(sh, o, m, s) });
+      actions.push({ label: `Continue ${m.label}`, sub: s, primary: first, glyph: "play", tile: first ? undefined : "card", onClick: () => savedChoice(sh, o, m, s) });
     } else {
-      actions.push({ label: m.label, sub: b > 0 ? `${m.blurb} · High score ${shortNum(b)}` : m.blurb, primary: first, onClick: () => o.onPlay(m) });
+      const sub = b > 0 ? `${m.blurb} · High score ${shortNum(b)}` : m.blurb;
+      actions.push({ label: m.label, sub, primary: first, glyph: first ? "play" : modeGlyph(m.id), tile: first ? undefined : "card", onClick: () => o.onPlay(m) });
     }
     first = false;
   }
   if (rankedOf(sh.game, o.modes).length > 0) {
     actions.push({
       label: "Leaderboard",
-      sub: online() ? "World top 20 and your best scores" : "Your best scores",
+      sub: online() ? "World top 20" : "Your best scores",
+      tile: "icon",
       onClick: () => boardsPanel(sh, rankedOf(sh.game, o.modes), again),
     });
   }
