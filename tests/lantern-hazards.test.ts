@@ -187,14 +187,12 @@ describe("Lantern Night races and the late Nights", () => {
     expect(unlockFeats(meta(), { ...fresh(3), dawn: true })).not.toContain("throne");
   });
 
-  it("lets a keeper with the workshop upgrades get through the first boss of Nights 4 to 6", () => {
+  it.each([4, 5, 6])("lets a keeper with the workshop upgrades get through the first boss of Night %i", (n) => {
     const shop: Levels = Object.fromEntries(WORKS.map((x) => [x.id, x.max]));
-    for (const n of [4, 5, 6]) {
-      const r = playNight("bram", 0, 977, 7, "dusk", 8, 1, n, shop);
-      expect(r.alive || r.won).toBe(true);
-      expect(r.kills).toBeGreaterThan(400);
-      // The first boss comes at 5:00; seven minutes leaves two to fell it.
-      expect(r.bosses).toBeGreaterThanOrEqual(1);
-    }
+    const r = playNight("bram", 0, 977, 7, "dusk", 8, 1, n, shop);
+    expect(r.alive || r.won).toBe(true);
+    expect(r.kills).toBeGreaterThan(400);
+    // The first boss arrives five minutes in, leaving two minutes to defeat it.
+    expect(r.bosses).toBeGreaterThanOrEqual(1);
   });
 });
