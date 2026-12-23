@@ -12,6 +12,7 @@
 
 - [Lorenly](https://lorenly.com): multi-tenant booking SaaS in production. FastAPI, React, PostgreSQL with row-level security per tenant, Redis, Stripe, a React Native app, and a public MCP server that lets AI assistants check availability and hold appointments.
 - [Perron](https://perron.thenextbeacon.com): a chat room per railway station (7,512 stations in the Netherlands, Belgium and Germany) that only opens while you are at that station. App Store and Google Play.
+- [Tellenly](https://tellenly.com): records or imports meetings, interviews and voice notes and turns them into searchable transcripts with speaker names, summaries, tasks and answers linked to the audio. Python and React, with recordings encrypted under the user's own key.
 - [FamMedley](https://fammedley.com): offline-first family organiser. Go (Gin) API, PostgreSQL, WebSockets.
 
 ## Earlier experience

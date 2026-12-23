@@ -3,7 +3,7 @@ title: Connect Garden
 line: A tile connect puzzle made for players over 50, with large tiles, large text and 20,000 levels. It plays offline, and new tile packs arrive without an app update.
 kind: Game
 year: 2026
-order: 4
+order: 5
 stack: ["C++20", "OpenGL ES", "Cloudflare Workers"]
 status: On Google Play.
 links:
